@@ -13,8 +13,8 @@ export default function ComparePlans({ plans }) {
     { label: "Account Size", key: "account_size", render: (v) => formatINR(v) },
     { label: "Challenge Fee", key: "challenge_fee", render: (v) => formatINR(v) },
     { label: "Profit Split", key: "profit_share", render: (v) => `${v}%` },
-    { label: "Profit Target", key: "profit_target_points", render: (v) => `${v} pts` },
-    { label: "Max Loss", key: "max_loss_limit", render: (v) => `${v}%` },
+    { label: "Profit Target (Pts)", key: "profit_target_points", render: (v) => `${v} pts` },
+    { label: "Max Loss (Funded)", key: "max_loss_limit", render: (v) => `${v}%` },
     { label: "Min Trading Days", key: "min_trading_days", render: (v) => v },
     { label: "Total Trading Days", key: "total_trading_days", render: (v) => v },
     { label: "Trades Per Day", key: "trades_per_day", render: (v) => v || "Unlimited" },
@@ -52,7 +52,7 @@ export default function ComparePlans({ plans }) {
               >
                 <td className="p-4 text-[var(--muted)] whitespace-nowrap">{r.label}</td>
                 {plans.map((p) => (
-                  <td key={p.id} className="p-4 font-mono text-white">
+                  <td key={p.id} className="p-4 font-mono text-[var(--text)]">
                     {r.render(p[r.key])}
                   </td>
                 ))}
@@ -62,18 +62,18 @@ export default function ComparePlans({ plans }) {
               <td className="p-4 text-[var(--muted)]">24h Payouts</td>
               {plans.map((p) => (
                 <td key={p.id} className="p-4">
-                  <CheckCircle2 size={16} className="text-[var(--emerald)]" />
+                  <CheckCircle2 size={16} className="text-[var(--emerald)]" aria-label="Included" />
                 </td>
               ))}
             </tr>
             <tr>
-              <td className="p-4 text-[var(--muted)]">Scaling Plan</td>
+              <td className="p-4 text-[var(--muted)]">Scaling Plan (up to ₹7L)</td>
               {plans.map((p) => (
                 <td key={p.id} className="p-4">
                   {p.account_size >= 200000 ? (
-                    <CheckCircle2 size={16} className="text-[var(--emerald)]" />
+                    <CheckCircle2 size={16} className="text-[var(--emerald)]" aria-label="Eligible" />
                   ) : (
-                    <MinusCircle size={16} className="text-[var(--muted-2)]" />
+                    <MinusCircle size={16} className="text-[var(--muted-2)]" aria-label="Not included" />
                   )}
                 </td>
               ))}

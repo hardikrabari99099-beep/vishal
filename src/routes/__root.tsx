@@ -8,7 +8,9 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
 import type { ReactNode } from "react";
+import { SITE_URL } from "../lib/seo";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "sonner";
@@ -81,8 +83,32 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+const fetchInitialSiteSettings = createServerFn({ method: "GET" }).handler(
+  async () => {
+    try {
+      const { handleApi } = await import("@/server/api-handler");
+      const res = await handleApi(
+        new Request(`${SITE_URL}/api/settings`, { method: "GET" }),
+        "settings",
+      );
+      if (!res.ok) return { settings: null };
+      const data = await res.json();
+      return {
+        settings:
+          data && typeof data === "object" && Object.keys(data).length > 0
+            ? data
+            : null,
+      };
+    } catch {
+      return { settings: null };
+    }
+  },
+);
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   {
+    shouldReload: false,
+    loader: () => fetchInitialSiteSettings(),
     head: () => ({
       meta: [
         { charSet: "utf-8" },
@@ -179,13 +205,14 @@ function ThemedToaster() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const loaderData = Route.useLoaderData();
 
   return (
     <FirestoreErrorBoundary>
       <QueryClientProvider client={queryClient}>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <ThemeProvider>
-          <SettingsProvider>
+          <SettingsProvider initialSettings={loaderData?.settings ?? null}>
             <AuthProvider>
               <PreloaderOverlay />
               <MotionOrchestrator />

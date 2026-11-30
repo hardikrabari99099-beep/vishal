@@ -4,27 +4,66 @@ import { useSettings } from "../context/SettingsContext";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 import { Trophy, Award } from "lucide-react";
 
+const WEEKLY_PAYOUTS_CACHE_KEY = "if_weekly_payouts_v1";
 let cachedWeeklyPayouts = null;
 
-export default function WeeklyHighestPayout() {
+export default function WeeklyHighestPayout({ initialRows } = {}) {
   const { settings, syncVersion } = useSettings();
   const hc = settings.home_copy || {};
-  const [rows, setRows] = useState(() => cachedWeeklyPayouts || []);
+  const [rows, setRows] = useState(() =>
+    Array.isArray(initialRows) ? initialRows : cachedWeeklyPayouts || [],
+  );
   const [marqueeRef, marqueePaused] = useOffscreenPause();
   useEffect(() => {
     let alive = true;
+    const hasInitial = Array.isArray(initialRows);
+    if (hasInitial) {
+      cachedWeeklyPayouts = initialRows;
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(WEEKLY_PAYOUTS_CACHE_KEY, JSON.stringify(initialRows));
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (syncVersion === 0) return () => {
+        alive = false;
+      };
+    } else if (!cachedWeeklyPayouts && typeof window !== "undefined") {
+      try {
+        const cached = window.localStorage.getItem(WEEKLY_PAYOUTS_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            cachedWeeklyPayouts = parsed;
+            setRows(parsed);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     api
-      .get("/weekly-highest-payouts")
+      .get("/weekly-highest-payouts", {
+        params: syncVersion > 0 ? { _refresh: syncVersion } : undefined,
+      })
       .then((r) => {
-        const list = r.data || [];
+        const list = Array.isArray(r.data) ? r.data : [];
         cachedWeeklyPayouts = list;
+        try {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(WEEKLY_PAYOUTS_CACHE_KEY, JSON.stringify(list));
+          }
+        } catch {
+          // ignore storage errors
+        }
         if (alive) setRows(list);
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [syncVersion]);
+  }, [syncVersion, initialRows]);
 
   if (!rows.length) return null;
 

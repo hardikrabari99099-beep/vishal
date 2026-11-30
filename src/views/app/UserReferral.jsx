@@ -44,14 +44,14 @@ export default function UserReferral() {
       ? `${window.location.origin}/challenges?ref=${referral.code}`
       : "";
 
-  const copyVal = (text, key) => {
+  const copyVal = async (text, key) => {
     try {
-      navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(text);
       setCopied(key);
       toast.success("Copied");
       setTimeout(() => setCopied(""), 1800);
     } catch {
-      // ignore
+      toast.error("Copy failed — please copy manually");
     }
   };
 

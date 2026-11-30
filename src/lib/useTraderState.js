@@ -7,7 +7,7 @@ const EMPTY_ARRAY = [];
 const EMPTY_OBJ = {};
 
 export function useTraderState(options = {}) {
-  const { pollMs = 5000 } = options;
+  const { pollMs = 15000 } = options;
   const { user } = useAuth();
   const [accountId, setAccountId] = useState("");
   const [state, setState] = useState(null);
@@ -42,28 +42,6 @@ export function useTraderState(options = {}) {
     [user, accountId],
   );
 
-  useEffect(() => {
-    load();
-    if (!user || !pollMs || pollMs < 1500) return;
-    const id = setInterval(() => {
-      if (typeof document === "undefined" || !document.hidden) {
-        load();
-      }
-    }, pollMs);
-    const onVisible = () => {
-      if (!document.hidden) load();
-    };
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", onVisible);
-    }
-    return () => {
-      clearInterval(id);
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", onVisible);
-      }
-    };
-  }, [load, pollMs, user]);
-
   const activeAccount = state?.activeAccount || null;
   const accounts = state?.accounts || EMPTY_ARRAY;
   const hasActiveAccount = useMemo(
@@ -83,6 +61,34 @@ export function useTraderState(options = {}) {
       ),
     [state?.has_purchased_challenge, hasActiveAccount, accounts.length],
   );
+
+  useEffect(() => {
+    let lastLoadMs = Date.now();
+    load();
+    if (!user || !pollMs || pollMs < 1500 || !hasPurchasedChallenge) return;
+    const effectivePollMs = Math.max(pollMs, 15000);
+    const id = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        lastLoadMs = Date.now();
+        load();
+      }
+    }, effectivePollMs);
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastLoadMs >= 5000) {
+        lastLoadMs = Date.now();
+        load();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisible);
+    }
+    return () => {
+      clearInterval(id);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisible);
+      }
+    };
+  }, [load, pollMs, user, hasPurchasedChallenge]);
   const isAccountFailed = useMemo(
     () =>
       Boolean(

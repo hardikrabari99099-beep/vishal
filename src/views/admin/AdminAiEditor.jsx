@@ -62,6 +62,7 @@ export default function AdminAiEditor() {
   const [generating, setGenerating] = useState(false);
   const [applying, setApplying] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [lastCommand, setLastCommand] = useState("");
   const [revisions, setRevisions] = useState([]);
   const [restoringId, setRestoringId] = useState("");
 
@@ -81,13 +82,17 @@ export default function AdminAiEditor() {
   const applyPlan = async (plan, labelText) => {
     setApplying(true);
     try {
-      const { data } = await api.post("/admin/ai-apply", {
-        label: labelText || plan.reply || "AI Site Update",
-        settings_patch: plan.settings_patch || {},
-        plan_actions: plan.plan_actions || [],
-        blog_actions: plan.blog_actions || [],
-        coupon_actions: plan.coupon_actions || [],
-      });
+      const { data } = await api.post(
+        "/admin/ai-apply",
+        {
+          label: labelText || plan.reply || "AI Site Update",
+          settings_patch: plan.settings_patch || {},
+          plan_actions: plan.plan_actions || [],
+          blog_actions: plan.blog_actions || [],
+          coupon_actions: plan.coupon_actions || [],
+        },
+        { timeout: 65000 },
+      );
       await reload(true);
       await loadRevisions();
       setPending(null);
@@ -95,7 +100,8 @@ export default function AdminAiEditor() {
       if (data.applied?.settings) parts.push("site settings");
       if (data.applied?.plans) parts.push(`${data.applied.plans} plan(s)`);
       if (data.applied?.blogs) parts.push(`${data.applied.blogs} blog(s)`);
-      if (data.applied?.coupons) parts.push(`${data.applied.coupons} coupon(s)`);
+      if (data.applied?.coupons)
+        parts.push(`${data.applied.coupons} coupon(s)`);
       toast.success(`Live update applied (${parts.join(", ") || "saved"})`);
       setMessages((prev) => [
         ...prev,
@@ -105,7 +111,10 @@ export default function AdminAiEditor() {
         },
       ]);
     } catch (err) {
-      const msg = formatApiError(err?.response?.data?.detail, "Failed to apply AI changes");
+      const msg = formatApiError(
+        err?.response?.data?.detail,
+        "Failed to apply AI changes",
+      );
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -113,21 +122,31 @@ export default function AdminAiEditor() {
     }
   };
 
-  const submitPrompt = async (customText) => {
+  const submitPrompt = async (customText, options = {}) => {
     const text = (customText ?? prompt).trim();
     if (!text || generating) return;
     setErrorMsg("");
+    setLastCommand(text);
     if (!customText) setPrompt("");
 
-    const nextHistory = [...messages, { role: "user", text }];
-    setMessages(nextHistory);
+    const nextHistory = options.isRetry
+      ? messages
+      : [...messages, { role: "user", text }];
+    if (!options.isRetry) {
+      setMessages(nextHistory);
+    }
     setGenerating(true);
 
     try {
-      const { data } = await api.post("/admin/ai-edit", {
-        prompt: text,
-        history: nextHistory.slice(-6),
-      });
+      const { data } = await api.post(
+        "/admin/ai-edit",
+        {
+          prompt: text,
+          history: nextHistory.slice(-6),
+        },
+        { timeout: 65000 },
+      );
+      setLastCommand("");
       setMessages((prev) => [
         ...prev,
         {
@@ -144,7 +163,7 @@ export default function AdminAiEditor() {
     } catch (err) {
       const msg = formatApiError(
         err?.response?.data?.detail,
-        "Unable to generate site edits right now.",
+        err?.message || "Unable to generate site edits right now.",
       );
       setErrorMsg(msg);
       toast.error(msg);
@@ -167,7 +186,9 @@ export default function AdminAiEditor() {
         },
       ]);
     } catch (err) {
-      toast.error(formatApiError(err?.response?.data?.detail, "Rollback failed"));
+      toast.error(
+        formatApiError(err?.response?.data?.detail, "Rollback failed"),
+      );
     } finally {
       setRestoringId("");
     }
@@ -183,13 +204,14 @@ export default function AdminAiEditor() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl md:text-4xl text-white flex items-center gap-3">
+          <h1 className="font-display text-3xl md:text-4xl text-[var(--text)] flex items-center gap-3">
             <Sparkles size={26} className="text-[var(--accent)]" />
             AI Site Studio
           </h1>
           <p className="text-sm text-[var(--muted)] mt-2 max-w-2xl">
-            Edit any part of IndiFunded A-to-Z with natural language — hero copy, navigation
-            visibility, evaluation &amp; risk rules, challenge plans, coupons, FAQs, and blogs.
+            Edit any part of IndiFunded A-to-Z with natural language — hero
+            copy, navigation visibility, evaluation &amp; risk rules, challenge
+            plans, coupons, FAQs, and blogs.
           </p>
         </div>
 
@@ -207,11 +229,24 @@ export default function AdminAiEditor() {
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl border border-[var(--rose)]/40 bg-[var(--rose)]/10 px-4 py-3 text-sm text-[var(--rose)] flex items-start gap-2.5"
+          className="rounded-xl border border-[var(--rose)]/40 bg-[var(--rose)]/10 px-4 py-3 text-sm text-[var(--rose)] flex flex-wrap items-center justify-between gap-2.5"
           data-testid="ai-editor-error"
         >
-          <AlertCircle size={16} className="shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <AlertCircle size={16} className="shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+          {lastCommand && (
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => submitPrompt(lastCommand, { isRetry: true })}
+              className="btn-ghost rounded-lg px-3 py-1 text-xs inline-flex items-center gap-1.5 shrink-0"
+            >
+              <RotateCcw size={12} />
+              Retry command
+            </button>
+          )}
         </div>
       )}
 
@@ -239,7 +274,9 @@ export default function AdminAiEditor() {
         {/* Left: Conversational Command Desk */}
         <section className="card-panel p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-            <h2 className="font-display text-lg text-white">Instruction Console</h2>
+            <h2 className="font-display text-lg text-[var(--text)]">
+              Instruction Console
+            </h2>
             <span className="text-xs font-mono text-[var(--muted-2)]">
               Settings · Plans · Blogs · Coupons
             </span>
@@ -254,14 +291,14 @@ export default function AdminAiEditor() {
                 key={idx}
                 className={`rounded-xl p-3.5 text-sm leading-relaxed border ${
                   m.role === "user"
-                    ? "bg-[var(--accent)]/12 border-[var(--accent)]/30 text-white ml-6"
+                    ? "bg-[var(--accent)]/12 border-[var(--accent)]/30 text-[var(--text)] ml-6"
                     : "bg-[var(--bg-1)] border-[var(--border)] text-[var(--muted)] mr-4"
                 }`}
               >
                 <div className="text-[11px] font-mono text-[var(--muted-2)] mb-1">
                   {m.role === "user" ? "Admin" : "Site Editor AI"}
                 </div>
-                <div className="text-white/90">{m.text}</div>
+                <div className="text-[var(--text)]">{m.text}</div>
                 {Array.isArray(m.bullets) && m.bullets.length > 0 && (
                   <ul className="mt-2 space-y-1 text-xs text-[var(--muted)] list-disc pl-4">
                     {m.bullets.map((b, bi) => (
@@ -273,7 +310,10 @@ export default function AdminAiEditor() {
             ))}
             {generating && (
               <div className="rounded-xl p-3.5 text-sm bg-[var(--bg-1)] border border-[var(--border)] text-[var(--muted)] flex items-center gap-2.5">
-                <Loader2 size={15} className="animate-spin text-[var(--accent)]" />
+                <Loader2
+                  size={15}
+                  className="animate-spin text-[var(--accent)]"
+                />
                 Drafting exact site updates…
               </div>
             )}
@@ -288,6 +328,7 @@ export default function AdminAiEditor() {
           >
             <textarea
               rows={2}
+              aria-label="AI site editor command"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -306,7 +347,11 @@ export default function AdminAiEditor() {
               className="btn-amber rounded-xl px-5 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
               data-testid="ai-prompt-submit"
             >
-              {generating ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+              {generating ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Send size={15} />
+              )}
               Generate Edit
             </button>
           </form>
@@ -318,7 +363,9 @@ export default function AdminAiEditor() {
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3 mb-4">
               <div className="flex items-center gap-2">
                 <Layers size={16} className="text-[var(--accent)]" />
-                <h2 className="font-display text-lg text-white">Change Inspector</h2>
+                <h2 className="font-display text-lg text-[var(--text)]">
+                  Change Inspector
+                </h2>
               </div>
               {pending && (
                 <span className="text-xs font-mono text-[var(--emerald)]">
@@ -329,8 +376,9 @@ export default function AdminAiEditor() {
 
             {!pending ? (
               <div className="text-sm text-[var(--muted)] py-8 text-center">
-                Submit an instruction on the left to inspect exact Before → After changes across
-                settings, plans, blogs, and coupons before publishing live.
+                Submit an instruction on the left to inspect exact Before →
+                After changes across settings, plans, blogs, and coupons before
+                publishing live.
               </div>
             ) : (
               <div className="space-y-4">
@@ -347,7 +395,9 @@ export default function AdminAiEditor() {
                       <tbody>
                         {pending.diffs.map((d) => (
                           <tr key={d.path}>
-                            <td className="font-mono text-white">{d.path}</td>
+                            <td className="font-mono text-[var(--text)]">
+                              {d.path}
+                            </td>
                             <td className="text-[var(--muted-2)] max-w-[140px] truncate">
                               {d.before}
                             </td>
@@ -372,7 +422,7 @@ export default function AdminAiEditor() {
                       key={title}
                       className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-3"
                     >
-                      <div className="text-xs font-mono text-white mb-2">
+                      <div className="text-xs font-mono text-[var(--text)] mb-2">
                         {title} Operations ({arr.length})
                       </div>
                       <ul className="space-y-1.5 text-xs text-[var(--muted)]">
@@ -383,9 +433,14 @@ export default function AdminAiEditor() {
                               className="text-[var(--accent)] mt-0.5 shrink-0"
                             />
                             <span>
-                              <strong className="text-white uppercase">{act.action}</strong>{" "}
+                              <strong className="text-[var(--text)] uppercase">
+                                {act.action}
+                              </strong>{" "}
                               {act.id ? `(${act.id}) ` : ""}
-                              {act.data?.name || act.data?.title || act.data?.code || ""}
+                              {act.data?.name ||
+                                act.data?.title ||
+                                act.data?.code ||
+                                ""}
                             </span>
                           </li>
                         ))}
@@ -425,7 +480,9 @@ export default function AdminAiEditor() {
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3 mb-3">
               <div className="flex items-center gap-2">
                 <History size={16} className="text-[var(--accent)]" />
-                <h2 className="font-display text-lg text-white">Saved Snapshots</h2>
+                <h2 className="font-display text-lg text-[var(--text)]">
+                  Saved Snapshots
+                </h2>
               </div>
               <span className="text-xs font-mono text-[var(--muted-2)]">
                 {revisions.length} backups
@@ -433,8 +490,8 @@ export default function AdminAiEditor() {
             </div>
             {revisions.length === 0 ? (
               <p className="text-xs text-[var(--muted)] py-3">
-                Snapshots are created automatically before every AI update so you can roll back any
-                time.
+                Snapshots are created automatically before every AI update so
+                you can roll back any time.
               </p>
             ) : (
               <div className="space-y-2 max-h-56 overflow-y-auto">
@@ -444,7 +501,9 @@ export default function AdminAiEditor() {
                     className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-1)] px-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <div className="text-white truncate">{r.label}</div>
+                      <div className="text-[var(--text)] truncate">
+                        {r.label}
+                      </div>
                       <div className="text-[11px] font-mono text-[var(--muted-2)]">
                         {String(r.created_at || "")
                           .slice(0, 16)

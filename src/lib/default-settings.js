@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
     youtube: "https://youtube.com/@indifunded?si=D3AWNCyccOLEp85E",
     twitter: "https://x.com/indifunded",
     facebook: "https://www.facebook.com/share/17bwvWUub7/",
-    whatsapp_link: "https://wa.me/919081489458?text=",
+    whatsapp_link: "https://wa.me/917801920564",
   },
   announcement: {
     enabled: false,
@@ -214,8 +214,9 @@ export const DEFAULT_SETTINGS = {
     reviews_eyebrow: "Trader voices",
     reviews_heading: "Real Traders. Real Experiences.",
     reviews_subtitle: "Short trader video stories & verified reviews.",
-    reviews_stat_value: "70%",
-    reviews_stat_label: "Profit split for funded traders",
+    reviews_stat_value: "70%–90%",
+    reviews_stat_label:
+      "Profit split across Classic (70%) & Instant / 1-Step (80%–90%)",
     faq_eyebrow: "The details matter",
     faq_heading_line1: "Questions?",
     faq_heading_line2: "Let's clear them up.",
@@ -358,19 +359,19 @@ export const DEFAULT_SETTINGS = {
       items: [
         {
           q: "What is the profit target?",
-          a: "750 points over 15 trading days on Nifty50/BankNifty options intraday (Standard plan). Targets vary by plan.",
+          a: "IndiFunded Classic Challenges use Nifty50/BankNifty option-buying points (550–1,000 points depending on plan, e.g. 650 points on Standard or 750 points on Pro). The 1-Step Challenge uses a 10% net equity target with no time limit, while Instant Funding has no evaluation target.",
         },
         {
           q: "What happens if I fail?",
-          a: "You can restart by purchasing a new challenge. No refunds on the challenge fee unless specifically stated.",
+          a: "You can restart anytime by purchasing a new evaluation or Instant Funding account. Challenge fees are non-refundable once the account has been issued.",
         },
         {
           q: "Can I trade any segment?",
-          a: "Yes — after being funded, you can trade BankNifty, Nifty50, equity F&O or any segment as per your strategy.",
+          a: "During Classic Challenge evaluation, trading is limited to Nifty and Bank Nifty intraday option buying. Once funded on Classic, or on Instant / 1-Step accounts, you can trade eligible NSE/BSE instruments per platform and risk rules.",
         },
         {
           q: "Which broker do you use?",
-          a: "We integrate with Zerodha, Angel One, Dhan and Upstox.",
+          a: "Funded Classic accounts connect with Zerodha, Angel One, Dhan, Upstox, and ATS, and you also get the built-in IndiFunded Web Terminal for NSE/BSE execution.",
         },
       ],
     },
@@ -379,19 +380,19 @@ export const DEFAULT_SETTINGS = {
       items: [
         {
           q: "When will I receive my payout?",
-          a: "Within 24 hours of profit verification, through verified banking channels.",
+          a: "Within 24 hours of profit verification, through verified UPI or IMPS/NEFT banking channels (subject to bi-weekly or monthly schedule on Instant Funding).",
         },
         {
           q: "Is there a hidden fee?",
-          a: "No hidden fees. Only the agreed profit share (70% to you) applies.",
+          a: "No hidden fees. Only the published profit share applies: 70% to you on Classic Challenges, or 80%–90% to you on Instant / 1-Step tracks.",
         },
         {
           q: "Do I need to pay after passing?",
-          a: "No additional payments. Once you pass and complete KYC, you get the funded account.",
+          a: "No additional payments. Once you pass and complete KYC, you receive your funded account.",
         },
         {
           q: "Can my funded account grow?",
-          a: "Yes — your account grows by ₹1 Lakh every 2 months of profitable performance up to ₹5 Lakh.",
+          a: "Yes — Classic ₹2L+ funded accounts can scale in ₹1,00,000 increments up to ₹7,00,000 based on performance, and Instant / 1-Step accounts offer sizes up to ₹10,00,000.",
         },
       ],
     },
@@ -444,7 +445,7 @@ export const DEFAULT_SETTINGS = {
       },
       {
         t: "Our Promise",
-        d: "Transparent rules. 70% profit share. 24-hour payouts through verified banking channels. No hidden fees.",
+        d: "Transparent rules across both tracks: 70% split on Classic Challenges and 80%–90% on Instant / 1-Step, with 24-hour verified payouts and zero hidden fees.",
       },
       {
         t: "Who We Are",
@@ -460,33 +461,33 @@ export const DEFAULT_SETTINGS = {
     subtitle: "Everything you get when you become a funded trader with us.",
     items: [
       {
-        t: "No Time Limits",
-        d: "Pass the challenge at your own pace. Focus on discipline, not the clock.",
+        t: "No Time Limits on Funded & 1-Step",
+        d: "Funded Classic, Instant Funding, and 1-Step Challenge accounts carry no maximum time limit — focus on discipline, not the clock.",
         i: "Clock",
       },
       {
-        t: "Guaranteed Payouts",
-        d: "Profit split processed within 24 hours through verified banking channels.",
+        t: "Fast Verified Payouts",
+        d: "Profit split processed within 24 hours of verification via UPI or IMPS/NEFT banking channels.",
         i: "CircleDollarSign",
       },
       {
-        t: "Zero Risk of Loss",
-        d: "20% max loss cap. We absorb the rest. Your personal capital is never at risk.",
+        t: "Defined Risk Protection",
+        d: "Strict max loss limits (20% on Classic Funded, 3% daily / 5%–6% overall on Instant & 1-Step) mean your personal capital is never at risk.",
         i: "ShieldCheck",
       },
       {
         t: "Best Trading Platforms",
-        d: "Trade on Zerodha, Angel One, Dhan or Upstox — your familiar setup.",
+        d: "Trade on Zerodha, Angel One, Dhan, Upstox, or the IndiFunded Web Terminal — your familiar setup.",
         i: "Zap",
       },
       {
         t: "Trader Community",
-        d: "Join a network of like-minded Indian traders with daily insights and mentorship.",
+        d: "Join a network of like-minded Indian traders with insights, leaderboard tracking, and dedicated support.",
         i: "Star",
       },
       {
         t: "Scale Your Capital",
-        d: "Starting at ₹1L, your funded account grows by ₹1L every 2 months up to ₹5L.",
+        d: "Classic ₹2L+ accounts scale up to ₹7,00,000, and Instant / 1-Step programs offer funded capital up to ₹10,00,000.",
         i: "TrendingUp",
       },
     ],

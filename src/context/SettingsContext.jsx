@@ -65,72 +65,106 @@ function readCachedSettings() {
   }
 }
 
-export function SettingsProvider({ children }) {
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+function scheduleIdleWork(fn, fallbackMs = 1200) {
+  if (typeof window === "undefined") return () => {};
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(fn, { timeout: fallbackMs });
+    return () => window.cancelIdleCallback?.(id);
+  }
+  const timer = window.setTimeout(fn, fallbackMs);
+  return () => window.clearTimeout(timer);
+}
+
+export function SettingsProvider({ children, initialSettings = null }) {
+  const hasInitialSettings = Boolean(
+    initialSettings &&
+    typeof initialSettings === "object" &&
+    Object.keys(initialSettings).length > 0,
+  );
+  const [settings, setSettings] = useState(() =>
+    hasInitialSettings
+      ? mergeSettings(DEFAULT_SETTINGS, initialSettings)
+      : DEFAULT_SETTINGS,
+  );
   const [loading, setLoading] = useState(false);
   const [syncVersion, setSyncVersion] = useState(0);
   const serverVersionRef = useRef(null);
   const lastVersionCheckRef = useRef(0);
+  const sseActiveRef = useRef(false);
   const inFlightRef = useRef(null);
 
-  const fetchSettings = useCallback(async (force = false) => {
-    if (inFlightRef.current && !force) return inFlightRef.current;
-    const task = (async () => {
+  const persistSettingsLocally = useCallback((rawObj) => {
+    if (typeof window === "undefined" || !rawObj || typeof rawObj !== "object") return;
+    try {
+      const serialized = JSON.stringify(rawObj);
       try {
-        const [apiRes, cloudConfig] = await Promise.all([
-          api
-            .get("/settings", {
-              params: { _refresh: force ? Date.now() : undefined, _t: Date.now() },
-              headers: { "Cache-Control": "no-cache" },
-            })
-            .catch(() => null),
-          fetchPublicSiteConfigFromFirestore().catch(() => null),
-        ]);
-
-        let nextRaw =
-          apiRes?.data && typeof apiRes.data === "object" && Object.keys(apiRes.data).length > 0
-            ? apiRes.data
-            : null;
-
-        if (cloudConfig && typeof cloudConfig === "object") {
-          const { id: _cid, updatedAt: _uAt, ...cloudFields } = cloudConfig;
-          if (Object.keys(cloudFields).length > 0) {
-            nextRaw = nextRaw
-              ? apiRes?.headers?.["x-settings-saved"] === "false"
-                ? mergeSettings(nextRaw, cloudFields)
-                : mergeSettings(cloudFields, nextRaw)
-              : cloudFields;
-          }
-        }
-
-        if (nextRaw && Object.keys(nextRaw).length > 0) {
-          const merged = mergeSettings(DEFAULT_SETTINGS, nextRaw);
-          setSettings(merged);
-          publishWidgetsConfig(merged.widgets);
-          if (typeof window !== "undefined") {
-            const serialized = JSON.stringify(nextRaw);
-            try {
-              window.localStorage.setItem(SETTINGS_CACHE_KEY, serialized);
-            } catch {
-              // ignore storage quota errors
-            }
-            try {
-              window.sessionStorage.setItem(SETTINGS_CACHE_KEY, serialized);
-            } catch {
-              // ignore storage quota errors
-            }
-          }
-        }
-      } catch (_) {
-        /* keep defaults or cached settings */
-      } finally {
-        setLoading(false);
-        inFlightRef.current = null;
+        window.localStorage.setItem(SETTINGS_CACHE_KEY, serialized);
+      } catch {
+        // ignore storage quota errors
       }
-    })();
-    inFlightRef.current = task;
-    return task;
+      try {
+        window.sessionStorage.setItem(SETTINGS_CACHE_KEY, serialized);
+      } catch {
+        // ignore storage quota errors
+      }
+    } catch {
+      // ignore serialization errors
+    }
   }, []);
+
+  const fetchSettings = useCallback(
+    async (force = false) => {
+      if (inFlightRef.current && !force) return inFlightRef.current;
+      const task = (async () => {
+        try {
+          const apiRes = await api
+            .get("/settings", {
+              params: force ? { _refresh: Date.now(), _t: Date.now() } : undefined,
+              headers: force ? { "Cache-Control": "no-cache" } : undefined,
+            })
+            .catch(() => null);
+
+          let nextRaw =
+            apiRes?.data && typeof apiRes.data === "object" && Object.keys(apiRes.data).length > 0
+              ? apiRes.data
+              : null;
+
+          if (nextRaw && Object.keys(nextRaw).length > 0) {
+            const merged = mergeSettings(DEFAULT_SETTINGS, nextRaw);
+            setSettings(merged);
+            publishWidgetsConfig(merged.widgets);
+            persistSettingsLocally(nextRaw);
+          }
+
+          // Hydrate optional Firestore public overrides asynchronously using TTL cache unless forced
+          void fetchPublicSiteConfigFromFirestore({ force })
+            .then((cloudConfig) => {
+              if (!cloudConfig || typeof cloudConfig !== "object") return;
+              const { id: _cid, updatedAt: _uAt, ...cloudFields } = cloudConfig;
+              if (Object.keys(cloudFields).length === 0) return;
+              const combined = nextRaw
+                ? apiRes?.headers?.["x-settings-saved"] === "false"
+                  ? mergeSettings(nextRaw, cloudFields)
+                  : mergeSettings(cloudFields, nextRaw)
+                : cloudFields;
+              const merged = mergeSettings(DEFAULT_SETTINGS, combined);
+              setSettings(merged);
+              publishWidgetsConfig(merged.widgets);
+              persistSettingsLocally(combined);
+            })
+            .catch(() => {});
+        } catch (_) {
+          /* keep defaults or cached settings */
+        } finally {
+          setLoading(false);
+          inFlightRef.current = null;
+        }
+      })();
+      inFlightRef.current = task;
+      return task;
+    },
+    [persistSettingsLocally],
+  );
 
   const reload = useCallback(
     async (force = false) => {
@@ -144,14 +178,23 @@ export function SettingsProvider({ children }) {
   );
 
   useEffect(() => {
-    void testConnection();
-    const cached = readCachedSettings();
-    if (cached) {
-      setSettings(cached);
-      publishWidgetsConfig(cached.widgets);
+    if (!hasInitialSettings) {
+      const cached = readCachedSettings();
+      if (cached) {
+        setSettings(cached);
+        publishWidgetsConfig(cached.widgets);
+      }
+      fetchSettings(false);
+    } else {
+      publishWidgetsConfig(settings.widgets);
+      persistSettingsLocally(initialSettings);
     }
-    fetchSettings(false);
-  }, [fetchSettings]);
+    const cancelIdle = scheduleIdleWork(() => {
+      void testConnection();
+    }, 1500);
+    return cancelIdle;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchSettings, hasInitialSettings]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -164,9 +207,9 @@ export function SettingsProvider({ children }) {
     };
 
     const checkServerVersion = async () => {
-      if (!alive) return;
+      if (!alive || sseActiveRef.current) return;
       const now = Date.now();
-      if (now - lastVersionCheckRef.current < 15000) return;
+      if (now - lastVersionCheckRef.current < 30000) return;
       lastVersionCheckRef.current = now;
       try {
         const res = await api.get("/sync/version", { params: { _t: now } });
@@ -184,11 +227,13 @@ export function SettingsProvider({ children }) {
 
     let es = null;
     let sseErrors = 0;
-    if (typeof EventSource !== "undefined") {
+    const cancelSseIdle = scheduleIdleWork(() => {
+      if (!alive || typeof EventSource === "undefined") return;
       try {
         es = new EventSource("/api/sync/stream");
         es.addEventListener("sync", (ev) => {
           sseErrors = 0;
+          sseActiveRef.current = true;
           try {
             const payload = JSON.parse(ev.data || "{}");
             const v = Number(payload.version || 0);
@@ -204,15 +249,17 @@ export function SettingsProvider({ children }) {
         });
         es.addEventListener("error", () => {
           sseErrors += 1;
+          sseActiveRef.current = false;
           if (sseErrors >= 2 && es) {
             es.close();
             es = null;
           }
         });
       } catch {
+        sseActiveRef.current = false;
         es = null;
       }
-    }
+    }, 1500);
 
     let bc = null;
     if (typeof BroadcastChannel !== "undefined") {
@@ -242,6 +289,8 @@ export function SettingsProvider({ children }) {
 
     return () => {
       alive = false;
+      sseActiveRef.current = false;
+      cancelSseIdle();
       if (es) es.close();
       if (bc) bc.close();
       window.removeEventListener("storage", onStorage);

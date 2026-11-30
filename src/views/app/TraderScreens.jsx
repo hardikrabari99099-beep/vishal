@@ -189,7 +189,7 @@ function NoteCell({ note, onEdit }) {
   return (
     <div className="flex items-center gap-2 max-w-[220px]">
       <span
-        className={`truncate text-xs ${note ? "text-white" : "text-[var(--muted-2)] italic"}`}
+        className={`truncate text-xs ${note ? "text-[var(--text)]" : "text-[var(--muted-2)] italic"}`}
         title={note || ""}
       >
         {note || "—"}
@@ -1838,19 +1838,24 @@ export function Notifications() {
             return (
               <li
                 key={n.id}
-                className={`card-panel p-4 flex gap-4 items-start notif cursor-pointer ${unread ? "is-unread" : ""}`}
-                onClick={() => markOne(n)}
+                className={`card-panel p-4 notif ${unread ? "is-unread" : ""}`}
               >
-                <span className="notif-icon">
-                  <Icon size={17} />
-                </span>
-                <div className="flex-1">
-                  <div className="flex justify-between gap-3">
-                    <strong className="text-sm">{n.title || n.t}</strong>
-                    <small className="text-[var(--muted-2)]">{n.time}</small>
+                <button
+                  type="button"
+                  onClick={() => markOne(n)}
+                  className="w-full text-left flex gap-4 items-start"
+                >
+                  <span className="notif-icon">
+                    <Icon size={17} />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex justify-between gap-3">
+                      <strong className="text-sm">{n.title || n.t}</strong>
+                      <small className="text-[var(--muted-2)]">{n.time}</small>
+                    </div>
+                    <p className="text-sm text-[var(--muted)] mt-1">{n.body || n.d}</p>
                   </div>
-                  <p className="text-sm text-[var(--muted)] mt-1">{n.body || n.d}</p>
-                </div>
+                </button>
               </li>
             );
           })}

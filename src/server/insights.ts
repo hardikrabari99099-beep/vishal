@@ -1,10 +1,16 @@
-// Server-only: turns a trader's pasted/uploaded trading history into AI performance insights via OpenAI.
+// Server-only: turns a trader's pasted/uploaded trading history into AI performance insights via Gemini or OpenAI.
+import { Type, type Schema } from "@google/genai";
 import {
   generateResponse,
   GatewayError,
   PaymentRequiredError,
   RateLimitError,
 } from "@lovable.dev/ai-gateway";
+import {
+  GeminiClientError,
+  callGeminiGenerateContent,
+  readGeminiApiKey,
+} from "./gemini-client";
 import {
   OpenAiClientError,
   callOpenAiChat,
@@ -24,7 +30,51 @@ export type TradeInsights = {
   next_steps: { title: string; detail: string }[];
 };
 
-const schema: Record<string, unknown> = {
+const geminiSchema: Schema = {
+  type: Type.OBJECT,
+  required: [
+    "headline",
+    "summary",
+    "score",
+    "metrics",
+    "strengths",
+    "weaknesses",
+    "risk_flags",
+    "next_steps",
+  ],
+  properties: {
+    headline: { type: Type.STRING },
+    summary: { type: Type.STRING },
+    score: { type: Type.INTEGER },
+    metrics: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["label", "value"],
+        properties: {
+          label: { type: Type.STRING },
+          value: { type: Type.STRING },
+        },
+      },
+    },
+    strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+    weaknesses: { type: Type.ARRAY, items: { type: Type.STRING } },
+    risk_flags: { type: Type.ARRAY, items: { type: Type.STRING } },
+    next_steps: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["title", "detail"],
+        properties: {
+          title: { type: Type.STRING },
+          detail: { type: Type.STRING },
+        },
+      },
+    },
+  },
+};
+
+const openAiSchema: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
   required: [
@@ -92,14 +142,47 @@ export async function generateTradeInsights(input: {
     "You are a trading performance coach for IndiFunded, an Indian prop trading firm (NSE/BSE, Nifty, BankNifty, F&O, simulated challenge accounts in INR). Analyse the trader's history objectively. Compute what you can (win rate, average win/loss, risk-reward, largest loss, trades per day, best/worst instruments or times). Flag any rule breaches. Give 3-5 concrete, actionable next steps. Use INR (₹) and plain, encouraging language. Never promise profits or give buy/sell recommendations for specific securities. If the data is too thin, say so and keep metrics limited to what is supported. Score must be an integer between 0 and 100.";
   const userPrompt = `${rules}\n\nTrader notes: ${input.notes?.trim() || "none"}\n\nTrading history (CSV or free text):\n${input.history}`;
 
+  const geminiKey = readGeminiApiKey();
   const openAiKey = readOpenAiApiKey();
   const lovableKey = String(process.env["LOVABLE_API_KEY"] || "").trim();
 
-  if (!openAiKey && !lovableKey) {
+  if (!geminiKey && !openAiKey && !lovableKey) {
     throw new InsightsError(
       503,
-      "AI insights are not configured yet. Add OPENAI_API_KEY in Settings > Secrets.",
+      "AI insights are not configured yet. Add GEMINI_API_KEY (or OPENAI_API_KEY) in Settings > Secrets.",
     );
+  }
+
+  if (geminiKey) {
+    try {
+      const rawText = await callGeminiGenerateContent({
+        apiKey: geminiKey,
+        contents: userPrompt,
+        systemInstruction: systemPrompt,
+        responseMimeType: "application/json",
+        responseSchema: geminiSchema,
+        timeoutMs: 55000,
+      });
+      const parsed = JSON.parse(
+        rawText.replace(/^```(?:json)?\s*|\s*```$/gm, "").trim(),
+      ) as TradeInsights;
+      parsed.score = Math.max(0, Math.min(100, Math.round(parsed.score)));
+      return parsed;
+    } catch (e) {
+      if (e instanceof InsightsError) throw e;
+      if (e instanceof GeminiClientError) {
+        if (
+          e.status === 400 ||
+          e.status === 401 ||
+          e.status === 403 ||
+          (!openAiKey && !lovableKey)
+        ) {
+          throw new InsightsError(e.status, e.message);
+        }
+      } else if (!openAiKey && !lovableKey) {
+        throw new InsightsError(502, "AI analysis failed. Please try again.");
+      }
+    }
   }
 
   if (openAiKey) {
@@ -115,7 +198,7 @@ export async function generateTradeInsights(input: {
           json_schema: {
             name: "trade_insights",
             strict: true,
-            schema,
+            schema: openAiSchema,
           },
         },
         temperature: 0.2,
@@ -141,48 +224,59 @@ export async function generateTradeInsights(input: {
     }
   }
 
-  try {
-    const res = await generateResponse({
-      model: "openai/gpt-6-astra",
-      instructions: systemPrompt,
-      input: [{ role: "user", content: userPrompt }],
-      text: {
-        format: {
-          type: "json_schema",
-          name: "trade_insights",
-          schema,
-          strict: true,
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await generateResponse({
+        model: "openai/gpt-6-astra",
+        instructions: systemPrompt,
+        input: [{ role: "user", content: userPrompt }],
+        text: {
+          format: {
+            type: "json_schema",
+            name: "trade_insights",
+            schema: openAiSchema,
+            strict: true,
+          },
         },
-      },
-    });
-    let text = "";
-    for (const item of res.output ?? []) {
-      if (item.type === "message") {
-        for (const c of item.content)
-          if (c.type === "output_text") text += c.text;
+      });
+      let text = "";
+      for (const item of res.output ?? []) {
+        if (item.type === "message") {
+          for (const c of item.content)
+            if (c.type === "output_text") text += c.text;
+        }
       }
+      if (!text)
+        throw new InsightsError(
+          502,
+          "The AI could not analyse this history. Please try again.",
+        );
+      const parsed = JSON.parse(text) as TradeInsights;
+      parsed.score = Math.max(0, Math.min(100, Math.round(parsed.score)));
+      return parsed;
+    } catch (e) {
+      if (e instanceof RateLimitError && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
+      if (e instanceof InsightsError) throw e;
+      if (e instanceof PaymentRequiredError)
+        throw new InsightsError(
+          402,
+          "AI insights are paused right now. Please try again later.",
+        );
+      if (e instanceof RateLimitError)
+        throw new InsightsError(
+          429,
+          "AI rate limit reached. Please retry in a few seconds.",
+        );
+      if (e instanceof GatewayError) {
+        console.error("AI insights gateway error", e.code, e.ids);
+        throw new InsightsError(502, "AI analysis failed. Please try again.");
+      }
+      throw e;
     }
-    if (!text)
-      throw new InsightsError(
-        502,
-        "The AI could not analyse this history. Please try again.",
-      );
-    const parsed = JSON.parse(text) as TradeInsights;
-    parsed.score = Math.max(0, Math.min(100, Math.round(parsed.score)));
-    return parsed;
-  } catch (e) {
-    if (e instanceof InsightsError) throw e;
-    if (e instanceof PaymentRequiredError)
-      throw new InsightsError(
-        402,
-        "AI insights are paused right now. Please try again later.",
-      );
-    if (e instanceof RateLimitError)
-      throw new InsightsError(429, "AI is busy, please try again in a minute.");
-    if (e instanceof GatewayError) {
-      console.error("AI insights gateway error", e.code, e.ids);
-      throw new InsightsError(502, "AI analysis failed. Please try again.");
-    }
-    throw e;
   }
+
+  throw new InsightsError(502, "AI analysis failed. Please try again.");
 }

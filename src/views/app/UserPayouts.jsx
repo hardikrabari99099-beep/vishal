@@ -27,13 +27,51 @@ export default function UserPayouts() {
 
   const saveKyc = async (e) => {
     e.preventDefault();
-    if (!kyc.full_name || !kyc.pan) {
+    const cleanName = kyc.full_name.trim();
+    const cleanPan = kyc.pan.trim().toUpperCase();
+    const cleanAadhaar = (kyc.aadhaar || "").replace(/\s+/g, "");
+    const cleanUpi = (kyc.upi_id || "").trim();
+    const cleanBank = (kyc.bank_account_number || "").replace(/\s+/g, "");
+    const cleanIfsc = (kyc.ifsc || "").trim().toUpperCase();
+    if (!cleanName || !cleanPan) {
       toast.error("Full name and PAN are required");
+      return;
+    }
+    if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(cleanPan)) {
+      toast.error("Please enter a valid 10-character PAN (e.g. ABCDE1234F)");
+      return;
+    }
+    if (cleanAadhaar && !/^\d{12}$/.test(cleanAadhaar)) {
+      toast.error("Please enter a valid 12-digit Aadhaar number");
+      return;
+    }
+    if (!cleanUpi && !(cleanBank && cleanIfsc)) {
+      toast.error("Please add a UPI ID or Bank Account + IFSC for payouts");
+      return;
+    }
+    if (cleanUpi && !/^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(cleanUpi)) {
+      toast.error("Please enter a valid UPI ID (e.g. yourname@upi)");
+      return;
+    }
+    if (cleanBank && cleanBank.length < 6) {
+      toast.error("Please enter a valid bank account number");
+      return;
+    }
+    if (cleanIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+      toast.error("Please enter a valid 11-character IFSC code");
       return;
     }
     setSaving(true);
     try {
-      await api.put("/me/kyc", kyc);
+      await api.put("/me/kyc", {
+        ...kyc,
+        full_name: cleanName,
+        pan: cleanPan,
+        aadhaar: cleanAadhaar,
+        upi_id: cleanUpi,
+        bank_account_number: cleanBank,
+        ifsc: cleanIfsc,
+      });
       await refresh();
       toast.success("KYC submitted for review");
     } catch (err) {
@@ -145,12 +183,16 @@ export default function UserPayouts() {
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3 pl-8">
+              <div className="grid sm:grid-cols-2 gap-3 pl-0 sm:pl-8">
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                  <label
+                    htmlFor="kyc-name"
+                    className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+                  >
                     Full legal name
                   </label>
                   <input
+                    id="kyc-name"
                     className="input-dark mt-1.5"
                     value={kyc.full_name}
                     onChange={(e) => setKyc({ ...kyc, full_name: e.target.value })}
@@ -158,10 +200,14 @@ export default function UserPayouts() {
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                  <label
+                    htmlFor="kyc-pan"
+                    className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+                  >
                     PAN
                   </label>
                   <input
+                    id="kyc-pan"
                     className="input-dark mt-1.5 uppercase"
                     value={kyc.pan}
                     onChange={(e) => setKyc({ ...kyc, pan: e.target.value.toUpperCase() })}
@@ -170,10 +216,14 @@ export default function UserPayouts() {
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                  <label
+                    htmlFor="kyc-aadhaar"
+                    className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+                  >
                     Aadhaar number (optional)
                   </label>
                   <input
+                    id="kyc-aadhaar"
                     className="input-dark mt-1.5"
                     value={kyc.aadhaar || ""}
                     onChange={(e) => setKyc({ ...kyc, aadhaar: e.target.value })}
@@ -205,12 +255,16 @@ export default function UserPayouts() {
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3 pl-8">
+              <div className="grid sm:grid-cols-2 gap-3 pl-0 sm:pl-8">
                 <div className="sm:col-span-2">
-                  <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                  <label
+                    htmlFor="kyc-upi"
+                    className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+                  >
                     UPI ID (optional)
                   </label>
                   <input
+                    id="kyc-upi"
                     className="input-dark mt-1.5"
                     value={kyc.upi_id}
                     onChange={(e) => setKyc({ ...kyc, upi_id: e.target.value })}
@@ -219,20 +273,28 @@ export default function UserPayouts() {
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                  <label
+                    htmlFor="kyc-bank-ac"
+                    className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+                  >
                     Bank account no.
                   </label>
                   <input
+                    id="kyc-bank-ac"
                     className="input-dark mt-1.5"
                     value={kyc.bank_account_number}
                     onChange={(e) => setKyc({ ...kyc, bank_account_number: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                  <label
+                    htmlFor="kyc-ifsc"
+                    className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+                  >
                     IFSC
                   </label>
                   <input
+                    id="kyc-ifsc"
                     className="input-dark mt-1.5 uppercase"
                     value={kyc.ifsc}
                     onChange={(e) => setKyc({ ...kyc, ifsc: e.target.value.toUpperCase() })}
@@ -241,7 +303,7 @@ export default function UserPayouts() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
               <p className="text-[11px] text-[var(--muted-2)]">
                 Stored securely and used strictly for payout verification.
               </p>

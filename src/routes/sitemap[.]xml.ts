@@ -17,7 +17,6 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   { loc: `${SITE_URL}/about`, changefreq: "monthly", priority: "0.8" },
   { loc: `${SITE_URL}/blog`, changefreq: "weekly", priority: "0.85" },
   { loc: `${SITE_URL}/payouts`, changefreq: "weekly", priority: "0.8" },
-  { loc: `${SITE_URL}/payout-request`, changefreq: "monthly", priority: "0.7" },
   { loc: `${SITE_URL}/verify-payout`, changefreq: "weekly", priority: "0.75" },
   { loc: `${SITE_URL}/leaderboard`, changefreq: "daily", priority: "0.8" },
   { loc: `${SITE_URL}/league`, changefreq: "weekly", priority: "0.75" },

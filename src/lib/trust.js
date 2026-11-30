@@ -54,3 +54,11 @@ export function formatAmount(v) {
   if (!isFinite(n) || !String(v ?? "").trim()) return String(v ?? "");
   return "₹" + n.toLocaleString("en-IN");
 }
+
+/** Hide empty or placeholder company registration IDs (e.g. "GSTIN — to be added", "TBD", "N/A"). */
+export function cleanCompanyId(value) {
+  const s = String(value ?? "").trim();
+  if (!s) return "";
+  if (/to be added|\btbd\b|^n\/?a$|^[-—.\s]+$/i.test(s)) return "";
+  return s;
+}

@@ -530,6 +530,7 @@ export async function evaluateAccountRisk({
   settleEod = false,
   origin = "",
   appendEmailLog,
+  preloaded,
 }) {
   if (!account) return { account: null, skipped: true };
   const productType = getAccountProductType(account);
@@ -545,12 +546,19 @@ export async function evaluateAccountRisk({
     return { account, terminal: true };
   }
 
-  const [allOrders, allPositions, allTrades, siteDoc] = await Promise.all([
-    db.all("virtual_orders"),
-    db.all("virtual_positions"),
-    db.all("virtual_trades"),
-    db.get("settings", "site"),
-  ]);
+  const [allOrders, allPositions, allTrades, siteDoc] = preloaded
+    ? [
+        preloaded.allOrders,
+        preloaded.allPositions,
+        preloaded.allTrades,
+        preloaded.siteDoc,
+      ]
+    : await Promise.all([
+        db.all("virtual_orders"),
+        db.all("virtual_positions"),
+        db.all("virtual_trades"),
+        db.get("settings", "site"),
+      ]);
   const evaluationRisk = {
     ...DEFAULT_SETTINGS.evaluation_risk,
     ...(siteDoc?.evaluation_risk || {}),
@@ -766,7 +774,7 @@ export async function evaluateAccountRisk({
     });
   }
 
-  // Persist refreshed live metrics on non-breached active/funded account
+  // Persist refreshed live metrics on non-breached active/funded account only when changed
   const updated = {
     ...working,
     current_equity: snapshot.current_equity,
@@ -789,8 +797,39 @@ export async function evaluateAccountRisk({
     trading_enabled: true,
     updated_at: ts,
   };
-  await db.put("trader_accounts", updated);
-  return { account: updated, snapshot, breached: false, passed: false };
+  const metricChanged =
+    settleEod ||
+    account.current_trading_day !== updated.current_trading_day ||
+    account.current_equity !== updated.current_equity ||
+    account.open_pnl !== updated.open_pnl ||
+    account.daily_starting_balance !== updated.daily_starting_balance ||
+    account.daily_loss !== updated.daily_loss ||
+    account.daily_loss_floor !== updated.daily_loss_floor ||
+    account.overall_drawdown !== updated.overall_drawdown ||
+    account.highest_recorded_equity !== updated.highest_recorded_equity ||
+    account.eod_high_watermark !== updated.eod_high_watermark ||
+    account.intraday_peak_equity !== updated.intraday_peak_equity ||
+    account.trailing_drawdown_floor !== updated.trailing_drawdown_floor ||
+    account.profit_target_progress_pct !== updated.profit_target_progress_pct ||
+    account.trading_days_done !== updated.trading_days_done ||
+    account.profitable_days_done !== updated.profitable_days_done ||
+    account.buffer_amount !== updated.buffer_amount ||
+    account.buffer_satisfied !== updated.buffer_satisfied ||
+    account.withdrawable_profit !== updated.withdrawable_profit ||
+    account.payout_eligible !== updated.payout_eligible ||
+    account.trading_enabled !== updated.trading_enabled ||
+    account.last_eod_settled_at !== updated.last_eod_settled_at;
+
+  if (metricChanged) {
+    await db.put("trader_accounts", updated);
+  }
+  return {
+    account: metricChanged ? updated : account,
+    snapshot,
+    breached: false,
+    passed: false,
+    persisted: metricChanged,
+  };
 }
 
 /**
@@ -809,11 +848,29 @@ export async function evaluateAccountsBatch({
     ["Active", "Funded"].includes(String(a.status || "")),
   );
   if (!activeTargets.length)
-    return { evaluated: 0, breached: 0, passed: 0, results: [] };
+    return { evaluated: 0, breached: 0, passed: 0, persisted: 0, results: [] };
+
+  const distinctUids = Array.from(
+    new Set(activeTargets.map((a) => a.user_id).filter(Boolean)),
+  );
+  const canFilterByUid =
+    distinctUids.length === 1 && typeof db.findByField === "function";
+  const [allOrders, allPositions, allTrades, siteDoc] = await Promise.all([
+    canFilterByUid
+      ? db.findByField("virtual_orders", "user_id", distinctUids[0])
+      : db.all("virtual_orders"),
+    canFilterByUid
+      ? db.findByField("virtual_positions", "user_id", distinctUids[0])
+      : db.all("virtual_positions"),
+    canFilterByUid
+      ? db.findByField("virtual_trades", "user_id", distinctUids[0])
+      : db.all("virtual_trades"),
+    db.get("settings", "site"),
+  ]);
+  const preloaded = { allOrders, allPositions, allTrades, siteDoc };
 
   let resolvedQuotes = quoteMap;
   if (!resolvedQuotes) {
-    const allPositions = await db.all("virtual_positions");
     const targetIds = new Set(activeTargets.map((a) => a.id));
     const openPos = allPositions.filter(
       (p) => targetIds.has(p.account_id) && Number(p.qty || 0) !== 0,
@@ -831,6 +888,7 @@ export async function evaluateAccountsBatch({
   const results = [];
   let breached = 0;
   let passed = 0;
+  let persisted = 0;
   for (const acct of activeTargets) {
     const r = await evaluateAccountRisk({
       db,
@@ -840,10 +898,18 @@ export async function evaluateAccountsBatch({
       settleEod,
       origin,
       appendEmailLog,
+      preloaded,
     });
     if (r.breached) breached++;
     if (r.passed) passed++;
+    if (r.persisted || r.breached || r.passed) persisted++;
     results.push(r);
   }
-  return { evaluated: activeTargets.length, breached, passed, results };
+  return {
+    evaluated: activeTargets.length,
+    breached,
+    passed,
+    persisted,
+    results,
+  };
 }

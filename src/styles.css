@@ -47,6 +47,10 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+  :focus-visible {
+    outline: 2px solid var(--accent-hi);
+    outline-offset: 2px;
+  }
 }
 
 :root {
@@ -2843,6 +2847,7 @@ select {
   flex-direction: column;
   gap: var(--review-gap);
   padding-bottom: var(--review-gap);
+  will-change: transform;
   animation: wall-up 22s linear infinite;
 }
 .review-wall-item {
@@ -3005,6 +3010,8 @@ select {
   padding: 0;
   cursor: pointer;
   text-align: left;
+  contain: layout paint;
+  backface-visibility: hidden;
 }
 .wall-video img,
 .wall-video video,
@@ -3164,6 +3171,7 @@ select {
   width: max-content;
   padding: 4px 0;
   padding-inline-end: 20px;
+  will-change: transform;
   animation: cert-scroll 82s linear infinite;
 }
 .trader-card {
@@ -3173,6 +3181,8 @@ select {
   border: 1px solid var(--home-line);
   border-radius: 18px;
   overflow: hidden;
+  contain: layout paint;
+  backface-visibility: hidden;
   transition:
     border-color 0.2s,
     transform 0.2s;

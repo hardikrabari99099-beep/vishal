@@ -1,4 +1,10 @@
-// Server-only: OpenAI-powered A-to-Z Site Editor for IndiFunded Admin.
+// Server-only: Gemini & OpenAI powered A-to-Z Site Editor for IndiFunded Admin.
+import { Type, type Schema } from "@google/genai";
+import {
+  GeminiClientError,
+  callGeminiGenerateContent,
+  readGeminiApiKey,
+} from "./gemini-client";
 import {
   OpenAiClientError,
   callOpenAiChat,
@@ -29,7 +35,81 @@ export type AiSiteEditPlan = {
   coupon_actions: CollectionAction[];
 };
 
-const actionItemSchema = (dataDescription: string) => ({
+const geminiActionItemSchema = (dataDescription: string): Schema => ({
+  type: Type.OBJECT,
+  required: ["action", "id", "data_json"],
+  properties: {
+    action: {
+      type: Type.STRING,
+      description: "One of: create, update, delete",
+    },
+    id: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Existing item id for update or delete, or null for create",
+    },
+    data_json: {
+      type: Type.STRING,
+      description: dataDescription,
+    },
+  },
+});
+
+const geminiResponseSchema: Schema = {
+  type: Type.OBJECT,
+  required: [
+    "reply",
+    "summary_bullets",
+    "settings_patch_json",
+    "plan_actions",
+    "blog_actions",
+    "coupon_actions",
+  ],
+  properties: {
+    reply: {
+      type: Type.STRING,
+      description:
+        "Clear, concise message explaining every edit prepared for the admin (max 2-3 sentences).",
+    },
+    summary_bullets: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        "Exact bullet list of every change made across settings, plans, blogs, or coupons.",
+    },
+    settings_patch_json: {
+      type: Type.STRING,
+      description:
+        "Strict JSON string representing a partial deep-merge patch for site_settings. Return '{}' if only plans/blogs/coupons are changing.",
+    },
+    plan_actions: {
+      type: Type.ARRAY,
+      description:
+        "Optional create/update/delete operations on challenge plans. Return [] if none.",
+      items: geminiActionItemSchema(
+        "JSON string with plan fields (name, account_size, challenge_fee, original_price, profit_target_points, profit_share, max_loss_limit, min_trading_days, total_trading_days, trades_per_day, description, features[], popular, order).",
+      ),
+    },
+    blog_actions: {
+      type: Type.ARRAY,
+      description:
+        "Optional create/update/delete operations on blog posts. Return [] if none.",
+      items: geminiActionItemSchema(
+        "JSON string with blog fields (title, slug, excerpt, content, author, published).",
+      ),
+    },
+    coupon_actions: {
+      type: Type.ARRAY,
+      description:
+        "Optional create/update/delete operations on discount coupon codes. Return [] if none.",
+      items: geminiActionItemSchema(
+        "JSON string with coupon fields (code, discount_percent, active, description, max_uses).",
+      ),
+    },
+  },
+};
+
+const openAiActionItemSchema = (dataDescription: string) => ({
   type: "object",
   additionalProperties: false,
   required: ["action", "id", "data_json"],
@@ -50,7 +130,7 @@ const actionItemSchema = (dataDescription: string) => ({
   },
 });
 
-const responseSchema: Record<string, unknown> = {
+const openAiResponseSchema: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
   required: [
@@ -82,7 +162,7 @@ const responseSchema: Record<string, unknown> = {
       type: "array",
       description:
         "Optional create/update/delete operations on challenge plans. Return [] if none.",
-      items: actionItemSchema(
+      items: openAiActionItemSchema(
         "JSON string with plan fields (name, account_size, challenge_fee, original_price, profit_target_points, profit_share, max_loss_limit, min_trading_days, total_trading_days, trades_per_day, description, features[], popular, order).",
       ),
     },
@@ -90,7 +170,7 @@ const responseSchema: Record<string, unknown> = {
       type: "array",
       description:
         "Optional create/update/delete operations on blog posts. Return [] if none.",
-      items: actionItemSchema(
+      items: openAiActionItemSchema(
         "JSON string with blog fields (title, slug, excerpt, content, author, published).",
       ),
     },
@@ -98,7 +178,7 @@ const responseSchema: Record<string, unknown> = {
       type: "array",
       description:
         "Optional create/update/delete operations on discount coupon codes. Return [] if none.",
-      items: actionItemSchema(
+      items: openAiActionItemSchema(
         "JSON string with coupon fields (code, discount_percent, active, description, max_uses).",
       ),
     },
@@ -109,15 +189,50 @@ function safeParseJsonObject(
   raw: unknown,
   fallback = {},
 ): Record<string, unknown> {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
   if (!raw || typeof raw !== "string") return fallback;
+  const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/gm, "").trim();
   try {
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(cleaned);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : fallback;
   } catch {
     return fallback;
   }
+}
+
+/**
+ * Strips giant inline base64 data URLs from prompt context so AI calls stay
+ * fast (~1-3s) and never exhaust token-per-minute limits.
+ */
+export function compactSettingsForPrompt(value: unknown, depth = 0): unknown {
+  if (depth > 8) return "[truncated]";
+  if (typeof value === "string") {
+    if (value.startsWith("data:") && value.length > 256) {
+      const mime = value.slice(5, value.indexOf(";")) || "media";
+      const kb = Math.max(1, Math.round(value.length / 1024));
+      return `[inline ${mime} omitted (${kb}KB)]`;
+    }
+    if (value.length > 1200) {
+      return `${value.slice(0, 1180)}…`;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => compactSettingsForPrompt(item, depth + 1));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === "email_config" || k === "smtp_password") continue;
+      out[k] = compactSettingsForPrompt(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
 }
 
 export function deepMergeObjects(
@@ -216,11 +331,12 @@ export async function generateAiSiteEdit(input: {
     throw new AiEditorError(400, "Prompt is too long (max 8,000 characters).");
   }
 
-  const apiKey = readOpenAiApiKey();
-  if (!apiKey) {
+  const geminiKey = readGeminiApiKey();
+  const openAiKey = readOpenAiApiKey();
+  if (!geminiKey && !openAiKey) {
     throw new AiEditorError(
       503,
-      "OPENAI_API_KEY is not configured. Add it in Settings > Secrets to use the AI Site Editor.",
+      "AI Site Editor needs GEMINI_API_KEY (or OPENAI_API_KEY) configured in Settings > Secrets.",
     );
   }
 
@@ -232,8 +348,8 @@ export async function generateAiSiteEdit(input: {
   }));
 
   const contextSnapshot = {
-    site_settings: input.currentSettings,
-    plans: input.plans,
+    site_settings: compactSettingsForPrompt(input.currentSettings),
+    plans: compactSettingsForPrompt(input.plans),
     blogs: compactBlogs,
     coupons: input.coupons,
   };
@@ -245,7 +361,7 @@ export async function generateAiSiteEdit(input: {
 
   const systemInstruction = `You are the A-to-Z Site Editor AI inside the IndiFunded Admin Panel (India's proprietary trading firm for NSE, BSE, NIFTY, BANKNIFTY, SENSEX, and INR funded trader challenges).
 
-Your job is to translate the admin's natural-language instruction into an exact, valid structured edit across:
+Your job is to translate the admin's natural-language instruction (in English, Hindi, or Hinglish) into an exact, valid structured edit across:
 1. \`site_settings\` (passed via \`settings_patch_json\` as a partial deep-merge JSON object). Key sections:
    - \`brand\`: { name, logo_url, tagline }
    - \`contact\`: { email, phone, whatsapp, upi_id, company, address, office }
@@ -271,7 +387,7 @@ Your job is to translate the admin's natural-language instruction into an exact,
 4. \`coupon_actions\` (create / update / delete coupon codes with uppercase code, discount_percent, active, description, max_uses).
 
 Rules:
-- ONLY include keys in \`settings_patch_json\` that you actually want to change! Never wipe untouched sections.
+- ONLY include keys in \`settings_patch_json\` that you actually want to change! Never wipe untouched sections or emit placeholder "[inline ... omitted]" strings back into settings_patch_json.
 - Remember that arrays inside \`settings_patch_json\` (like \`hero.stats\`, \`testimonials\`, \`faq_groups\`, \`rules.items\`, \`benefits.items\`) replace the whole array when included, so preserve existing items you weren't asked to delete.
 - Never invent fake secrets or external unverified video/image URLs unless the admin specifically provided them.
 - Keep all Indian market references accurate (NSE, BSE, NIFTY 50, BANK NIFTY, SENSEX, INR ₹).
@@ -283,9 +399,9 @@ ${JSON.stringify(contextSnapshot)}
 Admin instruction:
 ${userPrompt}`;
 
-  try {
-    const rawText = await callOpenAiChat({
-      apiKey,
+  const runOpenAi = async (): Promise<string> =>
+    callOpenAiChat({
+      apiKey: openAiKey,
       messages: [
         { role: "system", content: systemInstruction },
         { role: "user", content: contents },
@@ -295,14 +411,45 @@ ${userPrompt}`;
         json_schema: {
           name: "site_edit_plan",
           strict: true,
-          schema: responseSchema,
+          schema: openAiResponseSchema,
         },
       },
       temperature: 0.2,
-      timeoutMs: 60000,
+      timeoutMs: 55000,
     });
 
-    const parsed = JSON.parse(rawText) as {
+  let rawText = "";
+  try {
+    if (geminiKey) {
+      try {
+        rawText = await callGeminiGenerateContent({
+          apiKey: geminiKey,
+          contents,
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: geminiResponseSchema,
+          timeoutMs: 55000,
+        });
+      } catch (gemErr: unknown) {
+        if (
+          openAiKey &&
+          gemErr instanceof GeminiClientError &&
+          gemErr.status !== 400 &&
+          gemErr.status !== 403
+        ) {
+          rawText = await runOpenAi();
+        } else {
+          throw gemErr;
+        }
+      }
+    } else {
+      rawText = await runOpenAi();
+    }
+
+    const cleanedJson = rawText
+      .replace(/^```(?:json)?\s*|\s*```$/gm, "")
+      .trim();
+    const parsed = JSON.parse(cleanedJson) as {
       reply?: string;
       summary_bullets?: string[];
       settings_patch_json?: string;
@@ -357,7 +504,7 @@ ${userPrompt}`;
     };
   } catch (err: unknown) {
     if (err instanceof AiEditorError) throw err;
-    if (err instanceof OpenAiClientError) {
+    if (err instanceof GeminiClientError || err instanceof OpenAiClientError) {
       throw new AiEditorError(err.status, err.message);
     }
     const msg = err instanceof Error ? err.message : String(err || "");

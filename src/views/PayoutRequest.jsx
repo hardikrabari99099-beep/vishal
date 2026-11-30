@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "@/lib/router-compat";
 import { api, formatApiError, formatINR } from "../lib/api";
 import { toast } from "sonner";
 import { useSEO } from "../lib/useSEO";
@@ -37,6 +38,7 @@ export default function PayoutRequest({ embedded = false }) {
       ? "Submit profit withdrawal requests for your IndiFunded funded trading account via UPI or bank transfer, reviewed and processed within 24 hours."
       : "Submit a payout request for your IndiFunded funded account. Profits are verified and transferred via UPI, NEFT, or IMPS within 24 hours.",
     path: embedded ? "/payouts" : "/payout-request",
+    noindex: !embedded,
   });
   const [form, setForm] = useState(empty);
   const [plans, setPlans] = useState([]);
@@ -57,8 +59,19 @@ export default function PayoutRequest({ embedded = false }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.full_name.trim() || !form.email.trim() || !form.phone.trim()) {
+    const cleanName = form.full_name.trim();
+    const cleanEmail = form.email.trim();
+    const cleanPhone = form.phone.trim();
+    if (!cleanName || !cleanEmail || !cleanPhone) {
       toast.error("Please fill name, email and phone");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error("Please enter a valid email address");
+      return;
+    }
+    if (cleanPhone.replace(/\D/g, "").length < 10) {
+      toast.error("Please enter a valid 10-digit phone number");
       return;
     }
     const amt = parseFloat(form.amount);
@@ -72,13 +85,21 @@ export default function PayoutRequest({ embedded = false }) {
       );
       return;
     }
-    if (form.method === "upi" && !form.upi_id.trim()) {
-      toast.error("UPI ID is required");
-      return;
+    if (form.method === "upi") {
+      if (!/^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim())) {
+        toast.error("Please enter a valid UPI ID (e.g. name@upi)");
+        return;
+      }
     }
-    if (form.method === "bank" && (!form.account_number.trim() || !form.ifsc.trim())) {
-      toast.error("Bank account number and IFSC are required");
-      return;
+    if (form.method === "bank") {
+      if (form.account_number.replace(/\s+/g, "").length < 6) {
+        toast.error("Please enter a valid bank account number");
+        return;
+      }
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifsc.trim().toUpperCase())) {
+        toast.error("Please enter a valid 11-character IFSC code");
+        return;
+      }
     }
     setSubmitting(true);
     try {
@@ -102,13 +123,13 @@ export default function PayoutRequest({ embedded = false }) {
           <h1 className="font-display text-4xl mb-3">Payout request received</h1>
           <p className="text-[var(--muted)] mb-8">
             Our team will verify your account status and process the payout within{" "}
-            <span className="text-white">24 hours</span>. You'll receive a confirmation on{" "}
-            <span className="text-white">{form.email}</span>.
+            <span className="text-[var(--text)]">24 hours</span>. You'll receive a confirmation on{" "}
+            <span className="text-[var(--text)]">{form.email}</span>.
           </p>
-          <div className="flex items-center justify-center gap-3">
-            <a href="/" className="btn-ghost rounded-full px-6 py-2.5 text-sm">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link to="/" className="btn-ghost rounded-full px-6 py-2.5 text-sm">
               Back to home
-            </a>
+            </Link>
             <button
               onClick={() => {
                 setForm(empty);
@@ -176,7 +197,7 @@ export default function PayoutRequest({ embedded = false }) {
                   value={form.account_id}
                   onChange={(e) => set("account_id", e.target.value)}
                   className="input-dark"
-                  placeholder="e.g. RF-10245"
+                  placeholder="e.g. IF-10245"
                   data-testid="pr-account"
                 />
               </Field>
@@ -295,7 +316,7 @@ export default function PayoutRequest({ embedded = false }) {
               />
             </Field>
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <div className="text-xs text-[var(--muted-2)] font-mono">
                 By submitting you confirm the details are accurate.
               </div>
@@ -386,7 +407,7 @@ function MethodCard({ active, onClick, icon, title, desc, testId }) {
       className={`text-left p-4 rounded-xl border transition ${active ? "border-[var(--accent)] bg-[rgba(41,211,154,0.08)]" : "border-[var(--border)] hover:border-[var(--border-hi)]"}`}
     >
       <div
-        className={`inline-flex items-center gap-2 ${active ? "text-[var(--accent)]" : "text-white"}`}
+        className={`inline-flex items-center gap-2 ${active ? "text-[var(--accent)]" : "text-[var(--text)]"}`}
       >
         {icon}
         <span className="font-display">{title}</span>

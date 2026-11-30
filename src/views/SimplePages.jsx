@@ -7,7 +7,8 @@ import {
 } from "../components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Link, useParams } from "@/lib/router-compat";
-import { api, formatApiError } from "../lib/api";
+import { api, formatApiError, formatINR } from "../lib/api";
+import { DEFAULT_PLANS } from "../lib/default-plans";
 import { useSEO } from "../lib/useSEO";
 import { useSettings } from "../context/SettingsContext";
 import { Input } from "../components/ui/input";
@@ -99,11 +100,11 @@ const GENERAL_RULES = [
   },
   {
     num: "02",
-    title: "Profit Sharing",
+    title: "Profit Sharing (Track 01 Classic)",
     icon: "Scale",
-    body: ["The profit-sharing structure is:"],
+    body: ["For IndiFunded Classic Challenges, the profit-sharing structure is:"],
     bullets: ["70% – Trader", "30% – IndiFunded (Company)"],
-    note: "Traders receive 70% of the profits generated in their funded accounts.",
+    note: "Track 01 traders keep 70% of funded profits. Track 02 (Instant / 1-Step) traders keep 80%–90% — see Track 02 below.",
   },
   {
     num: "03",
@@ -217,69 +218,28 @@ const GENERAL_RULES = [
   },
 ];
 
-const CHALLENGE_RULE_PLANS = [
-  {
-    num: "1",
-    name: "STARTER CHALLENGE",
-    capital: "₹1,00,000",
-    fee: "₹4,999",
-    specs: [
-      { k: "Profit Target", v: "550 Points" },
-      { k: "Maximum Duration", v: "10 Days" },
-      { k: "Minimum Trading Days", v: "0 Days" },
-      { k: "Maximum Trades Per Day", v: "3" },
-      { k: "Scaling Evaluation", v: "Up to ₹7,00,000" },
-    ],
-  },
-  {
-    num: "2",
-    name: "STANDARD CHALLENGE",
-    capital: "₹2,00,000",
-    fee: "₹7,999",
-    specs: [
-      { k: "Profit Target", v: "650 Points" },
-      { k: "Challenge Duration", v: "12 Days" },
-      { k: "Maximum Trades Per Day", v: "3" },
-      { k: "Scaling Evaluation", v: "Up to ₹7,00,000" },
-    ],
-  },
-  {
-    num: "3",
-    name: "PRO CHALLENGE",
-    capital: "₹3,00,000",
-    fee: "₹12,999",
-    popular: true,
-    specs: [
-      { k: "Profit Target", v: "750 Points" },
-      { k: "Challenge Duration", v: "12 Days" },
-      { k: "Maximum Trades Per Day", v: "3" },
-      { k: "Scaling Evaluation", v: "Up to ₹7,00,000" },
-    ],
-  },
-  {
-    num: "4",
-    name: "ELITE CHALLENGE",
-    capital: "₹5,00,000",
-    fee: "₹14,999",
-    specs: [
-      { k: "Profit Target", v: "900 Points" },
-      { k: "Challenge Duration", v: "15 Days" },
-      { k: "Maximum Trades Per Day", v: "3" },
-      { k: "Scaling Evaluation", v: "Up to ₹7,00,000" },
-    ],
-  },
-  {
-    num: "5",
-    name: "MASTER CHALLENGE",
-    capital: "₹7,00,000",
-    fee: "To be confirmed",
-    specs: [
-      { k: "Profit Target", v: "1,000 Points" },
-      { k: "Challenge Duration", v: "15 Days" },
-      { k: "Maximum Trades", v: "32" },
-    ],
-  },
-];
+function buildClassicRuleCards(plans) {
+  return (plans || DEFAULT_PLANS).map((plan, idx) => {
+    const specs = [
+      { k: "Profit Target", v: `${Number(plan.profit_target_points || 0).toLocaleString("en-IN")} Points` },
+      { k: "Minimum Trading Days", v: `${plan.min_trading_days ?? 0} Days` },
+      { k: "Challenge Duration", v: `${plan.total_trading_days ?? 0} Days` },
+      { k: "Maximum Trades Per Day", v: plan.trades_per_day ? String(plan.trades_per_day) : "Unlimited" },
+      {
+        k: "Scaling Evaluation",
+        v: Number(plan.account_size) >= 200000 ? "Up to ₹7,00,000" : "On ₹2L+ upgrades",
+      },
+    ];
+    return {
+      num: String(idx + 1),
+      name: `${String(plan.name || "Plan").toUpperCase()} CHALLENGE`,
+      capital: formatINR(plan.account_size),
+      fee: formatINR(plan.challenge_fee),
+      popular: Boolean(plan.popular),
+      specs,
+    };
+  });
+}
 
 const COMPARISON_ROWS = [
   {
@@ -330,13 +290,23 @@ const COMPARISON_ROWS = [
 ];
 
 export function Rules() {
-  const { settings } = useSettings();
+  const { settings, syncVersion } = useSettings();
+  const [plans, setPlans] = useState(DEFAULT_PLANS);
+  useEffect(() => {
+    api
+      .get("/plans")
+      .then((r) => {
+        if (Array.isArray(r.data) && r.data.length > 0) setPlans(r.data);
+      })
+      .catch(() => {});
+  }, [syncVersion]);
+  const rulePlans = buildClassicRuleCards(plans);
   const r = settings.rules || {};
   const b = settings.benefits || {};
   useSEO({
     title: "Trading Challenge Rules & Funded Policies | IndiFunded",
     description:
-      "Review IndiFunded evaluation rules for Nifty and Bank Nifty option buying, 70/30 profit sharing, 20% funded max drawdown, scaling criteria, and payouts.",
+      "Review IndiFunded evaluation rules for Track 01 Classic Challenges (70% split, Nifty & Bank Nifty option buying) and Track 02 Instant / 1-Step accounts (80–90% split, up to ₹10L).",
     path: "/rules",
   });
   return (
@@ -443,7 +413,7 @@ export function Rules() {
                     {item.tags.map((tag) => (
                       <span
                         key={tag}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-1)] border border-[var(--border-hi)] text-xs font-mono text-white"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-1)] border border-[var(--border-hi)] text-xs font-mono text-[var(--text)]"
                       >
                         {tag}
                       </span>
@@ -471,7 +441,7 @@ export function Rules() {
               </div>
 
               {item.note && (
-                <p className="text-xs md:text-sm text-white/90 mt-4 pt-3 border-t border-[var(--border)] leading-relaxed">
+                <p className="text-xs md:text-sm text-[var(--text)]/90 mt-4 pt-3 border-t border-[var(--border)] leading-relaxed">
                   {item.note}
                 </p>
               )}
@@ -503,7 +473,7 @@ export function Rules() {
         </div>
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
-          {CHALLENGE_RULE_PLANS.map((plan) => (
+          {rulePlans.map((plan) => (
             <div
               key={plan.name}
               className={`card-panel hover-lift p-6 flex flex-col justify-between ${
@@ -536,7 +506,7 @@ export function Rules() {
                     <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
                       Challenge Fee
                     </div>
-                    <div className="font-mono text-base text-white mt-0.5">{plan.fee}</div>
+                    <div className="font-mono text-base text-[var(--text)] mt-0.5">{plan.fee}</div>
                   </div>
                 </div>
 
@@ -544,7 +514,7 @@ export function Rules() {
                   {plan.specs.map((sp) => (
                     <div key={sp.k} className="flex items-center justify-between gap-3">
                       <dt className="text-[var(--muted)]">{sp.k}</dt>
-                      <dd className="font-mono text-white text-right">{sp.v}</dd>
+                      <dd className="font-mono text-[var(--text)] text-right">{sp.v}</dd>
                     </div>
                   ))}
                 </dl>
@@ -563,7 +533,7 @@ export function Rules() {
           Important Distinction
         </h2>
         <p className="text-sm text-[var(--muted)] mt-2">
-          Challenge Account vs. Real Funded Account
+          Track 01 (Classic): Challenge Account vs. Real Funded Account
         </p>
 
         <div className="card-panel mt-6 overflow-x-auto">
@@ -587,9 +557,9 @@ export function Rules() {
                   key={row.feature}
                   className="border-b border-[var(--border)] last:border-b-0 hover:bg-white/[0.02]"
                 >
-                  <td className="py-3.5 px-5 text-sm font-medium text-white">{row.feature}</td>
+                  <td className="py-3.5 px-5 text-sm font-medium text-[var(--text)]">{row.feature}</td>
                   <td className="py-3.5 px-5 text-sm text-[var(--muted)]">{row.challenge}</td>
-                  <td className="py-3.5 px-5 text-sm text-white">{row.funded}</td>
+                  <td className="py-3.5 px-5 text-sm text-[var(--text)]">{row.funded}</td>
                 </tr>
               ))}
             </tbody>
@@ -884,35 +854,45 @@ export function Blog({ initialBlogs } = {}) {
       <h1 className="font-display text-3xl sm:text-4xl md:text-6xl" data-testid="blog-title">
         Latest updates & resources
       </h1>
-      <div className="grid md:grid-cols-3 gap-5 mt-12">
-        {blogs.map((b, i) => (
-          <Link
-            to={`/blog/${b.slug}`}
-            key={b.id}
-            className="glass-card hover-lift overflow-hidden block"
-            data-testid={`blog-card-${i}`}
-          >
-            {b.cover_image ? (
-              <img
-                src={b.cover_image}
-                alt={b.title}
-                loading="lazy"
-                decoding="async"
-                className="w-full h-52 object-cover"
-              />
-            ) : (
-              <div className="h-52 bg-[var(--bg-1)]" />
-            )}
-            <div className="p-6">
-              <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
-                By {b.author}
-              </div>
-              <h2 className="font-display text-xl mt-2 line-clamp-2">{b.title}</h2>
-              <p className="text-sm text-[var(--muted)] mt-3 line-clamp-3">{b.excerpt}</p>
-            </div>
-          </Link>
-        ))}
-      </div>
+      {blogs.length ? (
+        <div className="grid md:grid-cols-3 gap-5 mt-12">
+          {blogs.map((b, i) => {
+            const pubDate = formatBlogDate(b.created_at);
+            return (
+              <Link
+                to={`/blog/${b.slug}`}
+                key={b.id}
+                className="glass-card hover-lift overflow-hidden block"
+                data-testid={`blog-card-${i}`}
+              >
+                {b.cover_image ? (
+                  <img
+                    src={b.cover_image}
+                    alt={b.title}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-52 object-cover"
+                  />
+                ) : (
+                  <div className="h-52 bg-[var(--bg-1)]" />
+                )}
+                <div className="p-6">
+                  <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                    By {b.author}
+                    {pubDate ? ` · ${pubDate}` : ""}
+                  </div>
+                  <h2 className="font-display text-xl mt-2 line-clamp-2">{b.title}</h2>
+                  <p className="text-sm text-[var(--muted)] mt-3 line-clamp-3">{b.excerpt}</p>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="glass-card p-8 text-center text-sm text-[var(--muted)] mt-12">
+          No articles published yet — check back soon.
+        </div>
+      )}
     </div>
   );
 }
@@ -934,7 +914,6 @@ export function BlogDetail({ initialBlog } = {}) {
       .then((r) => setB(r.data))
       .catch(() => setB(false));
   }, [slug, syncVersion, hasInitial]);
-  const articleUrl = `https://indifunded.com/blog/${slug}`;
   useSEO({
     title: b && b.title ? `${b.title} | IndiFunded Blog` : "Trading Guide & Insights | IndiFunded Blog",
     description:
@@ -944,33 +923,6 @@ export function BlogDetail({ initialBlog } = {}) {
     path: `/blog/${slug}`,
     image: b && b.cover_image ? b.cover_image : undefined,
     type: "article",
-    jsonLd:
-      b && b.title
-        ? {
-            "@context": "https://schema.org",
-            "@type": "BlogPosting",
-            headline: b.title,
-            description: b.excerpt || b.title,
-            image: b.cover_image || "https://indifunded.com/assets/aistudio/Teal_Gradient_F_Emblem_03195f4a.png",
-            author: {
-              "@type": "Organization",
-              name: b.author || "IndiFunded Team",
-            },
-            publisher: {
-              "@type": "Organization",
-              name: "IndiFunded",
-              url: "https://indifunded.com/",
-            },
-            ...(b.created_at ? { datePublished: b.created_at } : {}),
-            ...(b.updated_at || b.created_at
-              ? { dateModified: b.updated_at || b.created_at }
-              : {}),
-            mainEntityOfPage: {
-              "@type": "WebPage",
-              "@id": articleUrl,
-            },
-          }
-        : undefined,
   });
   if (b === null) return <div className="container-xl py-24 text-[var(--muted)]">Loading…</div>;
   if (b === false)
@@ -1053,8 +1005,13 @@ export function Contact() {
   const submitTicket = async (e) => {
     e.preventDefault();
     const fullName = `${form.first_name} ${form.last_name}`.trim();
-    if (!fullName || !form.email.trim()) {
-      toast.error("Please enter your name and email address.");
+    const emailTrim = form.email.trim();
+    if (!fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim)) {
+      toast.error("Please enter your name and a valid email address.");
+      return;
+    }
+    if (form.phone.trim() && form.phone.replace(/[^\d]/g, "").length < 10) {
+      toast.error("Please enter a valid 10-digit phone number.");
       return;
     }
     if (form.subject.trim().length < 3 || form.message.trim().length < 5) {
@@ -1065,7 +1022,7 @@ export function Contact() {
     try {
       const { data } = await api.post("/tickets", {
         name: fullName,
-        email: form.email.trim(),
+        email: emailTrim,
         phone: form.phone.trim(),
         city: form.city.trim(),
         challenge_type: form.challenge_type.trim(),
@@ -1097,9 +1054,23 @@ export function Contact() {
 
   const submitCallback = async (e) => {
     e.preventDefault();
+    const fullName = `${form.first_name} ${form.last_name}`.trim();
+    const emailTrim = form.email.trim();
+    if (!fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim)) {
+      toast.error("Please enter your name and a valid email address.");
+      return;
+    }
+    if (form.phone.trim() && form.phone.replace(/[^\d]/g, "").length < 10) {
+      toast.error("Please enter a valid 10-digit phone number.");
+      return;
+    }
     setBusy(true);
     try {
-      await api.post("/leads", form);
+      await api.post("/leads", {
+        ...form,
+        email: emailTrim,
+        phone: form.phone.trim(),
+      });
       toast.success("Thanks! Our team will contact you shortly.");
       setForm({
         first_name: "",
@@ -1136,9 +1107,11 @@ export function Contact() {
 
       <div className="grid md:grid-cols-5 gap-8 mt-14">
         <div className="md:col-span-3 space-y-5">
-          <div className="seg">
+          <div className="seg" role="tablist" aria-label="Support mode">
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === "ticket"}
               className={mode === "ticket" ? "is-on" : ""}
               onClick={() => setMode("ticket")}
               data-testid="contact-tab-ticket"
@@ -1147,6 +1120,8 @@ export function Contact() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === "callback"}
               className={mode === "callback" ? "is-on" : ""}
               onClick={() => setMode("callback")}
               data-testid="contact-tab-callback"
@@ -1163,9 +1138,9 @@ export function Contact() {
               <div className="text-xs font-mono uppercase tracking-wider text-[var(--emerald)]">
                 Ticket Generated · {createdTicket.id}
               </div>
-              <div className="font-display text-xl mt-1 text-white">{createdTicket.subject}</div>
+              <div className="font-display text-xl mt-1 text-[var(--text)]">{createdTicket.subject}</div>
               <p className="text-xs text-[var(--muted)] mt-1">
-                Submitted for <span className="text-white">{createdTicket.user_email}</span> ·
+                Submitted for <span className="text-[var(--text)]">{createdTicket.user_email}</span> ·
                 Status: <strong className="text-[var(--emerald)]">{createdTicket.status}</strong>
               </p>
             </div>
@@ -1173,13 +1148,14 @@ export function Contact() {
 
           <form
             onSubmit={mode === "ticket" ? submitTicket : submitCallback}
-            className="glass-card p-8 space-y-5"
+            className="glass-card p-6 md:p-8 space-y-5"
             data-testid="contact-form"
           >
             <div className="grid md:grid-cols-2 gap-4">
               <div>
-                <Label>First Name</Label>
+                <Label htmlFor="contact-first-name">First Name</Label>
                 <Input
+                  id="contact-first-name"
                   required
                   value={form.first_name}
                   onChange={(e) => setForm({ ...form, first_name: e.target.value })}
@@ -1188,8 +1164,9 @@ export function Contact() {
                 />
               </div>
               <div>
-                <Label>Last Name</Label>
+                <Label htmlFor="contact-last-name">Last Name</Label>
                 <Input
+                  id="contact-last-name"
                   value={form.last_name}
                   onChange={(e) => setForm({ ...form, last_name: e.target.value })}
                   className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
@@ -1200,8 +1177,9 @@ export function Contact() {
 
             <div className="grid md:grid-cols-2 gap-4">
               <div>
-                <Label>Email</Label>
+                <Label htmlFor="contact-email">Email</Label>
                 <Input
+                  id="contact-email"
                   required
                   type="email"
                   value={form.email}
@@ -1211,8 +1189,10 @@ export function Contact() {
                 />
               </div>
               <div>
-                <Label>Phone</Label>
+                <Label htmlFor="contact-phone">Phone</Label>
                 <Input
+                  id="contact-phone"
+                  type="tel"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
@@ -1225,8 +1205,9 @@ export function Contact() {
             {mode === "ticket" ? (
               <div className="grid md:grid-cols-2 gap-4">
                 <div>
-                  <Label>Category</Label>
+                  <Label htmlFor="contact-category">Category</Label>
                   <select
+                    id="contact-category"
                     value={form.category}
                     onChange={(e) => setForm({ ...form, category: e.target.value })}
                     className="input-dark mt-2"
@@ -1242,8 +1223,9 @@ export function Contact() {
                   </select>
                 </div>
                 <div>
-                  <Label>Ticket Subject</Label>
+                  <Label htmlFor="contact-ticket-subject">Ticket Subject</Label>
                   <Input
+                    id="contact-ticket-subject"
                     required
                     value={form.subject}
                     onChange={(e) => setForm({ ...form, subject: e.target.value })}
@@ -1256,8 +1238,9 @@ export function Contact() {
             ) : (
               <div className="grid md:grid-cols-3 gap-4">
                 <div>
-                  <Label>City</Label>
+                  <Label htmlFor="contact-city">City</Label>
                   <Input
+                    id="contact-city"
                     value={form.city}
                     onChange={(e) => setForm({ ...form, city: e.target.value })}
                     className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
@@ -1265,9 +1248,10 @@ export function Contact() {
                   />
                 </div>
                 <div>
-                  <Label>Challenge Type</Label>
+                  <Label htmlFor="contact-challenge">Challenge Type</Label>
                   <Input
-                    placeholder="Starter / Standard / Pro"
+                    id="contact-challenge"
+                    placeholder="Classic / Instant / 1-Step"
                     value={form.challenge_type}
                     onChange={(e) => setForm({ ...form, challenge_type: e.target.value })}
                     className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
@@ -1275,9 +1259,10 @@ export function Contact() {
                   />
                 </div>
                 <div>
-                  <Label>Platform</Label>
+                  <Label htmlFor="contact-platform">Platform</Label>
                   <Input
-                    placeholder="Zerodha / Dhan / Angel"
+                    id="contact-platform"
+                    placeholder="Zerodha / Dhan / Angel One"
                     value={form.platform}
                     onChange={(e) => setForm({ ...form, platform: e.target.value })}
                     className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
@@ -1288,8 +1273,11 @@ export function Contact() {
             )}
 
             <div>
-              <Label>{mode === "ticket" ? "Describe your issue" : "Message"}</Label>
+              <Label htmlFor="contact-message">
+                {mode === "ticket" ? "Describe your issue" : "Message"}
+              </Label>
               <Textarea
+                id="contact-message"
                 required={mode === "ticket"}
                 rows={4}
                 value={form.message}
@@ -1306,7 +1294,7 @@ export function Contact() {
 
             <button
               disabled={busy}
-              className="btn-amber rounded-full px-6 py-3 text-sm"
+              className="btn-amber rounded-full px-6 py-3 text-sm disabled:opacity-60"
               data-testid="contact-submit"
             >
               {busy
@@ -1323,8 +1311,27 @@ export function Contact() {
             <div className="text-xs uppercase font-mono text-[var(--muted-2)] tracking-wider">
               Email
             </div>
-            <div className="font-display text-xl mt-1 break-all">{c.email}</div>
+            <a
+              href={`mailto:${c.email}`}
+              className="font-display text-xl mt-1 break-all inline-block hover:text-[var(--accent)] transition-colors"
+            >
+              {c.email}
+            </a>
           </div>
+
+          {c.phone && (
+            <div className="glass-card p-6">
+              <div className="text-xs uppercase font-mono text-[var(--muted-2)] tracking-wider">
+                Phone / WhatsApp
+              </div>
+              <a
+                href={`tel:${c.phone.replace(/\s+/g, "")}`}
+                className="font-display text-xl mt-1 inline-block hover:text-[var(--accent)] transition-colors"
+              >
+                {c.phone}
+              </a>
+            </div>
+          )}
 
           <div
             className="glass-card p-6 border-[var(--accent)]/35"
@@ -1342,8 +1349,11 @@ export function Contact() {
               type="button"
               onClick={() => {
                 setMode("ticket");
-                const el = document.querySelector('[data-testid="ticket-subject"]');
-                el?.focus();
+                requestAnimationFrame(() => {
+                  const el = document.querySelector('[data-testid="ticket-subject"]');
+                  el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+                  el?.focus();
+                });
               }}
               className="btn-amber rounded-full px-5 py-2 text-xs font-semibold mt-4"
               data-testid="contact-open-ticket-btn"

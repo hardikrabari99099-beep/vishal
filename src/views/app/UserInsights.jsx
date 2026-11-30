@@ -26,7 +26,10 @@ function ScoreRing({ score }) {
     c = 2 * Math.PI * r,
     off = c - (score / 100) * c;
   return (
-    <div className="insight-score" aria-label={`Performance score ${score} out of 100`}>
+    <div
+      className="insight-score"
+      aria-label={`Performance score ${score} out of 100`}
+    >
       <svg viewBox="0 0 80 80">
         <circle cx="40" cy="40" r={r} className="insight-score-track" />
         <circle
@@ -54,7 +57,9 @@ function InsightReport({ data, onDelete }) {
             {data.plan_name ? ` · ${data.plan_name} rules` : ""}
           </div>
           <h2 className="font-display text-2xl mt-1">{data.headline}</h2>
-          <p className="text-sm text-[var(--muted)] mt-2 leading-relaxed">{data.summary}</p>
+          <p className="text-sm text-[var(--muted)] mt-2 leading-relaxed">
+            {data.summary}
+          </p>
         </div>
         {onDelete && (
           <button
@@ -112,7 +117,8 @@ function InsightReport({ data, onDelete }) {
       )}
       <div className="mt-6">
         <h3 className="font-display text-lg flex items-center gap-2">
-          <ListChecks size={18} className="text-[var(--accent)]" /> Your next steps
+          <ListChecks size={18} className="text-[var(--accent)]" /> Your next
+          steps
         </h3>
         <ol className="insight-steps mt-3">
           {data.next_steps.map((s, i) => (
@@ -127,7 +133,8 @@ function InsightReport({ data, onDelete }) {
         </ol>
       </div>
       <p className="text-[11px] text-[var(--muted-2)] mt-6">
-        AI-generated coaching for a simulated trading environment. Not investment advice.
+        AI-generated coaching for a simulated trading environment. Not
+        investment advice.
       </p>
     </div>
   );
@@ -170,11 +177,17 @@ export default function UserInsights() {
     }
     setBusy(true);
     try {
-      const r = await api.post("/me/insights", { history, notes });
+      const r = await api.post(
+        "/me/insights",
+        { history, notes },
+        { timeout: 65000 },
+      );
       setCurrent(r.data);
       load();
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || "AI analysis failed.");
+      toast.error(
+        formatApiError(err.response?.data?.detail) || "AI analysis failed.",
+      );
     } finally {
       setBusy(false);
     }
@@ -195,10 +208,13 @@ export default function UserInsights() {
       <div className="chip mb-3">
         <Sparkles size={12} /> AI coach
       </div>
-      <h1 className="font-display text-3xl md:text-4xl">Performance insights</h1>
+      <h1 className="font-display text-3xl md:text-4xl">
+        Performance insights
+      </h1>
       <p className="text-sm text-[var(--muted)] mt-2 max-w-2xl">
-        Share your trading history and get a personal review: what's working, where you're leaking
-        money, rule risks, and the next steps to pass your challenge.
+        Share your trading history and get a personal review: what's working,
+        where you're leaking money, rule risks, and the next steps to pass your
+        challenge.
       </p>
 
       <form onSubmit={analyze} className="card-panel p-6 mt-8">
@@ -241,7 +257,8 @@ export default function UserInsights() {
           data-testid="insights-history"
         />
         <label htmlFor="notes" className="text-sm font-medium block mt-4">
-          Anything we should know? <span className="text-[var(--muted-2)]">(optional)</span>
+          Anything we should know?{" "}
+          <span className="text-[var(--muted-2)]">(optional)</span>
         </label>
         <Textarea
           id="notes"
@@ -274,7 +291,9 @@ export default function UserInsights() {
         </div>
       </form>
 
-      {current && <InsightReport data={current} onDelete={() => remove(current.id)} />}
+      {current && (
+        <InsightReport data={current} onDelete={() => remove(current.id)} />
+      )}
 
       {past.filter((p) => p.id !== current?.id).length > 0 && (
         <div className="mt-10">
@@ -288,7 +307,9 @@ export default function UserInsights() {
                   onClick={() => setCurrent(p)}
                   className="card-panel p-4 text-left flex items-center gap-4 hover:border-[var(--accent)]"
                 >
-                  <span className="font-display text-2xl text-[var(--accent)] w-12">{p.score}</span>
+                  <span className="font-display text-2xl text-[var(--accent)] w-12">
+                    {p.score}
+                  </span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm truncate">{p.headline}</span>
                     <span className="block text-[11px] text-[var(--muted-2)]">

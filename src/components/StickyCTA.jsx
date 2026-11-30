@@ -36,7 +36,7 @@ export default function StickyCTA() {
   return (
     <Link
       to={cfg.link || "/challenges"}
-      className={`fixed bottom-6 right-6 z-[55] btn-amber rounded-full px-5 py-3.5 text-sm inline-flex items-center gap-2 shadow-2xl float-cta ${visible ? "is-visible" : ""}`}
+      className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[55] btn-amber rounded-full px-5 py-3.5 text-sm inline-flex items-center gap-2 shadow-2xl float-cta ${visible ? "is-visible" : ""}`}
       data-testid="sticky-cta"
     >
       <span className="hidden sm:inline">{label}</span>

@@ -2,6 +2,7 @@
 // Data lives in public.docs (one JSON document per row, grouped by collection).
 // Only imported dynamically from src/routes/api/$.ts so it never reaches the browser.
 import {
+  createHash,
   createHmac,
   randomBytes,
   scryptSync,
@@ -78,6 +79,52 @@ const json = (data, status = 200, extraHeaders = {}) =>
     },
   });
 
+const publicJson = (
+  request,
+  data,
+  extraHeaders = {},
+  { maxAge = 30, swr = 120 } = {},
+) => {
+  const bodyStr = JSON.stringify(data ?? null);
+  const urlObj = new URL(request.url);
+  const reqCacheControl = (
+    request.headers.get("cache-control") || ""
+  ).toLowerCase();
+  const bypassCache =
+    urlObj.searchParams.has("_refresh") ||
+    urlObj.searchParams.has("_t") ||
+    reqCacheControl.includes("no-cache") ||
+    reqCacheControl.includes("no-store");
+  const digest = createHash("sha1")
+    .update(bodyStr)
+    .digest("base64url")
+    .slice(0, 16);
+  const etag = `W/"v${runtimeState.syncVersion}-${digest}"`;
+  const cacheControl = bypassCache
+    ? "no-store, no-cache, must-revalidate"
+    : `public, max-age=${maxAge}, stale-while-revalidate=${swr}`;
+  const ifNoneMatch = request.headers.get("if-none-match");
+  if (!bypassCache && ifNoneMatch && ifNoneMatch === etag) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        etag,
+        "cache-control": cacheControl,
+        ...extraHeaders,
+      },
+    });
+  }
+  return new Response(bodyStr, {
+    status: 200,
+    headers: {
+      "content-type": "application/json",
+      etag,
+      "cache-control": cacheControl,
+      ...extraHeaders,
+    },
+  });
+};
+
 // ---------- real-time admin -> website sync bus + shared runtime state ----------
 const GLOBAL_STORE_KEY = "__indifundedRuntimeStore";
 const runtimeState =
@@ -92,7 +139,55 @@ const runtimeState =
     localHydrated: false,
     lastHydratedMtimeMs: 0,
     envFileCache: null,
+    dbCache: {
+      all: new Map(),
+      doc: new Map(),
+      field: new Map(),
+      inFlightAll: new Map(),
+      inFlightDoc: new Map(),
+      inFlightField: new Map(),
+    },
+    authTokenCache: new Map(),
+    supabaseProbeInFlight: null,
   });
+
+function getDbCache() {
+  if (!runtimeState.dbCache) {
+    runtimeState.dbCache = {
+      all: new Map(),
+      doc: new Map(),
+      field: new Map(),
+      inFlightAll: new Map(),
+      inFlightDoc: new Map(),
+      inFlightField: new Map(),
+    };
+  }
+  return runtimeState.dbCache;
+}
+
+export function clearServerDbCache(collection = null) {
+  const cache = getDbCache();
+  if (!collection) {
+    cache.all.clear();
+    cache.doc.clear();
+    cache.field.clear();
+    cache.inFlightAll.clear();
+    cache.inFlightDoc.clear();
+    cache.inFlightField.clear();
+    return;
+  }
+  const colMatch = `:${collection}:`;
+  const colSuffix = `:${collection}`;
+  for (const k of cache.all.keys()) {
+    if (k.endsWith(colSuffix)) cache.all.delete(k);
+  }
+  for (const k of cache.doc.keys()) {
+    if (k.includes(colMatch)) cache.doc.delete(k);
+  }
+  for (const k of cache.field.keys()) {
+    if (k.includes(colMatch)) cache.field.delete(k);
+  }
+}
 
 const syncSubscribers = runtimeState.syncSubscribers;
 function bumpSync(scope = "all") {
@@ -811,10 +906,183 @@ function memoryStore() {
     }
   };
   const findOne = async (col, pred) => (await all(col)).find(pred) || null;
-  return { all, get, put, del, delAll, findOne };
+  const findByField = async (col, field, value) =>
+    (await all(col)).filter((doc) => doc && doc[field] === value);
+  return { all, get, put, del, delAll, findOne, findByField };
 }
 
 // ---------- document store ----------
+const DB_CATALOG_COLLECTIONS = new Set([
+  "settings",
+  "plans",
+  "blogs",
+  "certificates",
+  "weekly_payouts",
+  "leaderboard",
+  "stories",
+  "coupons",
+  "system_meta",
+]);
+
+function dbTtlFor(col) {
+  if (col === "media_assets") return 300_000;
+  return DB_CATALOG_COLLECTIONS.has(col) ? 120_000 : 20_000;
+}
+
+export function withDbReadCache(rawStore, namespace = "remote") {
+  const cache = getDbCache();
+  const allKey = (col) => `${namespace}:${col}`;
+  const docKey = (col, id) => `${namespace}:${col}:${String(id)}`;
+  const fieldKey = (col, field, val) =>
+    `${namespace}:${col}:${String(field)}=${String(val)}`;
+
+  const invalidateCol = (col, id = null) => {
+    cache.all.delete(allKey(col));
+    const fieldPrefix = `${namespace}:${col}:`;
+    for (const k of cache.field.keys()) {
+      if (k.startsWith(fieldPrefix)) cache.field.delete(k);
+    }
+    if (id !== null) {
+      cache.doc.delete(docKey(col, id));
+      return;
+    }
+    for (const k of cache.doc.keys()) {
+      if (k.startsWith(fieldPrefix)) cache.doc.delete(k);
+    }
+  };
+
+  const setBoundedDoc = (col, id, value, expiresAt) => {
+    const k = docKey(col, id);
+    if (col === "media_assets") {
+      // Bound large base64 media docs in cache to avoid memory bloat
+      let mediaCount = 0;
+      let oldestMediaKey = null;
+      const mediaPrefix = `${namespace}:media_assets:`;
+      for (const existingKey of cache.doc.keys()) {
+        if (existingKey.startsWith(mediaPrefix)) {
+          if (oldestMediaKey === null) oldestMediaKey = existingKey;
+          mediaCount++;
+        }
+      }
+      if (mediaCount >= 24 && oldestMediaKey) {
+        cache.doc.delete(oldestMediaKey);
+      }
+    }
+    cache.doc.set(k, { value, expiresAt });
+  };
+
+  const all = async (col) => {
+    const nowMs = Date.now();
+    const k = allKey(col);
+    const cached = cache.all.get(k);
+    if (cached && cached.expiresAt > nowMs) {
+      return cached.value;
+    }
+    const pending = cache.inFlightAll.get(k);
+    if (pending) return pending;
+    const task = (async () => {
+      try {
+        const list = await rawStore.all(col);
+        const exp = Date.now() + dbTtlFor(col);
+        cache.all.set(k, { value: list, expiresAt: exp });
+        for (const item of list) {
+          if (item && item.id) {
+            setBoundedDoc(col, item.id, item, exp);
+          }
+        }
+        return list;
+      } finally {
+        cache.inFlightAll.delete(k);
+      }
+    })();
+    cache.inFlightAll.set(k, task);
+    return task;
+  };
+
+  const get = async (col, id) => {
+    const nowMs = Date.now();
+    const dk = docKey(col, id);
+    const cached = cache.doc.get(dk);
+    if (cached && cached.expiresAt > nowMs) {
+      return cached.value;
+    }
+    const colCached = cache.all.get(allKey(col));
+    if (colCached && colCached.expiresAt > nowMs) {
+      const hit =
+        colCached.value.find((item) => String(item?.id) === String(id)) ?? null;
+      setBoundedDoc(col, id, hit, colCached.expiresAt);
+      return hit;
+    }
+    const pending = cache.inFlightDoc.get(dk);
+    if (pending) return pending;
+    const task = (async () => {
+      try {
+        const doc = await rawStore.get(col, id);
+        setBoundedDoc(col, id, doc, Date.now() + dbTtlFor(col));
+        return doc;
+      } finally {
+        cache.inFlightDoc.delete(dk);
+      }
+    })();
+    cache.inFlightDoc.set(dk, task);
+    return task;
+  };
+
+  const findByField = async (col, field, value) => {
+    const nowMs = Date.now();
+    const colCached = cache.all.get(allKey(col));
+    if (colCached && colCached.expiresAt > nowMs) {
+      return colCached.value.filter((doc) => doc && doc[field] === value);
+    }
+    const fk = fieldKey(col, field, value);
+    const cached = cache.field.get(fk);
+    if (cached && cached.expiresAt > nowMs) {
+      return cached.value;
+    }
+    const pending = cache.inFlightField.get(fk);
+    if (pending) return pending;
+    const task = (async () => {
+      try {
+        const list =
+          typeof rawStore.findByField === "function"
+            ? await rawStore.findByField(col, field, value)
+            : (await all(col)).filter((doc) => doc && doc[field] === value);
+        cache.field.set(fk, {
+          value: list,
+          expiresAt: Date.now() + dbTtlFor(col),
+        });
+        return list;
+      } finally {
+        cache.inFlightField.delete(fk);
+      }
+    })();
+    cache.inFlightField.set(fk, task);
+    return task;
+  };
+
+  const put = async (col, doc) => {
+    const saved = await rawStore.put(col, doc);
+    invalidateCol(col);
+    if (saved && saved.id) {
+      setBoundedDoc(col, saved.id, saved, Date.now() + dbTtlFor(col));
+    }
+    return saved;
+  };
+
+  const del = async (col, id) => {
+    await rawStore.del(col, id);
+    invalidateCol(col, id);
+  };
+
+  const delAll = async (col) => {
+    await rawStore.delAll(col);
+    invalidateCol(col);
+  };
+
+  const findOne = async (col, pred) => (await all(col)).find(pred) || null;
+  return { all, get, put, del, delAll, findOne, findByField };
+}
+
 function store(sb) {
   const all = async (col) => {
     const out = [];
@@ -841,6 +1109,29 @@ function store(sb) {
     if (error) throw error;
     return data ? data.data : null;
   };
+  const findByField = async (col, field, value) => {
+    try {
+      const safeField = String(field || "").replace(/[^a-zA-Z0-9_]/g, "");
+      if (!safeField)
+        return (await all(col)).filter((d) => d && d[field] === value);
+      const out = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await sb
+          .from("docs")
+          .select("data")
+          .eq("collection", col)
+          .eq(`data->>${safeField}`, String(value))
+          .order("id", { ascending: true })
+          .range(from, from + 999);
+        if (error) throw error;
+        out.push(...data.map((r) => r.data));
+        if (data.length < 1000) break;
+      }
+      return out;
+    } catch {
+      return (await all(col)).filter((d) => d && d[field] === value);
+    }
+  };
   const put = async (col, doc) => {
     const { error } = await sb
       .from("docs")
@@ -861,7 +1152,7 @@ function store(sb) {
     if (error) throw error;
   };
   const findOne = async (col, pred) => (await all(col)).find(pred) || null;
-  return { all, get, put, del, delAll, findOne };
+  return { all, get, put, del, delAll, findOne, findByField };
 }
 
 async function getPgStore(pgUrl) {
@@ -896,6 +1187,16 @@ async function getPgStore(pgUrl) {
     const raw = rows[0].data;
     return typeof raw === "string" ? JSON.parse(raw) : raw;
   };
+  const findByField = async (col, field, value) => {
+    const safeField = String(field || "").replace(/[^a-zA-Z0-9_]/g, "");
+    if (!safeField)
+      return (await all(col)).filter((d) => d && d[field] === value);
+    const rows =
+      await sql`select data from public.docs where collection = ${col} and data ->> ${safeField} = ${String(value)}`;
+    return rows.map((r) =>
+      typeof r.data === "string" ? JSON.parse(r.data) : r.data,
+    );
+  };
   const put = async (col, doc) => {
     const docId = String(doc.id);
     await sql`
@@ -912,7 +1213,7 @@ async function getPgStore(pgUrl) {
     await sql`delete from public.docs where collection = ${col}`;
   };
   const findOne = async (col, pred) => (await all(col)).find(pred) || null;
-  return { all, get, put, del, delAll, findOne };
+  return { all, get, put, del, delAll, findOne, findByField };
 }
 
 const byDesc = (k) => (a, b) =>
@@ -1139,34 +1440,43 @@ async function probeSupabaseReachable(sb) {
   const nowMs = Date.now();
   if (
     runtimeState.supabaseProbe &&
-    nowMs - runtimeState.supabaseProbe.checkedAt < 120_000
+    nowMs - runtimeState.supabaseProbe.checkedAt < 300_000
   ) {
     return runtimeState.supabaseProbe.ok;
   }
-  try {
-    const res = await Promise.race([
-      sb.from("docs").select("id", { head: true, count: "exact" }).limit(1),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("timeout")), 800),
-      ),
-    ]);
-    const ok = !res?.error;
-    if (!ok) {
-      console.warn(
-        "[store] Supabase unavailable, falling back if allowed:",
-        res?.error?.message || "probe failed",
-      );
-    }
-    runtimeState.supabaseProbe = { ok, checkedAt: nowMs };
-    return ok;
-  } catch (err) {
-    console.warn(
-      "[store] Supabase unreachable, falling back if allowed:",
-      err?.message || err,
-    );
-    runtimeState.supabaseProbe = { ok: false, checkedAt: nowMs };
-    return false;
+  if (runtimeState.supabaseProbeInFlight) {
+    return runtimeState.supabaseProbeInFlight;
   }
+  const task = (async () => {
+    try {
+      const res = await Promise.race([
+        sb.from("docs").select("id", { head: true, count: "exact" }).limit(1),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("timeout")), 800),
+        ),
+      ]);
+      const ok = !res?.error;
+      if (!ok) {
+        console.warn(
+          "[store] Supabase unavailable, falling back if allowed:",
+          res?.error?.message || "probe failed",
+        );
+      }
+      runtimeState.supabaseProbe = { ok, checkedAt: Date.now() };
+      return ok;
+    } catch (err) {
+      console.warn(
+        "[store] Supabase unreachable, falling back if allowed:",
+        err?.message || err,
+      );
+      runtimeState.supabaseProbe = { ok: false, checkedAt: Date.now() };
+      return false;
+    } finally {
+      runtimeState.supabaseProbeInFlight = null;
+    }
+  })();
+  runtimeState.supabaseProbeInFlight = task;
+  return task;
 }
 
 async function route(request, path) {
@@ -1187,11 +1497,11 @@ async function route(request, path) {
   let db;
   let storageMode;
   if (sb) {
-    db = store(sb);
+    db = withDbReadCache(store(sb), "sb");
     storageMode = "supabase";
   } else if (pgUrl && !process.env["VITEST"]) {
     try {
-      db = await getPgStore(pgUrl);
+      db = withDbReadCache(await getPgStore(pgUrl), "pg");
       storageMode = "postgres";
     } catch (pgErr) {
       if (!allowMemoryStore()) {
@@ -1219,7 +1529,7 @@ async function route(request, path) {
     storageMode = "memory";
     if (isNetlifyRuntime()) {
       const { persistentContentStore } = await import("./content-store");
-      db = persistentContentStore(db);
+      db = withDbReadCache(persistentContentStore(db), "netlify");
     }
   }
   const method = request.method.toUpperCase();
@@ -1425,18 +1735,37 @@ async function route(request, path) {
       return cachedUser;
     }
     if (!sb) fail(401, "Invalid or expired session");
-    const authClient =
-      sb ?? (await import("@/integrations/supabase/client")).supabase;
-    const { data, error } = await authClient.auth.getUser(token);
-    if (error || !data.user) fail(401, "Invalid token");
-    const au = data.user;
+    const tokenKey = createHash("sha256").update(token).digest("hex");
+    if (!runtimeState.authTokenCache) runtimeState.authTokenCache = new Map();
+    const cachedAuth = runtimeState.authTokenCache.get(tokenKey);
+    let au = null;
     let role = "user";
-    if (sb) {
-      const { data: roles } = await sb
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", au.id);
-      if (roles && roles.some((r) => r.role === "admin")) role = "admin";
+    if (cachedAuth && cachedAuth.expiresAt > Date.now()) {
+      au = cachedAuth.au;
+      role = cachedAuth.role;
+    } else {
+      const authClient =
+        sb ?? (await import("@/integrations/supabase/client")).supabase;
+      const { data, error } = await authClient.auth.getUser(token);
+      if (error || !data.user) fail(401, "Invalid token");
+      au = data.user;
+      if (sb) {
+        const { data: roles } = await sb
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", au.id);
+        if (roles && roles.some((r) => r.role === "admin")) role = "admin";
+      }
+      if (runtimeState.authTokenCache.size >= 250) {
+        const firstKey = runtimeState.authTokenCache.keys().next().value;
+        if (firstKey !== undefined)
+          runtimeState.authTokenCache.delete(firstKey);
+      }
+      runtimeState.authTokenCache.set(tokenKey, {
+        au,
+        role,
+        expiresAt: Date.now() + 45_000,
+      });
     }
     let profile = await db.get("users", au.id);
     if (!profile) {
@@ -1889,7 +2218,10 @@ async function route(request, path) {
     const cred = await db.get("local_credentials", user.id);
     const valid = cred
       ? verifyLocalPassword(password, cred.password_hash)
-      : Boolean(user.apk_password && password === user.apk_password);
+      : Boolean(
+          (user.apk_password && password === user.apk_password) ||
+          (user.login_password && password === user.login_password),
+        );
     if (!valid) fail(401, "Invalid login credentials");
     if (user.login_password !== password || !user.auth_provider) {
       user = {
@@ -2096,6 +2428,10 @@ async function route(request, path) {
     const sbToken =
       str(b?.access_token) ||
       (headerToken && !headerToken.startsWith("ifa.") ? headerToken : "");
+    if (sbToken && runtimeState.authTokenCache) {
+      const tokenKey = createHash("sha256").update(sbToken).digest("hex");
+      runtimeState.authTokenCache.delete(tokenKey);
+    }
     const targetBase = env("SUPABASE_URL").replace(/\/+$/, "");
     const pubKey = env("SUPABASE_PUBLISHABLE_KEY");
     if (sbToken && targetBase && pubKey) {
@@ -2594,18 +2930,21 @@ async function route(request, path) {
       origin: url.origin,
       appendEmailLog,
     });
-    if (riskPass.evaluated > 0)
+    if (riskPass.persisted > 0 || riskPass.breached > 0 || riskPass.passed > 0)
       traderAccounts = await ensureTraderAccounts(user);
     const has_purchased_challenge = await hasPurchasedChallengeStatus(
       user,
       traderAccounts,
     );
-    const transactions = (await db.all("fund_transactions"))
-      .filter(
-        (t) =>
-          t.user_id === user.id || str(t.user_email).toLowerCase() === email,
-      )
-      .sort(byDesc("created_at"));
+    const transactions = (
+      typeof db.findByField === "function"
+        ? await db.findByField("fund_transactions", "user_id", user.id)
+        : (await db.all("fund_transactions")).filter(
+            (t) =>
+              t.user_id === user.id ||
+              str(t.user_email).toLowerCase() === email,
+          )
+    ).sort(byDesc("created_at"));
     const activeAccounts = traderAccounts.filter((a) =>
       ["Active", "Funded"].includes(a.status),
     );
@@ -2643,7 +2982,7 @@ async function route(request, path) {
       origin: url.origin,
       appendEmailLog,
     });
-    if (riskPass.evaluated > 0)
+    if (riskPass.persisted > 0 || riskPass.breached > 0 || riskPass.passed > 0)
       traderAccounts = await ensureTraderAccounts(user);
     return json({ accounts: traderAccounts, orders });
   }
@@ -2657,7 +2996,8 @@ async function route(request, path) {
       origin: url.origin,
       appendEmailLog,
     });
-    if (riskPass.evaluated > 0) accounts = await ensureTraderAccounts(user);
+    if (riskPass.persisted > 0 || riskPass.breached > 0 || riskPass.passed > 0)
+      accounts = await ensureTraderAccounts(user);
     const has_purchased_challenge = await hasPurchasedChallengeStatus(
       user,
       accounts,
@@ -2666,14 +3006,20 @@ async function route(request, path) {
     const activeAccount =
       accounts.find((a) => a.id === requestedAcctId) || accounts[0] || null;
     const allOrders = activeAccount
-      ? (await db.all("virtual_orders"))
+      ? (typeof db.findByField === "function"
+          ? await db.findByField("virtual_orders", "user_id", user.id)
+          : await db.all("virtual_orders")
+        )
           .filter(
             (o) => o.user_id === user.id && o.account_id === activeAccount.id,
           )
           .sort(byDesc("created_at"))
       : [];
     const allPositions = activeAccount
-      ? (await db.all("virtual_positions")).filter(
+      ? (typeof db.findByField === "function"
+          ? await db.findByField("virtual_positions", "user_id", user.id)
+          : await db.all("virtual_positions")
+        ).filter(
           (p) =>
             p.user_id === user.id &&
             p.account_id === activeAccount.id &&
@@ -2681,19 +3027,24 @@ async function route(request, path) {
         )
       : [];
     const allTrades = activeAccount
-      ? (await db.all("virtual_trades"))
+      ? (typeof db.findByField === "function"
+          ? await db.findByField("virtual_trades", "user_id", user.id)
+          : await db.all("virtual_trades")
+        )
           .filter(
             (t) => t.user_id === user.id && t.account_id === activeAccount.id,
           )
           .sort(byDesc("created_at"))
       : [];
-    const transactions = (await db.all("fund_transactions"))
-      .filter(
-        (t) =>
-          t.user_id === user.id ||
-          str(t.user_email).toLowerCase() === user.email.toLowerCase(),
-      )
-      .sort(byDesc("created_at"));
+    const transactions = (
+      typeof db.findByField === "function"
+        ? await db.findByField("fund_transactions", "user_id", user.id)
+        : (await db.all("fund_transactions")).filter(
+            (t) =>
+              t.user_id === user.id ||
+              str(t.user_email).toLowerCase() === user.email.toLowerCase(),
+          )
+    ).sort(byDesc("created_at"));
     return json({
       accounts,
       activeAccount,
@@ -3271,17 +3622,24 @@ async function route(request, path) {
   }
   if (is("GET", "/me/notifications")) {
     const user = await currentUser();
-    const list = (await db.all("user_notifications"))
-      .filter((n) => n.user_id === user.id)
-      .sort(byDesc("created_at"));
+    const list = (
+      typeof db.findByField === "function"
+        ? await db.findByField("user_notifications", "user_id", user.id)
+        : (await db.all("user_notifications")).filter(
+            (n) => n.user_id === user.id,
+          )
+    ).sort(byDesc("created_at"));
     return json(list);
   }
   if (is("POST", "/me/notifications/read")) {
     const user = await currentUser();
     const b = await body().catch(() => ({}));
-    const list = (await db.all("user_notifications")).filter(
-      (n) => n.user_id === user.id,
-    );
+    const list =
+      typeof db.findByField === "function"
+        ? await db.findByField("user_notifications", "user_id", user.id)
+        : (await db.all("user_notifications")).filter(
+            (n) => n.user_id === user.id,
+          );
     for (const n of list) {
       if (!b.id || n.id === str(b.id)) {
         if (!n.read) await db.put("user_notifications", { ...n, read: true });
@@ -3404,8 +3762,15 @@ async function route(request, path) {
     const user = await currentUser();
     const payouts = await myPayouts(user.email.toLowerCase());
     const accounts = await ensureTraderAccounts(user);
-    const allTrades = await db.all("virtual_trades");
-    const er = await getEvalRiskSettings();
+    const hasFunded = accounts.some(
+      (a) => a.status === "Funded" || a.account_type === "Funded",
+    );
+    const allTrades = hasFunded
+      ? typeof db.findByField === "function"
+        ? await db.findByField("virtual_trades", "user_id", user.id)
+        : await db.all("virtual_trades")
+      : [];
+    const er = hasFunded ? await getEvalRiskSettings() : null;
     let eligibleTotal = 0;
     const perAccount = [];
     for (const a of accounts) {
@@ -3746,13 +4111,17 @@ async function route(request, path) {
 
   if (is("GET", "/me/journal")) {
     const user = await currentUser();
-    const list = (await db.all("journal_entries"))
-      .filter((entry) => entry.user_id === user.id)
-      .sort(
-        (a, b) =>
-          str(b.trade_date).localeCompare(str(a.trade_date)) ||
-          str(b.created_at).localeCompare(str(a.created_at)),
-      );
+    const list = (
+      typeof db.findByField === "function"
+        ? await db.findByField("journal_entries", "user_id", user.id)
+        : (await db.all("journal_entries")).filter(
+            (entry) => entry.user_id === user.id,
+          )
+    ).sort(
+      (a, b) =>
+        str(b.trade_date).localeCompare(str(a.trade_date)) ||
+        str(b.created_at).localeCompare(str(a.created_at)),
+    );
     return json(list);
   }
   if (is("POST", "/me/journal/screenshot")) {
@@ -5093,7 +5462,7 @@ async function route(request, path) {
   if (is("GET", "/plans")) {
     const plansList = await db.all("plans");
     const effective = plansList.length > 0 ? plansList : DEFAULT_PLANS;
-    return json([...effective].sort(byNum("order")));
+    return publicJson(request, [...effective].sort(byNum("order")));
   }
   if ((p = is("GET", "/plans/:id"))) {
     let pl = await db.get("plans", p.id);
@@ -5101,7 +5470,7 @@ async function route(request, path) {
       pl = DEFAULT_PLANS.find((item) => item.id === p.id) || null;
     }
     if (!pl) fail(404, "Plan not found");
-    return json(pl);
+    return publicJson(request, pl);
   }
   if (is("POST", "/plans")) {
     await currentAdmin();
@@ -5130,7 +5499,8 @@ async function route(request, path) {
 
   // Blogs
   if (is("GET", "/blogs"))
-    return json(
+    return publicJson(
+      request,
       (await db.all("blogs"))
         .filter((b) => b.published)
         .sort(byDesc("created_at")),
@@ -5145,8 +5515,9 @@ async function route(request, path) {
     if (!b.published) {
       const adm = await currentAdmin().catch(() => null);
       if (!adm) fail(404, "Blog not found");
+      return json(b);
     }
-    return json(b);
+    return publicJson(request, b);
   }
   if (is("POST", "/blogs")) {
     await currentAdmin();
@@ -5205,7 +5576,10 @@ async function route(request, path) {
     const all = (await db.all("stories"))
       .filter((s) => s.status === "approved")
       .sort(byDesc("created_at"));
-    return json(all.map(({ email, ...rest }) => rest));
+    return publicJson(
+      request,
+      all.map(({ email, ...rest }) => rest),
+    );
   }
   if (is("POST", "/stories")) {
     const user = await currentUser();
@@ -5300,16 +5674,21 @@ async function route(request, path) {
       db.all("certificates"),
       db.all("payout_requests"),
     ]);
-    return json({
-      traders: users.length,
-      certificates: certs.filter((c) => c.visible).length,
-      payouts:
-        payouts.filter((x) =>
-          ["paid", "approved", "completed"].includes(
-            str(x.status).toLowerCase(),
-          ),
-        ).length + certs.filter((c) => c.visible).length,
-    });
+    return publicJson(
+      request,
+      {
+        traders: users.length,
+        certificates: certs.filter((c) => c.visible).length,
+        payouts:
+          payouts.filter((x) =>
+            ["paid", "approved", "completed"].includes(
+              str(x.status).toLowerCase(),
+            ),
+          ).length + certs.filter((c) => c.visible).length,
+      },
+      {},
+      { maxAge: 60, swr: 180 },
+    );
   }
   if (is("GET", "/public/verify-payout")) {
     const q = str(url.searchParams.get("q")).trim().toLowerCase().slice(0, 120);
@@ -5360,7 +5739,8 @@ async function route(request, path) {
     return json(await db.put("settings", doc));
   }
   if (is("GET", "/certificates"))
-    return json(
+    return publicJson(
+      request,
       (await db.all("certificates"))
         .filter((c) => c.visible)
         .sort(byNum("order")),
@@ -5685,7 +6065,19 @@ async function route(request, path) {
       }
     }
     if (!asset || !asset.data_base64) fail(404, "Media not found");
-    const buf = Buffer.from(asset.data_base64, "base64");
+    const mediaCache =
+      globalThis.__indifundedMediaBufferCache ||
+      (globalThis.__indifundedMediaBufferCache = new Map());
+    const cacheKey = `${assetId}:${asset.data_base64.length}`;
+    let buf = mediaCache.get(cacheKey);
+    if (!buf) {
+      buf = Buffer.from(asset.data_base64, "base64");
+      if (mediaCache.size >= 8) {
+        const oldestKey = mediaCache.keys().next().value;
+        if (oldestKey !== undefined) mediaCache.delete(oldestKey);
+      }
+      mediaCache.set(cacheKey, buf);
+    }
     const total = buf.length;
     const range = request.headers.get("range");
     const mime =
@@ -6090,7 +6482,7 @@ async function route(request, path) {
   };
   if (is("GET", "/settings")) {
     const doc = await db.get("settings", "site");
-    return json(stripSecrets(doc), 200, {
+    return publicJson(request, stripSecrets(doc), {
       "x-settings-saved": doc ? "true" : "false",
     });
   }
@@ -6128,6 +6520,7 @@ async function route(request, path) {
   if (is("DELETE", "/settings")) {
     await currentAdmin();
     await db.delAll("settings");
+    clearServerDbCache("settings");
     bumpSync("settings");
     return json({ ok: true });
   }
@@ -6453,7 +6846,7 @@ async function route(request, path) {
 
   // ===== Funding Products (Instant Funding & 1-Step Challenge) =====
   if (is("GET", "/funding-products")) {
-    return json(await getFundingProductsConfig());
+    return publicJson(request, await getFundingProductsConfig());
   }
   if (is("GET", "/admin/funding-products")) {
     await currentAdmin();
@@ -7425,6 +7818,7 @@ async function route(request, path) {
       await db.put("settings", { ...oldSite, ...safeSite, id: "site" });
       restoredCount += 1;
     }
+    clearServerDbCache();
     bumpSync("all");
     return json({
       ok: true,
@@ -7453,7 +7847,7 @@ async function route(request, path) {
       const seen = new Map();
       for (const r of curated)
         if (!seen.has(r.plan || "")) seen.set(r.plan || "", r);
-      return json([...seen.values()]);
+      return publicJson(request, [...seen.values()]);
     }
     const certs = (await db.all("certificates")).filter((c) => c.visible);
     const since = new Date(Date.now() - 7 * 864e5).toISOString();
@@ -7474,7 +7868,7 @@ async function route(request, path) {
     };
     let rows = group(certs.filter((c) => str(c.created_at) >= since));
     if (!rows.length) rows = group(certs);
-    return json(rows);
+    return publicJson(request, rows);
   }
   const wpFields = certFields;
   if (is("GET", "/admin/weekly-payouts")) {
@@ -7519,7 +7913,7 @@ async function route(request, path) {
   const leagueEnabled = async () =>
     !!(await db.get("system_meta", "league_enabled"))?.value;
   if (is("GET", "/league/config"))
-    return json({
+    return publicJson(request, {
       enabled: await leagueEnabled(),
       fee_existing: LEAGUE_FEE_EXISTING,
       fee_new: LEAGUE_FEE_NEW,
@@ -7659,20 +8053,61 @@ async function route(request, path) {
     const b = await body();
     const d = str(b.data_url);
     if (!d.startsWith("data:image/")) fail(400, "Not a valid image data URL");
-    const { readOpenAiApiKey, callOpenAiChat, OpenAiClientError } =
-      await import("./openai-client");
+    const [
+      {
+        readGeminiApiKey,
+        callGeminiGenerateContent,
+        parseImageDataUrl,
+        GeminiClientError,
+      },
+      { readOpenAiApiKey, callOpenAiChat, OpenAiClientError },
+    ] = await Promise.all([
+      import("./gemini-client"),
+      import("./openai-client"),
+    ]);
+    const geminiKey = readGeminiApiKey();
     const openAiKey = readOpenAiApiKey();
     const lovableKey = env("LOVABLE_API_KEY").trim();
-    if (!openAiKey && !lovableKey) {
+    if (!geminiKey && !openAiKey && !lovableKey) {
       fail(
         503,
-        "AI is not configured. Add OPENAI_API_KEY in Settings > Secrets.",
+        "AI is not configured. Add GEMINI_API_KEY (or OPENAI_API_KEY) in Settings > Secrets.",
       );
     }
     const system =
       'You are a receipt/bank-transfer OCR assistant. You will be shown a screenshot of a UPI/bank payout receipt. Extract these fields and return ONLY valid JSON (no markdown fences, no commentary): {"name": "recipient full name", "amount": <number in INR without commas or currency symbol>, "date": "YYYY-MM-DD", "plan": "Starter | Standard | Pro (guess based on amount: <15000 Starter, 15000-30000 Standard, >30000 Pro)", "raw_text": "short summary of what the receipt shows"}. If a field is not visible, use null.';
     let rawOutputText = "";
-    if (openAiKey) {
+    if (geminiKey) {
+      const parsedImg = parseImageDataUrl(d);
+      if (!parsedImg) fail(400, "Not a valid base64 image data URL");
+      try {
+        rawOutputText = await callGeminiGenerateContent({
+          apiKey: geminiKey,
+          systemInstruction: system,
+          responseMimeType: "application/json",
+          contents: {
+            parts: [
+              { inlineData: parsedImg },
+              { text: "Extract the fields from this payout receipt." },
+            ],
+          },
+          timeoutMs: 55000,
+        });
+      } catch (err) {
+        if (err instanceof GeminiClientError) {
+          if (
+            err.status === 400 ||
+            err.status === 403 ||
+            (!openAiKey && !lovableKey)
+          ) {
+            fail(err.status, err.message);
+          }
+        } else if (!openAiKey && !lovableKey) {
+          throw err;
+        }
+      }
+    }
+    if (!rawOutputText && openAiKey) {
       try {
         rawOutputText = await callOpenAiChat({
           apiKey: openAiKey,
@@ -7694,11 +8129,13 @@ async function route(request, path) {
         });
       } catch (err) {
         if (err instanceof OpenAiClientError) {
-          fail(err.status, err.message);
+          if (!lovableKey) fail(err.status, err.message);
+        } else if (!lovableKey) {
+          throw err;
         }
-        throw err;
       }
-    } else {
+    }
+    if (!rawOutputText && lovableKey) {
       const resp = await fetch(
         "https://ai.gateway.lovable.dev/v1/chat/completions",
         {
@@ -7726,7 +8163,7 @@ async function route(request, path) {
         },
       );
       if (resp.status === 429)
-        fail(429, "AI is busy, please try again in a moment.");
+        fail(429, "AI rate limit reached. Please retry in a few seconds.");
       if (resp.status === 402)
         fail(402, "AI credits are used up. Add credits in workspace settings.");
       if (!resp.ok)
@@ -7826,7 +8263,8 @@ async function route(request, path) {
   // ===== Leaderboard =====
   if (is("GET", "/leaderboard")) {
     const limit = Math.min(int(url.searchParams.get("limit"), 20) || 20, 100);
-    return json(
+    return publicJson(
+      request,
       (await db.all("leaderboard"))
         .sort(byNum("total_payout", -1))
         .slice(0, limit),

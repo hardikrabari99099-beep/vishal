@@ -123,14 +123,92 @@ function isVitestEnv(): boolean {
   );
 }
 
+const FB_CONN_SESSION_KEY = "if_fb_conn_checked_v1";
+const FB_SITE_CFG_CACHE_KEY = "if_fb_site_config_v1";
+const FB_SITE_CFG_TTL_MS = 300_000;
 let connectionTested = false;
+let memSiteConfigCache: {
+  data: Record<string, unknown> | null;
+  ts: number;
+} | null = null;
+let inflightSiteConfigRead: Promise<Record<string, unknown> | null> | null =
+  null;
+
+function readCachedSiteConfig(): {
+  data: Record<string, unknown> | null;
+  ts: number;
+} | null {
+  const nowMs = Date.now();
+  if (
+    memSiteConfigCache &&
+    nowMs - memSiteConfigCache.ts < FB_SITE_CFG_TTL_MS
+  ) {
+    return memSiteConfigCache;
+  }
+  if (typeof window === "undefined") return null;
+  try {
+    const raw =
+      window.sessionStorage.getItem(FB_SITE_CFG_CACHE_KEY) ||
+      window.localStorage.getItem(FB_SITE_CFG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      data?: Record<string, unknown> | null;
+      ts?: number;
+    };
+    if (
+      parsed &&
+      typeof parsed.ts === "number" &&
+      nowMs - parsed.ts < FB_SITE_CFG_TTL_MS
+    ) {
+      memSiteConfigCache = { data: parsed.data ?? null, ts: parsed.ts };
+      return memSiteConfigCache;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCachedSiteConfig(data: Record<string, unknown> | null) {
+  const entry = { data, ts: Date.now() };
+  memSiteConfigCache = entry;
+  if (typeof window === "undefined") return;
+  try {
+    const serialized = JSON.stringify(entry);
+    try {
+      window.sessionStorage.setItem(FB_SITE_CFG_CACHE_KEY, serialized);
+    } catch {
+      // ignore
+    }
+    try {
+      window.localStorage.setItem(FB_SITE_CFG_CACHE_KEY, serialized);
+    } catch {
+      // ignore
+    }
+  } catch {
+    // ignore
+  }
+}
 
 export async function testConnection(): Promise<boolean> {
   if (typeof window === "undefined" || isVitestEnv()) return false;
   if (connectionTested) return true;
+  try {
+    if (window.sessionStorage.getItem(FB_CONN_SESSION_KEY) === "1") {
+      connectionTested = true;
+      return true;
+    }
+  } catch {
+    // ignore storage access errors
+  }
   connectionTested = true;
   try {
     await getDocFromServer(doc(db, "test", "connection"));
+    try {
+      window.sessionStorage.setItem(FB_CONN_SESSION_KEY, "1");
+    } catch {
+      // ignore
+    }
     return true;
   } catch (error) {
     if (
@@ -165,6 +243,24 @@ export async function signOutFirebaseSafely() {
 export async function upsertUserProfileInFirestore(firebaseUser: FirebaseUser) {
   if (!firebaseUser?.uid) return null;
   const uid = sanitizeId(firebaseUser.uid, firebaseUser.uid);
+  const profileSig = `${firebaseUser.displayName || ""}|${firebaseUser.email || ""}|${firebaseUser.phoneNumber || ""}|${Boolean(firebaseUser.emailVerified)}`;
+  const sessKey = `if_fb_profile_synced_v1_${uid}`;
+  if (typeof window !== "undefined" && !isVitestEnv()) {
+    try {
+      const cachedRaw = window.sessionStorage.getItem(sessKey);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as {
+          sig?: string;
+          payload?: Record<string, unknown>;
+        };
+        if (parsed?.sig === profileSig && parsed?.payload) {
+          return parsed.payload;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
   const userPath = `users/${uid}`;
   const privatePath = `users/${uid}/private/info`;
   const isAdminEmail =
@@ -248,27 +344,50 @@ export async function upsertUserProfileInFirestore(firebaseUser: FirebaseUser) {
     }
   }
 
+  if (typeof window !== "undefined" && !isVitestEnv()) {
+    try {
+      window.sessionStorage.setItem(
+        sessKey,
+        JSON.stringify({ sig: profileSig, payload: publicPayload }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
   return publicPayload;
 }
 
-export async function fetchPublicSiteConfigFromFirestore(): Promise<Record<
-  string,
-  unknown
-> | null> {
+export async function fetchPublicSiteConfigFromFirestore(
+  options: { force?: boolean } = {},
+): Promise<Record<string, unknown> | null> {
   if (typeof window === "undefined" || isVitestEnv()) return null;
-  const path = "site_config/public";
-  try {
-    const snap = await getDoc(doc(db, "site_config", "public"));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    return data && typeof data === "object"
-      ? (data as Record<string, unknown>)
-      : null;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/offline|unavailable|network/i.test(msg)) return null;
-    handleFirestoreError(err, OperationType.GET, path);
+  const force = Boolean(options?.force);
+  if (!force) {
+    const cached = readCachedSiteConfig();
+    if (cached) return cached.data;
   }
+  if (inflightSiteConfigRead && !force) return inflightSiteConfigRead;
+  const path = "site_config/public";
+  const task = (async () => {
+    try {
+      const snap = await getDoc(doc(db, "site_config", "public"));
+      const data = snap.exists() ? snap.data() : null;
+      const normalized =
+        data && typeof data === "object"
+          ? (data as Record<string, unknown>)
+          : null;
+      writeCachedSiteConfig(normalized);
+      return normalized;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/offline|unavailable|network/i.test(msg)) return null;
+      handleFirestoreError(err, OperationType.GET, path);
+    } finally {
+      inflightSiteConfigRead = null;
+    }
+  })();
+  inflightSiteConfigRead = task;
+  return task;
 }
 
 export async function savePublicSiteConfigToFirestore(
@@ -282,6 +401,7 @@ export async function savePublicSiteConfigToFirestore(
       id: "public",
       updatedAt: serverTimestamp(),
     });
+    writeCachedSiteConfig({ ...sanitized, id: "public" });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);

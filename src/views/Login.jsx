@@ -24,16 +24,24 @@ export default function Login() {
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState("");
   const [showPw, setShowPw] = useState(false);
-  // Block taps before the page is interactive (otherwise the form does a plain reload and "nothing happens").
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    setReady(true);
-  }, []);
   useEffect(() => {
     setError("");
   }, [mode]);
 
-  if (user) return <Navigate to={user.role === "admin" ? "/admin" : "/app"} replace />;
+  const rawNext = new URLSearchParams(loc.search).get("next") || "";
+  const safeNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
+
+  if (user) {
+    const dest =
+      user.role === "admin"
+        ? safeNext.startsWith("/admin")
+          ? safeNext
+          : "/admin"
+        : safeNext && !safeNext.startsWith("/admin")
+          ? safeNext
+          : "/app";
+    return <Navigate to={dest} replace />;
+  }
 
   const isSignup = mode === "signup";
   const checks = passwordChecks(form.password);
@@ -45,6 +53,7 @@ export default function Login() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (busy || googleBusy) return;
     setError("");
     if (isSignup) {
       if (!form.name.trim()) return setError("Please enter your full name.");
@@ -55,8 +64,6 @@ export default function Login() {
     }
     setBusy(true);
     try {
-      const rawNext = new URLSearchParams(loc.search).get("next") || "";
-      const safeNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
       if (isSignup) {
         const me = await signup({ ...form, email: form.email.trim().toLowerCase() });
         toast.success(`Welcome to IndiFunded, ${(me?.name || form.name).split(" ")[0]}!`);
@@ -109,7 +116,7 @@ export default function Login() {
             role="tab"
             aria-selected={!isSignup}
             onClick={() => setMode("login")}
-            className={`flex-1 rounded-full py-2 text-sm transition-colors ${!isSignup ? "bg-[var(--accent)] text-white" : "text-[var(--muted)] hover:text-white"}`}
+            className={`flex-1 rounded-full py-2 text-sm transition-colors ${!isSignup ? "bg-[var(--accent)] text-white" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
             data-testid="auth-tab-login"
           >
             Sign in
@@ -119,7 +126,7 @@ export default function Login() {
             role="tab"
             aria-selected={isSignup}
             onClick={() => setMode("signup")}
-            className={`flex-1 rounded-full py-2 text-sm transition-colors ${isSignup ? "bg-[var(--accent)] text-white" : "text-[var(--muted)] hover:text-white"}`}
+            className={`flex-1 rounded-full py-2 text-sm transition-colors ${isSignup ? "bg-[var(--accent)] text-white" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
             data-testid="auth-tab-signup"
           >
             Sign up
@@ -217,7 +224,7 @@ export default function Login() {
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
                 aria-label={showPw ? "Hide password" : "Show password"}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-white"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]"
               >
                 {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
@@ -233,7 +240,7 @@ export default function Login() {
             ) : (
               <Link
                 to="/forgot-password"
-                className="text-xs text-[var(--muted)] hover:text-white mt-2 inline-block"
+                className="text-xs text-[var(--muted)] hover:text-[var(--text)] mt-2 inline-block"
               >
                 Forgot password?
               </Link>
@@ -241,7 +248,7 @@ export default function Login() {
           </div>
           <button
             type="submit"
-            disabled={busy || googleBusy || !ready}
+            disabled={busy || googleBusy}
             className="btn-amber rounded-full w-full py-3 text-sm inline-flex items-center justify-center gap-2 mt-2 disabled:opacity-60"
             data-testid="auth-submit"
           >
@@ -260,7 +267,7 @@ export default function Login() {
 
         <div className="relative my-5 flex items-center justify-center">
           <div className="border-t border-[var(--border)] w-full" />
-          <span className="px-3 text-[11px] uppercase tracking-wider font-mono text-[var(--muted-2)] bg-[var(--bg-2)]">
+          <span className="px-3 text-[11px] uppercase tracking-wider font-mono text-[var(--muted-2)] bg-[var(--surface)] rounded-full">
             or
           </span>
           <div className="border-t border-[var(--border)] w-full" />
@@ -268,13 +275,12 @@ export default function Login() {
 
         <button
           type="button"
-          disabled={busy || googleBusy || !ready}
+          disabled={busy || googleBusy}
           onClick={async () => {
+            if (busy || googleBusy) return;
             setError("");
             setGoogleBusy(true);
             try {
-              const rawNext = new URLSearchParams(loc.search).get("next") || "";
-              const safeNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
               const res = await loginWithGoogle();
               toast.success(`Welcome${res?.name ? ", " + res.name.split(" ")[0] : ""}`);
               if (res?.role === "admin") {
@@ -338,10 +344,14 @@ export default function Login() {
         </div>
         <div className="text-[10px] text-[var(--muted-2)] text-center mt-4">
           By continuing, you agree to our{" "}
-          <Link to="/rules" className="hover:text-white">
+          <Link to="/rules" className="underline hover:text-[var(--text)]">
             rules
           </Link>{" "}
-          and privacy policy.
+          and{" "}
+          <Link to="/privacy" className="underline hover:text-[var(--text)]">
+            privacy policy
+          </Link>
+          .
         </div>
       </div>
     </div>

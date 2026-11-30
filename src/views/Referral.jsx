@@ -19,17 +19,27 @@ export default function Referral() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name || !form.email) {
+    const cleanName = form.name.trim();
+    const cleanEmail = form.email.trim();
+    if (!cleanName || !cleanEmail) {
       toast.error("Name and email are required");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error("Please enter a valid email address");
       return;
     }
     try {
       setBusy(true);
-      const { data } = await api.post("/referrals", form);
+      const { data } = await api.post("/referrals", {
+        ...form,
+        name: cleanName,
+        email: cleanEmail,
+      });
       setResult(data);
       toast.success("Your referral code is ready!");
-    } catch (e) {
-      toast.error(formatApiError(e.response?.data?.detail) || "Failed to create referral");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Failed to create referral");
     } finally {
       setBusy(false);
     }
@@ -37,9 +47,13 @@ export default function Referral() {
 
   const shareUrl = result ? `${window.location.origin}/challenges?ref=${result.code}` : "";
 
-  const copy = (t) => {
-    navigator.clipboard.writeText(t);
-    toast.success("Copied");
+  const copy = async (t) => {
+    try {
+      await navigator.clipboard.writeText(t);
+      toast.success("Copied");
+    } catch {
+      toast.error("Copy failed — please copy manually");
+    }
   };
   const shareNow = async () => {
     if (navigator.share) {
@@ -102,8 +116,9 @@ export default function Referral() {
           {!result ? (
             <form onSubmit={submit} className="space-y-4">
               <div>
-                <Label>Full Name</Label>
+                <Label htmlFor="ref-name">Full Name</Label>
                 <Input
+                  id="ref-name"
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -112,8 +127,9 @@ export default function Referral() {
                 />
               </div>
               <div>
-                <Label>Email</Label>
+                <Label htmlFor="ref-email">Email</Label>
                 <Input
+                  id="ref-email"
                   required
                   type="email"
                   value={form.email}
@@ -123,10 +139,11 @@ export default function Referral() {
                 />
               </div>
               <div>
-                <Label>
+                <Label htmlFor="ref-phone">
                   Phone (WhatsApp) <span className="text-[var(--muted-2)]">(optional)</span>
                 </Label>
                 <Input
+                  id="ref-phone"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
@@ -163,7 +180,7 @@ export default function Referral() {
                 <div className="text-xs text-[var(--muted-2)] font-mono uppercase tracking-wider mb-1">
                   Share Link
                 </div>
-                <div className="font-mono text-xs text-white break-all">{shareUrl}</div>
+                <div className="font-mono text-xs text-[var(--text)] break-all">{shareUrl}</div>
                 <div className="flex gap-2 mt-3">
                   <button
                     onClick={() => copy(shareUrl)}
@@ -223,7 +240,7 @@ export default function Referral() {
                   <CheckCircle2 size={14} className="text-[var(--emerald)]" />
                 </div>
                 <div>
-                  <div className="text-sm text-white/90">{s.t}</div>
+                  <div className="text-sm text-[var(--text)]">{s.t}</div>
                   <div className="text-xs text-[var(--muted-2)] mt-0.5">{s.d}</div>
                 </div>
               </div>

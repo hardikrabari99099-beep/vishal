@@ -120,9 +120,7 @@ const signed = (n) => `${n >= 0 ? "+" : "−"}${inr(Math.abs(n))}`;
 const pnlCls = (n) => (n >= 0 ? "text-[var(--emerald)]" : "text-[var(--rose)]");
 
 function useIsDesktopLg() {
-  const [isDesktop, setIsDesktop] = useState(() =>
-    typeof window === "undefined" ? true : window.innerWidth >= 1024,
-  );
+  const [isDesktop, setIsDesktop] = useState(true);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onResize = () => setIsDesktop(window.innerWidth >= 1024);
@@ -200,23 +198,24 @@ export function TradingTerminal({ embedded = false } = {}) {
   const [fullscreenChart, setFullscreenChart] = useState(false);
 
   // Starred / watchlist state
-  const [starredSymbols, setStarredSymbols] = useState(() => {
-    if (typeof window === "undefined") return ["NIFTY25450CE", "NIFTY25450PE"];
+  const [starredSymbols, setStarredSymbols] = useState([
+    "NIFTY25450CE",
+    "NIFTY25450PE",
+    "BANKNIFTY62400CE",
+    "BANKNIFTY62400PE",
+  ]);
+  useEffect(() => {
     try {
       const saved = JSON.parse(
         window.localStorage.getItem(WATCHLIST_STORAGE_KEY) || "null",
       );
-      if (Array.isArray(saved) && saved.length) return saved;
+      if (Array.isArray(saved) && saved.length) {
+        setStarredSymbols(saved);
+      }
     } catch {
       // ignore
     }
-    return [
-      "NIFTY25450CE",
-      "NIFTY25450PE",
-      "BANKNIFTY62400CE",
-      "BANKNIFTY62400PE",
-    ];
-  });
+  }, []);
 
   const [watchlistSymbols, setWatchlistSymbols] = useState(
     DEFAULT_MARKET_SYMBOLS,

@@ -18,7 +18,7 @@ export default function WhatsAppFloat() {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="WhatsApp support"
-      className="fixed bottom-6 left-6 z-[55] wa-float"
+      className="fixed bottom-4 left-4 sm:bottom-6 sm:left-6 z-[55] wa-float"
       data-testid="whatsapp-float"
     >
       <span className="wa-pulse" />

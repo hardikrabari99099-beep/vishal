@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@/lib/router-compat";
 import { useSettings } from "../context/SettingsContext";
-import { maskUtr, safeHttps, formatAmount } from "../lib/trust";
+import { maskUtr, safeHttps, formatAmount, cleanCompanyId } from "../lib/trust";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 import {
   ShieldCheck,
@@ -93,10 +93,10 @@ export function CompanyDetails({ company = {}, team = [], labels = {} }) {
   const ig = safeHttps(company.instagram),
     tg = safeHttps(company.telegram);
   const ids = [
-    ["GST", company.gst],
-    ["CIN", company.cin],
-    ["PAN", company.pan],
-  ].filter(([, v]) => v);
+    ["GST", cleanCompanyId(company.gst)],
+    ["CIN", cleanCompanyId(company.cin)],
+    ["PAN", cleanCompanyId(company.pan)],
+  ].filter(([, v]) => Boolean(v));
   const people = (team || []).filter((p) => p && p.name);
   return (
     <div className="trust-company">
@@ -105,14 +105,16 @@ export function CompanyDetails({ company = {}, team = [], labels = {} }) {
           <Building2 size={18} className="text-[var(--accent)]" />{" "}
           {company.legal_name || labels.company_fallback_heading || "Company details"}
         </div>
-        <div className="trust-id-grid">
-          {ids.map(([k, v]) => (
-            <div key={k} className="trust-id">
-              <span>{k}</span>
-              <strong>{v}</strong>
-            </div>
-          ))}
-        </div>
+        {ids.length > 0 && (
+          <div className="trust-id-grid">
+            {ids.map(([k, v]) => (
+              <div key={k} className="trust-id">
+                <span>{k}</span>
+                <strong>{v}</strong>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="trust-contact-list">
           {company.address && (
             <div>

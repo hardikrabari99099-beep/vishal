@@ -20,7 +20,7 @@ export default function ChallengePicker({ plans, href }) {
         ["Minimum trading days", p.min_trading_days ?? "—"],
         ["Trading period", p.total_trading_days ? `${p.total_trading_days} days` : "Unlimited"],
         ["Trades per day", p.trades_per_day ?? "—"],
-        ["Profit share", p.profit_share ? `Up to ${p.profit_share}%` : "70%"],
+        ["Profit share", `${p.profit_share || 70}% (Classic Track)`],
       ]
     : [];
   return (
@@ -29,7 +29,8 @@ export default function ChallengePicker({ plans, href }) {
         <div className="chip mb-3 mx-auto">Challenges</div>
         <h2 className="font-display text-3xl sm:text-4xl md:text-5xl">Choose your challenge</h2>
         <p className="text-[var(--muted)] mt-3">
-          IndiFunded Challenges or Instant / 1-Step — clear rules, one-time INR fee.
+          IndiFunded Classic Challenges (70% split) or Instant / 1-Step (80–90% split) — clear
+          rules, one-time INR fee.
         </p>
         <div className="mt-4 inline-flex items-center gap-2 text-xs font-mono">
           <Link to="/challenges?program=classic" className="text-[var(--emerald)] hover:underline">
@@ -64,7 +65,7 @@ export default function ChallengePicker({ plans, href }) {
         <div className="mt-10 grid lg:grid-cols-5 gap-5 max-w-6xl mx-auto">
           <div className="lg:col-span-3 card-panel overflow-hidden">
             <div className="px-6 md:px-8 py-5 border-b border-[var(--border)] flex justify-between items-center">
-              <div className="font-display text-xl">{p.name} rules</div>
+              <div className="font-display text-xl">{p.name} · Classic rules</div>
               {p.popular && <span className="chip">Most popular</span>}
             </div>
             {rows.map(([k, v]) => (

@@ -78,11 +78,25 @@ export default function UserAccounts() {
   }, []);
 
   useEffect(() => {
+    let lastTick = Date.now();
     load();
     const id = setInterval(() => {
-      if (!document.hidden) load();
-    }, 6000);
-    return () => clearInterval(id);
+      if (!document.hidden) {
+        lastTick = Date.now();
+        load();
+      }
+    }, 30_000);
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastTick >= 10_000) {
+        lastTick = Date.now();
+        load();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   useEffect(() => {

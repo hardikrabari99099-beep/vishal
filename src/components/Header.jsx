@@ -52,10 +52,42 @@ export const Header = () => {
 
   useEffect(() => {
     let alive = true;
+    let isFresh = false;
+    if (typeof window !== "undefined") {
+      try {
+        const tsRaw = window.localStorage.getItem("if_league_enabled_ts_v1");
+        const cached = window.localStorage.getItem("if_league_enabled_v1");
+        if (cached === "true" || cached === "false") {
+          setLeagueEnabled(cached === "true");
+          if (tsRaw && Date.now() - Number(tsRaw) < 120_000) {
+            isFresh = true;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (isFresh && syncVersion === 0) {
+      return () => {
+        alive = false;
+      };
+    }
     api
-      .get("/league/config")
+      .get("/league/config", {
+        params: syncVersion > 0 ? { _refresh: syncVersion } : undefined,
+      })
       .then((r) => {
-        if (alive) setLeagueEnabled(!!r.data?.enabled);
+        if (!alive) return;
+        const enabled = !!r.data?.enabled;
+        setLeagueEnabled(enabled);
+        try {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem("if_league_enabled_v1", String(enabled));
+            window.localStorage.setItem("if_league_enabled_ts_v1", String(Date.now()));
+          }
+        } catch {
+          // ignore storage errors
+        }
       })
       .catch(() => {
         if (alive) setLeagueEnabled(false);
@@ -83,7 +115,7 @@ export const Header = () => {
               to={l.to}
               end={l.to === "/"}
               className={({ isActive }) =>
-                `link-underline text-sm ${isActive ? "text-[var(--accent)]" : "text-[var(--muted)] hover:text-white"}`
+                `link-underline text-sm ${isActive ? "text-[var(--accent)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`
               }
               data-testid={`nav-${l.label.toLowerCase()}`}
             >
@@ -124,6 +156,7 @@ export const Header = () => {
           className="xl:hidden"
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
+          aria-controls="mobile-nav-drawer"
           onClick={() => setOpen((v) => !v)}
           data-testid="mobile-menu-toggle"
         >
@@ -131,7 +164,12 @@ export const Header = () => {
         </Button>
       </div>
       {open && (
-        <div className="xl:hidden border-t border-[var(--border)] glass tx-slide-y">
+        <div
+          id="mobile-nav-drawer"
+          role="dialog"
+          aria-label="Mobile navigation"
+          className="xl:hidden border-t border-[var(--border)] glass tx-slide-y"
+        >
           <div className="container-xl py-3 flex flex-col gap-2">
             {links.map((l) => (
               <Link
@@ -162,7 +200,7 @@ export const Header = () => {
               </Link>
             )}
             <Link
-              to="/challenges"
+              to={user ? "/challenges" : "/login?next=/challenges"}
               onClick={() => setOpen(false)}
               className="btn-amber px-5 py-2.5 rounded-full text-sm text-center mt-2"
               data-testid="mobile-cta-start"

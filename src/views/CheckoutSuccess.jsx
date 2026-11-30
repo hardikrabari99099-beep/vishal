@@ -20,10 +20,13 @@ export default function CheckoutSuccess() {
       setStatus({ loading: false, error: "Missing session id" });
       return;
     }
+    let alive = true;
+    let timerId = null;
     let attempts = 0;
     const poll = async () => {
       try {
         const { data } = await api.get(`/checkout/status/${sessionId}`);
+        if (!alive) return;
         if (data.payment_status === "paid") {
           setStatus({ loading: false, data });
           return;
@@ -32,17 +35,23 @@ export default function CheckoutSuccess() {
           setStatus({ loading: false, error: "Payment session expired" });
           return;
         }
-        if (attempts++ < 12) setTimeout(poll, 2000);
-        else
+        if (attempts++ < 12) {
+          timerId = setTimeout(poll, 2000);
+        } else {
           setStatus({
             loading: false,
             error: "Payment still processing — check your email shortly.",
           });
+        }
       } catch {
-        setStatus({ loading: false, error: "Could not verify payment" });
+        if (alive) setStatus({ loading: false, error: "Could not verify payment" });
       }
     };
     poll();
+    return () => {
+      alive = false;
+      if (timerId) clearTimeout(timerId);
+    };
   }, [sessionId]);
 
   return (
@@ -60,8 +69,8 @@ export default function CheckoutSuccess() {
             <CheckCircle2 className="mx-auto text-[var(--emerald)]" size={48} />
             <div className="font-display text-3xl mt-5">Payment successful</div>
             <div className="text-[var(--muted)] mt-3">
-              Welcome aboard. Our onboarding team will reach out within 24 hours with your challenge
-              credentials.
+              Your order is confirmed. Open My Accounts in your trader dashboard to view your
+              challenge details and start trading.
             </div>
             <div className="card-panel p-4 text-left mt-6 font-mono text-xs">
               <div>
@@ -72,9 +81,14 @@ export default function CheckoutSuccess() {
                 <span className="text-[var(--muted-2)]">Session:</span> {sessionId}
               </div>
             </div>
-            <Link to="/" className="inline-block mt-7 btn-amber rounded-full px-6 py-3 text-sm">
-              Back to Home
-            </Link>
+            <div className="flex flex-wrap items-center justify-center gap-3 mt-7">
+              <Link to="/app/accounts" className="btn-amber rounded-full px-6 py-3 text-sm">
+                Open My Accounts
+              </Link>
+              <Link to="/" className="btn-ghost rounded-full px-6 py-3 text-sm">
+                Back to Home
+              </Link>
+            </div>
           </div>
         )}
         {!status.loading && status.error && (

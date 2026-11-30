@@ -78,59 +78,59 @@ export const Footer = () => {
           </div>
         </div>
         <div>
-          <h2 className="text-sm font-semibold mb-4 text-white/90">Company</h2>
+          <h2 className="text-sm font-semibold mb-4 text-[var(--text)]">Company</h2>
           <div className="flex flex-col gap-2 text-sm text-[var(--muted)]">
-            <Link to="/about" className="hover:text-white">
+            <Link to="/about" className="hover:text-[var(--text)]">
               About
             </Link>
-            <Link to="/blog" className="hover:text-white">
+            <Link to="/blog" className="hover:text-[var(--text)]">
               Blog
             </Link>
-            <Link to="/contact" className="hover:text-white">
+            <Link to="/contact" className="hover:text-[var(--text)]">
               Contact
             </Link>
-            <Link to="/trust" className="hover:text-white">
+            <Link to="/trust" className="hover:text-[var(--text)]">
               Trust Center
             </Link>
-            <Link to="/verify-payout" className="hover:text-white">
+            <Link to="/verify-payout" className="hover:text-[var(--text)]">
               Verify Payout
             </Link>
           </div>
         </div>
         <div>
-          <h2 className="text-sm font-semibold mb-4 text-white/90">Traders</h2>
+          <h2 className="text-sm font-semibold mb-4 text-[var(--text)]">Traders</h2>
           <div className="flex flex-col gap-2 text-sm text-[var(--muted)]">
-            <Link to="/challenges" className="hover:text-white">
+            <Link to="/challenges" className="hover:text-[var(--text)]">
               Challenges
             </Link>
-            <Link to="/rules" className="hover:text-white">
+            <Link to="/rules" className="hover:text-[var(--text)]">
               Rules
             </Link>
-            <Link to="/how-it-works" className="hover:text-white">
+            <Link to="/how-it-works" className="hover:text-[var(--text)]">
               How It Works
             </Link>
             {settings.home_sections?.success_stories !== false &&
               settings.trust?.stories_enabled !== false && (
-                <Link to="/stories" className="hover:text-white">
+                <Link to="/stories" className="hover:text-[var(--text)]">
                   Trader Stories
                 </Link>
               )}
-            <Link to="/faq" className="hover:text-white">
+            <Link to="/faq" className="hover:text-[var(--text)]">
               FAQ
             </Link>
-            <Link to="/payout-request" className="hover:text-white">
+            <Link to="/payout-request" className="hover:text-[var(--text)]">
               Request Payout
             </Link>
           </div>
         </div>
         <div>
-          <h2 className="text-sm font-semibold mb-4 text-white/90">Contact</h2>
+          <h2 className="text-sm font-semibold mb-4 text-[var(--text)]">Contact</h2>
           <div className="text-sm text-[var(--muted)] space-y-2">
             <div className="flex gap-2 items-start">
               <span className="text-[var(--muted-2)] text-xs uppercase tracking-wider w-14 shrink-0 mt-0.5">
                 Email
               </span>
-              <a href={`mailto:${c.email}`} className="hover:text-white break-all">
+              <a href={`mailto:${c.email}`} className="hover:text-[var(--text)] break-all">
                 {c.email}
               </a>
             </div>
@@ -138,7 +138,10 @@ export const Footer = () => {
               <span className="text-[var(--muted-2)] text-xs uppercase tracking-wider w-14 shrink-0 mt-0.5">
                 Phone
               </span>
-              <a href={`tel:${c.phone}`} className="hover:text-white">
+              <a
+                href={`tel:${(c.phone || "").replace(/\s+/g, "")}`}
+                className="hover:text-[var(--text)]"
+              >
                 {c.phone}
               </a>
             </div>
@@ -157,16 +160,16 @@ export const Footer = () => {
       <div className="container-xl mt-12 pt-6 border-t border-[var(--border)] flex flex-col md:flex-row justify-between gap-3 text-xs text-[var(--muted-2)]">
         <div>© 2026 {b.name}. All rights reserved.</div>
         <div className="flex flex-wrap gap-4">
-          <Link to="/privacy" className="hover:text-white">
+          <Link to="/privacy" className="hover:text-[var(--text)]">
             Privacy
           </Link>
-          <Link to="/terms" className="hover:text-white">
+          <Link to="/terms" className="hover:text-[var(--text)]">
             Terms
           </Link>
-          <Link to="/refund-policy" className="hover:text-white">
+          <Link to="/refund-policy" className="hover:text-[var(--text)]">
             Refunds
           </Link>
-          <Link to="/risk-disclosure" className="hover:text-white">
+          <Link to="/risk-disclosure" className="hover:text-[var(--text)]">
             Risk
           </Link>
         </div>

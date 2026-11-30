@@ -61,7 +61,7 @@ export default function AdminSettings() {
     let mounted = true;
     Promise.all([
       api.get("/settings", { params: { _refresh: Date.now() } }).catch(() => null),
-      fetchPublicSiteConfigFromFirestore().catch(() => null),
+      fetchPublicSiteConfigFromFirestore({ force: true }).catch(() => null),
     ]).then(([response, cloudConfig]) => {
       if (!mounted) return;
       let combined = response?.data || settings || {};

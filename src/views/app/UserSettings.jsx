@@ -38,6 +38,10 @@ export default function UserSettings() {
       toast.error("Mobile number is required — it's how our team reaches you");
       return;
     }
+    if (profile.phone.replace(/\D/g, "").length < 10) {
+      toast.error("Please enter a valid 10-digit mobile number");
+      return;
+    }
     setSaving(true);
     try {
       await api.put("/me/profile", profile);
@@ -131,10 +135,14 @@ export default function UserSettings() {
         <p className="text-xs text-[var(--muted)] mt-1">Update your personal details.</p>
         <form onSubmit={save} className="grid md:grid-cols-2 gap-4 mt-5">
           <div>
-            <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+            <label
+              htmlFor="settings-name"
+              className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+            >
               Full name
             </label>
             <input
+              id="settings-name"
               className="input-dark mt-1.5"
               value={profile.name}
               onChange={(e) => setProfile({ ...profile, name: e.target.value })}
@@ -142,10 +150,15 @@ export default function UserSettings() {
             />
           </div>
           <div>
-            <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono">
+            <label
+              htmlFor="settings-phone"
+              className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono"
+            >
               Mobile number
             </label>
             <input
+              id="settings-phone"
+              type="tel"
               className="input-dark mt-1.5"
               value={profile.phone}
               onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
@@ -249,12 +262,16 @@ export default function UserSettings() {
             onSubmit={updatePassword}
             className="mt-5 pt-4 border-t border-[var(--border)] space-y-2.5"
           >
-            <label className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono flex items-center gap-1.5">
+            <label
+              htmlFor="settings-new-password"
+              className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono flex items-center gap-1.5"
+            >
               <KeyRound size={11} /> Update website login password
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <input
+                  id="settings-new-password"
                   type={showNewPw ? "text" : "password"}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}

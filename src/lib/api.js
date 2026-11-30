@@ -11,7 +11,9 @@ export const api = axios.create({
 });
 
 const ADMIN_TOKEN_KEY = "if_admin_token";
+const LOCAL_SESSION_KEY = "if_local_auth_session";
 let memAdminToken = "";
+let memLocalSession = null;
 
 export function getAdminToken() {
   if (typeof window === "undefined") return "";
@@ -37,9 +39,60 @@ export function clearAdminToken() {
   setAdminToken("");
 }
 
+export function getLocalSession() {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SESSION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        memLocalSession = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage parse/access errors in private iframes
+  }
+  return memLocalSession;
+}
+
+export function setLocalSession(session) {
+  memLocalSession = session || null;
+  if (typeof window === "undefined") return;
+  try {
+    if (session) {
+      window.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(session));
+    } else {
+      window.localStorage.removeItem(LOCAL_SESSION_KEY);
+    }
+  } catch {
+    // ignore storage errors in private iframes
+  }
+}
+
+export function clearLocalSession() {
+  setLocalSession(null);
+}
+
 let loggingOut = false;
 export function setLoggingOut(v) {
   loggingOut = Boolean(v);
+}
+
+const PUBLIC_GET_PATH_RE =
+  /^\/?(?:settings|plans|leaderboard|weekly-highest-payouts|league\/config|blogs|market|sync|stories|payouts\/verify|certificates\/verify|coupons\/validate|funding-products)(?:\/|$|\?)/i;
+
+function hasSupabaseTokenInStorage() {
+  try {
+    const ls = window.localStorage;
+    for (let i = 0; i < ls.length; i += 1) {
+      const k = ls.key(i);
+      if (k && /^sb-.*-auth-token/.test(k)) return true;
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return false;
 }
 
 // Attach the signed-in user's session token without ever deadlocking on storage/locks.
@@ -50,17 +103,18 @@ api.interceptors.request.use(async (config) => {
       config.headers.Authorization = `Bearer ${adminToken}`;
       return config;
     }
-    try {
-      const rawLocal = window.localStorage.getItem("if_local_auth_session");
-      if (rawLocal) {
-        const parsed = JSON.parse(rawLocal);
-        if (parsed?.access_token) {
-          config.headers.Authorization = `Bearer ${parsed.access_token}`;
-          return config;
-        }
-      }
-    } catch {
-      // ignore local storage parse/access errors
+    const localSession = getLocalSession();
+    if (localSession?.access_token) {
+      config.headers.Authorization = `Bearer ${localSession.access_token}`;
+      return config;
+    }
+    const method = String(config.method || "get").toLowerCase();
+    const rawUrl = String(config.url || "");
+    if (method === "get" && PUBLIC_GET_PATH_RE.test(rawUrl)) {
+      return config;
+    }
+    if (!hasSupabaseTokenInStorage()) {
+      return config;
     }
     try {
       const sessionRes = await Promise.race([

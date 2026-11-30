@@ -280,8 +280,19 @@ export default function Challenges() {
   };
 
   const proceedToPayment = async () => {
-    if (!form.customer_name || !form.customer_email || !form.customer_phone) {
+    const cleanName = form.customer_name.trim();
+    const cleanEmail = form.customer_email.trim();
+    const cleanPhone = form.customer_phone.trim();
+    if (!cleanName || !cleanEmail || !cleanPhone) {
       toast.error("Please fill name, email, and phone");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error("Please enter a valid email address");
+      return;
+    }
+    if (cleanPhone.replace(/\D/g, "").length < 10) {
+      toast.error("Please enter a valid 10-digit phone number");
       return;
     }
     try {
@@ -341,6 +352,7 @@ export default function Challenges() {
   useEffect(() => {
     if (step !== 2 || !qr?.order_id) return undefined;
     pollRef.current = setInterval(async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const { data } = await api.get(
           `/orders/razorpay/status/${qr.order_id}`,
@@ -362,7 +374,7 @@ export default function Challenges() {
       } catch (_e) {
         /* keep polling */
       }
-    }, 4000);
+    }, 5000);
     return () => clearInterval(pollRef.current);
   }, [step, qr]);
 
@@ -895,7 +907,7 @@ export default function Challenges() {
       {/* CHECKOUT DIALOG */}
       <Dialog open={!!buying} onOpenChange={(o) => !o && setBuying(null)}>
         <DialogContent
-          className="bg-[var(--bg-2)] border-[var(--border)] text-white max-w-xl max-h-[90vh] overflow-y-auto"
+          className="bg-[var(--bg-2)] border-[var(--border)] text-[var(--text)] max-w-xl max-h-[90vh] overflow-y-auto"
           data-testid="checkout-dialog"
         >
           <DialogHeader>
@@ -938,8 +950,9 @@ export default function Challenges() {
                 </div>
               </div>
               <div>
-                <Label>Full Name</Label>
+                <Label htmlFor="checkout-name">Full Name</Label>
                 <Input
+                  id="checkout-name"
                   data-testid="checkout-name"
                   value={form.customer_name}
                   onChange={(e) =>
@@ -949,8 +962,9 @@ export default function Challenges() {
                 />
               </div>
               <div>
-                <Label>Email</Label>
+                <Label htmlFor="checkout-email">Email</Label>
                 <Input
+                  id="checkout-email"
                   data-testid="checkout-email"
                   type="email"
                   value={form.customer_email}
@@ -961,8 +975,10 @@ export default function Challenges() {
                 />
               </div>
               <div>
-                <Label>Phone (WhatsApp)</Label>
+                <Label htmlFor="checkout-phone">Phone (WhatsApp)</Label>
                 <Input
+                  id="checkout-phone"
+                  type="tel"
                   data-testid="checkout-phone"
                   value={form.customer_phone}
                   onChange={(e) =>
@@ -975,7 +991,7 @@ export default function Challenges() {
 
               {/* COUPON */}
               <div>
-                <Label className="flex items-center gap-1.5">
+                <Label htmlFor="coupon-input" className="flex items-center gap-1.5">
                   <Tag size={12} /> Coupon Code{" "}
                   <span className="text-[var(--muted-2)] text-xs">
                     (optional)
@@ -991,7 +1007,7 @@ export default function Challenges() {
                       className="text-[var(--emerald)] shrink-0"
                     />
                     <div className="flex-1 text-sm">
-                      <div className="text-white font-mono">
+                      <div className="text-[var(--text)] font-mono">
                         {form.coupon_code.toUpperCase()}
                       </div>
                       <div className="text-xs text-[var(--muted-2)]">
@@ -1002,7 +1018,7 @@ export default function Challenges() {
                     <button
                       type="button"
                       onClick={removeCoupon}
-                      className="text-xs text-[var(--muted-2)] hover:text-white"
+                      className="text-xs text-[var(--muted-2)] hover:text-[var(--text)]"
                     >
                       Remove
                     </button>
@@ -1010,6 +1026,7 @@ export default function Challenges() {
                 ) : (
                   <div className="mt-2 flex gap-2">
                     <Input
+                      id="coupon-input"
                       data-testid="coupon-input"
                       value={form.coupon_code}
                       onChange={(e) =>
@@ -1036,13 +1053,14 @@ export default function Challenges() {
 
               {/* REFERRAL */}
               <div>
-                <Label className="flex items-center gap-1.5">
+                <Label htmlFor="referral-input" className="flex items-center gap-1.5">
                   <Gift size={12} /> Referral Code{" "}
                   <span className="text-[var(--muted-2)] text-xs">
                     (optional)
                   </span>
                 </Label>
                 <Input
+                  id="referral-input"
                   data-testid="referral-input"
                   value={form.referral_code}
                   onChange={(e) =>
@@ -1084,7 +1102,7 @@ export default function Challenges() {
                   Scan &amp; pay with any UPI app
                 </div>
 
-                <div className="bg-white rounded-xl p-4 w-fit mx-auto">
+                <div className="bg-white rounded-xl p-4 w-full max-w-[18rem] sm:max-w-[22rem] mx-auto">
                   {(() => {
                     const proxySrc =
                       qr?.qr_proxy_url ||
@@ -1116,13 +1134,13 @@ export default function Challenges() {
                               setQrImgFailed(true);
                             }
                           }}
-                          className="w-80 h-80 sm:w-[26rem] sm:h-[26rem] object-contain"
+                          className="w-full max-w-[16rem] sm:max-w-[20rem] aspect-square object-contain mx-auto"
                           data-testid="razorpay-qr-img"
                         />
                       );
                     }
                     return (
-                      <div className="w-80 h-80 sm:w-[26rem] sm:h-[26rem] grid place-items-center text-center px-6 text-slate-700">
+                      <div className="w-full max-w-[16rem] sm:max-w-[20rem] aspect-square mx-auto grid place-items-center text-center px-6 text-slate-700">
                         {qrImgFailed ? (
                           <div className="space-y-3 text-xs">
                             <div className="font-semibold text-slate-900">
@@ -1175,7 +1193,7 @@ export default function Challenges() {
                   {qr?.upi_id && (
                     <div className="mt-3 flex items-center justify-center gap-2 text-xs font-mono text-[var(--muted)]">
                       <span>UPI ID:</span>
-                      <span className="text-white">{qr.upi_id}</span>
+                      <span className="text-[var(--text)]">{qr.upi_id}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -1249,7 +1267,7 @@ export default function Challenges() {
                             data-testid="upi-app-chooser"
                           >
                             <div className="flex items-center justify-between text-xs">
-                              <span className="font-medium text-white">
+                              <span className="font-medium text-[var(--text)]">
                                 Select UPI app to pay directly
                               </span>
                               <span className="font-mono font-semibold text-[var(--accent)]">
@@ -1273,7 +1291,7 @@ export default function Challenges() {
                                       {app.badge}
                                     </span>
                                     <div className="min-w-0 leading-tight">
-                                      <div className="text-xs font-semibold text-white truncate">
+                                      <div className="text-xs font-semibold text-[var(--text)] truncate">
                                         {app.name}
                                       </div>
                                       <div className="text-[10px] font-mono text-[var(--muted-2)]">
@@ -1370,12 +1388,13 @@ export default function Challenges() {
                     onSubmit={submitUtrPayment}
                     className="mt-5 pt-4 border-t border-[var(--border)] space-y-3"
                   >
-                    <Label className="text-xs text-[var(--muted)]">
+                    <Label htmlFor="upi-utr-input" className="text-xs text-[var(--muted)]">
                       After paying via UPI app or QR, enter your 12-digit UPI
                       UTR / Reference Number
                     </Label>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <Input
+                        id="upi-utr-input"
                         value={utr}
                         onChange={(e) => setUtr(e.target.value)}
                         placeholder="e.g. 412345678901"

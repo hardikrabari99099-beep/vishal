@@ -78,8 +78,19 @@ export default function TraderLeague() {
       nav("/login?next=/league");
       return;
     }
-    if (!form.full_name || !form.email || !form.phone) {
+    const cleanName = form.full_name.trim();
+    const cleanEmail = form.email.trim();
+    const cleanPhone = form.phone.trim();
+    if (!cleanName || !cleanEmail || !cleanPhone) {
       toast.error("Please fill your name, email and phone");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error("Please enter a valid email address");
+      return;
+    }
+    if (cleanPhone.replace(/\D/g, "").length < 10) {
+      toast.error("Please enter a valid 10-digit phone number");
       return;
     }
     if (form.is_existing_trader && !form.trader_id.trim()) {
@@ -257,10 +268,14 @@ export default function TraderLeague() {
 
           <div className="grid md:grid-cols-2 gap-4 mt-5">
             <div>
-              <label className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono">
+              <label
+                htmlFor="league-name"
+                className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono"
+              >
                 Full Name
               </label>
               <input
+                id="league-name"
                 className="input-dark mt-2"
                 placeholder="Rahul Sharma"
                 value={form.full_name}
@@ -271,10 +286,15 @@ export default function TraderLeague() {
               />
             </div>
             <div>
-              <label className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono">
+              <label
+                htmlFor="league-phone"
+                className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono"
+              >
                 Phone
               </label>
               <input
+                id="league-phone"
+                type="tel"
                 className="input-dark mt-2"
                 placeholder="+91 9XXXXXXXXX"
                 value={form.phone}
@@ -283,10 +303,14 @@ export default function TraderLeague() {
               />
             </div>
             <div className="md:col-span-2">
-              <label className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono">
+              <label
+                htmlFor="league-email"
+                className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono"
+              >
                 Email
               </label>
               <input
+                id="league-email"
                 type="email"
                 className="input-dark mt-2"
                 placeholder="rahul@example.com"
@@ -297,10 +321,14 @@ export default function TraderLeague() {
             </div>
             {form.is_existing_trader && (
               <div className="md:col-span-2">
-                <label className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                <label
+                  htmlFor="league-trader-id"
+                  className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono"
+                >
                   Existing Trader ID
                 </label>
                 <input
+                  id="league-trader-id"
                   className="input-dark mt-2"
                   placeholder="IF-XXXXX"
                   value={form.trader_id}
@@ -316,10 +344,14 @@ export default function TraderLeague() {
               </div>
             )}
             <div className="md:col-span-2">
-              <label className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono">
+              <label
+                htmlFor="league-notes"
+                className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono"
+              >
                 Notes (optional)
               </label>
               <textarea
+                id="league-notes"
                 className="input-dark mt-2"
                 rows={3}
                 placeholder="Anything we should know"
@@ -371,11 +403,11 @@ export default function TraderLeague() {
           <div className="text-center text-xs uppercase tracking-widest font-mono text-[var(--muted-2)]">
             Scan &amp; pay with any UPI app
           </div>
-          <div className="bg-white rounded-xl p-4 w-fit mx-auto">
+          <div className="bg-white rounded-xl p-4 w-full max-w-[18rem] sm:max-w-[20rem] mx-auto">
             <img
               src={qrOrder.qr_image}
               alt="Trader League UPI QR"
-              className="w-72 h-72 object-contain"
+              className="w-full max-w-[16rem] sm:max-w-[18rem] aspect-square object-contain mx-auto"
               data-testid="league-qr-img"
             />
           </div>
@@ -389,7 +421,7 @@ export default function TraderLeague() {
             {qrOrder.upi_id && (
               <div className="flex items-center justify-center gap-2 text-xs font-mono text-[var(--muted)]">
                 <span>UPI ID:</span>
-                <span className="text-white">{qrOrder.upi_id}</span>
+                <span className="text-[var(--text)]">{qrOrder.upi_id}</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -433,7 +465,7 @@ export default function TraderLeague() {
                   {showUpiApps && (
                     <div className="rounded-xl border border-[var(--border-hi)] bg-[var(--bg-1)] p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-white">
+                        <span className="font-medium text-[var(--text)]">
                           Select UPI app to pay directly
                         </span>
                         <span className="font-mono font-semibold text-[var(--accent)]">
@@ -454,7 +486,7 @@ export default function TraderLeague() {
                               {app.badge}
                             </span>
                             <div className="min-w-0 leading-tight">
-                              <div className="text-xs font-semibold text-white truncate">
+                              <div className="text-xs font-semibold text-[var(--text)] truncate">
                                 {app.name}
                               </div>
                               <div className="text-[10px] font-mono text-[var(--muted-2)]">
@@ -473,11 +505,15 @@ export default function TraderLeague() {
             onSubmit={confirmLeagueUtr}
             className="space-y-3 pt-2 border-t border-[var(--border)]"
           >
-            <label className="text-xs text-[var(--muted)] block">
+            <label
+              htmlFor="league-utr-input"
+              className="text-xs text-[var(--muted)] block"
+            >
               After paying, enter your 12-digit UPI UTR / Reference Number
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
+                id="league-utr-input"
                 value={utr}
                 onChange={(e) => setUtr(e.target.value)}
                 placeholder="e.g. 412345678901"

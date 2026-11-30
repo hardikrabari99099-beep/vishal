@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, Youtube, Video, Volume2 } from "lucide-react";
 import {
   Dialog,
@@ -13,6 +13,8 @@ import {
   getReviewThumbnail,
 } from "../lib/review-media";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
+
+const MAX_INLINE_PLAYERS = 3;
 
 function safePlayMedia(el, mutedFallback = false) {
   if (!el) return;
@@ -47,13 +49,34 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay }) {
   const media = getReviewMedia(item.url);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
-  const previewVideoRef = useCallback((el) => {
-    if (el) safePlayMedia(el, true);
-  }, []);
+  const videoElRef = useRef(null);
+  const canAutoplayInline = Boolean(media && shouldAutoplay && !videoFailed);
+
+  const previewVideoRef = useCallback(
+    (el) => {
+      videoElRef.current = el;
+      if (el && canAutoplayInline) safePlayMedia(el, true);
+    },
+    [canAutoplayInline],
+  );
+
+  useEffect(() => {
+    const el = videoElRef.current;
+    if (!el) return;
+    if (canAutoplayInline) {
+      safePlayMedia(el, true);
+    } else {
+      try {
+        el.pause?.();
+      } catch {
+        // ignore non-media environments
+      }
+    }
+  }, [canAutoplayInline]);
+
   if (!media) return null;
   const thumb = getReviewThumbnail(media, item.poster);
   const previewUrl = getReviewPreviewUrl(media);
-  const canAutoplayInline = shouldAutoplay && !videoFailed;
   const source =
     media.kind === "youtube"
       ? "YouTube"
@@ -80,6 +103,7 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay }) {
               loop
               playsInline
               preload="auto"
+              suppressHydrationWarning
               onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
               onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}
               onCanPlay={(e) => safePlayMedia(e.currentTarget, true)}
@@ -91,7 +115,6 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay }) {
               title={`${item.name || "Trader"}'s story preview`}
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
               referrerPolicy="strict-origin-when-cross-origin"
-              loading="lazy"
               tabIndex={-1}
               aria-hidden="true"
             />
@@ -204,15 +227,18 @@ export default function OurTraders({
             className="trader-marquee"
             style={{ animationDuration: `${Math.max(28, half.length * 7)}s` }}
           >
-            {loop.map((item, i) => (
-              <TraderCard
-                key={i}
-                item={item}
-                onOpen={setActive}
-                decorative={i >= items.length}
-                shouldAutoplay={inlineAutoplay}
-              />
-            ))}
+            {loop.map((item, i) => {
+              const decorative = i >= items.length;
+              return (
+                <TraderCard
+                  key={i}
+                  item={item}
+                  onOpen={setActive}
+                  decorative={decorative}
+                  shouldAutoplay={inlineAutoplay && !decorative && i < MAX_INLINE_PLAYERS}
+                />
+              );
+            })}
           </div>
         </div>
       ) : (

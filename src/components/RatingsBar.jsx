@@ -69,7 +69,7 @@ function RatingCard({ item, idx }) {
           </div>
         </div>
         <div className="text-xs text-[var(--muted-2)] font-mono mt-0.5">
-          <span className="text-white font-semibold">{rating.toFixed(1)}</span> / {outOf} ·{" "}
+          <span className="text-[var(--text)] font-semibold">{rating.toFixed(1)}</span> / {outOf} ·{" "}
           {item.reviews?.toLocaleString?.() || item.reviews || 0}+ reviews
         </div>
       </div>

@@ -495,4 +495,162 @@ describe("SSR hydration safety", () => {
       container.remove();
     }
   });
+
+  it("hydrates Home and OurTraders cleanly under StrictMode when video_reviews contains MP4 and YouTube videos", async () => {
+    const { StrictMode } = await import("react");
+    const { DEFAULT_SETTINGS } = await import("@/lib/default-settings");
+    const { default: OurTraders } = await import("@/components/OurTraders");
+
+    const playMock = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockImplementation(() => Promise.resolve());
+    const settingsWithVideos = {
+      ...DEFAULT_SETTINGS,
+      video_reviews: {
+        enabled: true,
+        heading: "Real Traders",
+        subtitle: "Verified reviews",
+        items: [
+          {
+            name: "Aarav",
+            role: "NIFTY Trader",
+            url: "https://cdn.example.com/review-1.mp4",
+            enabled: true,
+          },
+          {
+            name: "Riya",
+            role: "BankNifty",
+            url: "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+            enabled: true,
+          },
+          {
+            name: "Karan",
+            role: "Options",
+            url: "https://cdn.example.com/review-2.mp4",
+            enabled: true,
+          },
+        ],
+      },
+    };
+
+    const rootRoute = createRootRouteWithContext<{
+      queryClient: QueryClient;
+    }>()({
+      component: () => {
+        const { queryClient } = rootRoute.useRouteContext();
+        return (
+          <FirestoreErrorBoundary>
+            <QueryClientProvider client={queryClient}>
+              <ThemeProvider>
+                <SettingsProvider initialSettings={settingsWithVideos}>
+                  <AuthProvider>
+                    <PreloaderOverlay />
+                    <MotionOrchestrator />
+                    <Outlet />
+                  </AuthProvider>
+                </SettingsProvider>
+              </ThemeProvider>
+            </QueryClientProvider>
+          </FirestoreErrorBoundary>
+        );
+      },
+    });
+    const siteRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      id: "/_site",
+      component: Layout,
+    });
+    const homeRoute = createRoute({
+      getParentRoute: () => siteRoute,
+      path: "/",
+      component: () => (
+        <>
+          <Home
+            initialLeaderboard={[
+              {
+                id: "1",
+                name: "Rahul",
+                trader_id: "IF-101",
+                total_payout: 250000,
+                profit_pct: 18.5,
+              },
+            ]}
+            initialWeeklyPayouts={[
+              {
+                trader_name: "Vivek",
+                plan: "50K",
+                account_size: 50000,
+                amount: 42000,
+                payout_date: "2026-11-25",
+              },
+            ]}
+          />
+          <OurTraders />
+        </>
+      ),
+    });
+    const tree = rootRoute.addChildren([siteRoute.addChildren([homeRoute])]);
+
+    const ssrRouter = createRouter({
+      routeTree: tree,
+      context: { queryClient: new QueryClient() },
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    await ssrRouter.load();
+
+    const origWin = globalThis.window;
+    // @ts-expect-error simulate server environment
+    delete globalThis.window;
+    let ssrHtml = "";
+    try {
+      ssrHtml = renderToString(<RouterProvider router={ssrRouter} />);
+    } finally {
+      globalThis.window = origWin;
+    }
+
+    const clientRouter = createRouter({
+      routeTree: tree,
+      context: { queryClient: new QueryClient() },
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    await clientRouter.load();
+
+    const container = document.createElement("div");
+    container.innerHTML = ssrHtml;
+    document.body.appendChild(container);
+
+    const recoverableErrors: unknown[] = [];
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <StrictMode>
+            <RouterProvider router={clientRouter} />
+          </StrictMode>,
+          {
+            onRecoverableError: (err) => {
+              recoverableErrors.push(err);
+            },
+          },
+        );
+      });
+
+      const hydrationErrors = errorSpy.mock.calls.filter((args) =>
+        args.some((a) => /hydrat|didn't match/i.test(String(a))),
+      );
+      expect(recoverableErrors).toEqual([]);
+      expect(hydrationErrors).toEqual([]);
+      expect(container.querySelectorAll("video").length).toBeGreaterThan(0);
+    } finally {
+      errorSpy.mockRestore();
+      playMock.mockRestore();
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+    }
+  });
 });

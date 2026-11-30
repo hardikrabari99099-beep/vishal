@@ -83,7 +83,7 @@ export async function callOpenAiChat(options: {
   }
 
   const model = options.model || getOpenAiModel();
-  const maxRetries = options.maxRetries ?? 1;
+  const maxRetries = options.maxRetries ?? 2;
   const timeoutMs = options.timeoutMs ?? 45000;
 
   const payload: Record<string, unknown> = {
@@ -115,18 +115,18 @@ export async function callOpenAiChat(options: {
         (err instanceof Error && err.name === "TimeoutError") ||
         /timeout|aborted/i.test(msg);
       if (attempt < maxRetries && isTimeout) {
-        await new Promise((r) => setTimeout(r, 800));
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
         continue;
       }
       if (isTimeout) {
         throw new OpenAiClientError(
           504,
-          "OpenAI request timed out. Please try again.",
+          "AI request timed out. Please try again.",
         );
       }
       throw new OpenAiClientError(
         502,
-        "Unable to reach OpenAI service. Please try again.",
+        "Unable to reach AI service. Please try again.",
       );
     }
 
@@ -134,7 +134,7 @@ export async function callOpenAiChat(options: {
       attempt < maxRetries &&
       (resp.status === 500 || resp.status === 502 || resp.status === 503)
     ) {
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
       continue;
     }
 
@@ -171,15 +171,24 @@ export async function callOpenAiChat(options: {
             "OpenAI API quota exceeded. Please check your OpenAI billing/credits.",
           );
         }
+        if (attempt < maxRetries) {
+          const retryAfter = Number(resp.headers.get("retry-after") || "0");
+          const wait =
+            retryAfter > 0 && retryAfter <= 5
+              ? retryAfter * 1000
+              : 800 * (attempt + 1) + Math.floor(Math.random() * 250);
+          await new Promise((r) => setTimeout(r, wait));
+          continue;
+        }
         throw new OpenAiClientError(
           429,
-          "OpenAI rate limit reached. Please wait a minute and retry.",
+          "AI rate limit reached. Please retry in a few seconds.",
         );
       }
       if (resp.status >= 500) {
         throw new OpenAiClientError(
           503,
-          "OpenAI service is temporarily busy. Please try again in a few seconds.",
+          "AI service is temporarily unavailable. Please try again in a few seconds.",
         );
       }
       throw new OpenAiClientError(

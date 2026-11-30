@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, formatINR } from "../../lib/api";
-import { Award } from "lucide-react";
+import { Award, Download } from "lucide-react";
 
 export default function UserCertificates() {
   const [rows, setRows] = useState([]);
@@ -37,18 +37,33 @@ export default function UserCertificates() {
               data-testid={`user-cert-${i}`}
             >
               {c.image_url && (
-                <div
-                  className="aspect-square bg-cover bg-center"
-                  style={{ backgroundImage: `url(${c.image_url})` }}
+                <img
+                  src={c.image_url}
+                  alt={`${c.plan || "Funded trader"} payout certificate`}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full aspect-square object-cover"
                 />
               )}
-              <div className="p-5">
-                <div className="font-display text-lg font-semibold text-[var(--text)]">
-                  {c.plan || "Certificate"}
+              <div className="p-5 flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-display text-lg font-semibold text-[var(--text)]">
+                    {c.plan || "Certificate"}
+                  </div>
+                  <div className="text-xs font-mono text-[var(--muted-2)] mt-1">
+                    {formatINR(c.amount)} · {c.payout_date}
+                  </div>
                 </div>
-                <div className="text-xs font-mono text-[var(--muted-2)] mt-1">
-                  {formatINR(c.amount)} · {c.payout_date}
-                </div>
+                {c.image_url && (
+                  <a
+                    href={c.image_url}
+                    download={`indifunded-certificate-${c.id || i + 1}.png`}
+                    className="btn-ghost rounded-lg px-2.5 py-1.5 text-xs inline-flex items-center gap-1 shrink-0"
+                    aria-label={`Download ${c.plan || "certificate"}`}
+                  >
+                    <Download size={12} /> Save
+                  </a>
+                )}
               </div>
             </div>
           ))}

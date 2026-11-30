@@ -18,10 +18,14 @@ const rankIcon = (i) => {
   return <span className="font-mono text-[var(--muted-2)]">#{i + 1}</span>;
 };
 
-export default function Leaderboard() {
+const FULL_LEADERBOARD_CACHE_KEY = "if_leaderboard_full_v1";
+
+export default function Leaderboard({ initialItems } = {}) {
   const { syncVersion } = useSettings();
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState(() =>
+    Array.isArray(initialItems) ? initialItems : [],
+  );
+  const [loading, setLoading] = useState(() => !Array.isArray(initialItems));
   const [brokenAvatars, setBrokenAvatars] = useState({});
   useSEO({
     title: "Funded Trader Leaderboard India | IndiFunded",
@@ -30,14 +34,43 @@ export default function Leaderboard() {
     path: "/leaderboard",
   });
   useEffect(() => {
+    let alive = true;
+    if (!Array.isArray(initialItems) && typeof window !== "undefined") {
+      try {
+        const cached = window.localStorage.getItem(FULL_LEADERBOARD_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            setItems(parsed);
+            setLoading(false);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     api
       .get("/leaderboard?limit=30")
       .then((r) => {
-        setItems(r.data);
+        if (!alive) return;
+        const list = Array.isArray(r.data) ? r.data : [];
+        setItems(list);
         setLoading(false);
+        try {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(FULL_LEADERBOARD_CACHE_KEY, JSON.stringify(list));
+          }
+        } catch {
+          // ignore storage errors
+        }
       })
-      .catch(() => setLoading(false));
-  }, [syncVersion]);
+      .catch(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [syncVersion, initialItems]);
 
   return (
     <div className="container-xl pt-16 pb-24">

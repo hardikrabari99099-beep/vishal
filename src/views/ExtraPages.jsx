@@ -488,6 +488,7 @@ export function VerifyPayout() {
                   ref={videoRef}
                   playsInline
                   muted
+                  suppressHydrationWarning
                   className="w-full h-full object-cover"
                 />
                 {cameraActive && (
@@ -823,27 +824,38 @@ export function ForgotPassword() {
   });
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
+    if (busy) return;
     const targetEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      toast.error("Please enter a valid email address");
+      return;
+    }
+    setBusy(true);
     const redirectTo = `${window.location.origin}/reset-password`;
     try {
-      const res = await api.post("/auth/forgot-password", {
-        email: targetEmail,
-        redirect_to: redirectTo,
-      });
-      if (res?.data?.ok) {
-        setSent(true);
-        return;
+      try {
+        const res = await api.post("/auth/forgot-password", {
+          email: targetEmail,
+          redirect_to: redirectTo,
+        });
+        if (res?.data?.ok) {
+          setSent(true);
+          return;
+        }
+      } catch {
+        // Fall back to standard Supabase reset flow below
       }
-    } catch {
-      // Fall back to standard Supabase reset flow below
+      const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+        redirectTo,
+      });
+      if (error) return toast.error(error.message);
+      setSent(true);
+    } finally {
+      setBusy(false);
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
-      redirectTo,
-    });
-    if (error) return toast.error(error.message);
-    setSent(true);
   };
   return (
     <Shell
@@ -857,20 +869,34 @@ export function ForgotPassword() {
         </div>
       ) : (
         <form onSubmit={submit} className="glass-card p-6 max-w-md space-y-4">
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 text-sm"
-          />
-          <button className="btn-amber rounded-full px-6 py-3 w-full">
-            Send reset link
+          <div>
+            <label
+              htmlFor="fp-email"
+              className="block text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono mb-2"
+            >
+              Email address
+            </label>
+            <input
+              id="fp-email"
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={busy}
+            className="btn-amber rounded-full px-6 py-3 w-full disabled:opacity-60"
+          >
+            {busy ? "Sending link…" : "Send reset link"}
           </button>
           <Link
             to="/login"
-            className="block text-center text-sm text-[var(--muted)]"
+            className="block text-center text-sm text-[var(--muted)] hover:text-[var(--text)]"
           >
             Back to sign in
           </Link>
@@ -889,28 +915,81 @@ export function ResetPassword() {
   });
   const nav = useNavigate();
   const [pw, setPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
+    if (busy) return;
     if (pw.length < 8) return toast.error("Use at least 8 characters");
-    const { error } = await supabase.auth.updateUser({ password: pw });
-    if (error) return toast.error(error.message);
-    api.post("/auth/record-credentials", { password: pw }).catch(() => {});
-    toast.success("Password updated");
-    nav("/app");
+    if (pw !== confirmPw) return toast.error("Passwords do not match");
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: pw });
+      if (error) return toast.error(error.message);
+      api.post("/auth/record-credentials", { password: pw }).catch(() => {});
+      toast.success("Password updated");
+      nav("/app");
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Shell chip="Account" title="Choose a new password">
       <form onSubmit={submit} className="glass-card p-6 max-w-md space-y-4">
-        <input
-          type="password"
-          required
-          value={pw}
-          onChange={(e) => setPw(e.target.value)}
-          placeholder="New password"
-          className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 text-sm"
-        />
-        <button className="btn-amber rounded-full px-6 py-3 w-full">
-          Update password
+        <div>
+          <label
+            htmlFor="rp-pw"
+            className="block text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono mb-2"
+          >
+            New password (min 8 characters)
+          </label>
+          <div className="relative">
+            <input
+              id="rp-pw"
+              type={showPw ? "text" : "password"}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              placeholder="New password"
+              className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 pr-16 text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((v) => !v)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+            >
+              {showPw ? "Hide" : "Show"}
+            </button>
+          </div>
+        </div>
+        <div>
+          <label
+            htmlFor="rp-confirm"
+            className="block text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono mb-2"
+          >
+            Confirm password
+          </label>
+          <input
+            id="rp-confirm"
+            type={showPw ? "text" : "password"}
+            required
+            minLength={8}
+            autoComplete="new-password"
+            value={confirmPw}
+            onChange={(e) => setConfirmPw(e.target.value)}
+            placeholder="Re-enter password"
+            className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={busy}
+          className="btn-amber rounded-full px-6 py-3 w-full disabled:opacity-60"
+        >
+          {busy ? "Updating…" : "Update password"}
         </button>
       </form>
     </Shell>
@@ -1016,6 +1095,7 @@ export function TraderStories() {
           className="glass-card p-6 grid sm:grid-cols-2 gap-3 mb-10 max-w-3xl"
         >
           <input
+            aria-label="Your name"
             className={inp}
             placeholder="Your name"
             value={form.name}
@@ -1024,6 +1104,7 @@ export function TraderStories() {
             maxLength={80}
           />
           <input
+            aria-label="City"
             className={inp}
             placeholder="City"
             value={form.city}
@@ -1031,6 +1112,7 @@ export function TraderStories() {
             maxLength={60}
           />
           <input
+            aria-label="Story headline"
             className={`${inp} sm:col-span-2`}
             placeholder="Headline"
             value={form.title}
@@ -1039,6 +1121,7 @@ export function TraderStories() {
             maxLength={120}
           />
           <textarea
+            aria-label="Your trading experience"
             className={`${inp} sm:col-span-2 min-h-32`}
             placeholder="Your experience (min 20 characters)"
             value={form.story}
@@ -1048,6 +1131,7 @@ export function TraderStories() {
             maxLength={2000}
           />
           <input
+            aria-label="YouTube video link (optional)"
             className={inp}
             placeholder="YouTube video link (optional)"
             value={form.video_url}
@@ -1055,6 +1139,7 @@ export function TraderStories() {
             maxLength={300}
           />
           <input
+            aria-label="Payout received in INR (optional)"
             className={inp}
             type="number"
             min="0"
@@ -1065,6 +1150,7 @@ export function TraderStories() {
             }
           />
           <select
+            aria-label="Rating"
             className={inp}
             value={form.rating}
             onChange={(e) => setForm({ ...form, rating: e.target.value })}
@@ -1113,6 +1199,7 @@ export function TraderStories() {
                         loop
                         playsInline
                         preload="auto"
+                        suppressHydrationWarning
                         onLoadedData={(e) => {
                           e.currentTarget.defaultMuted = true;
                           e.currentTarget.muted = true;

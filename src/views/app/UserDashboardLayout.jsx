@@ -453,7 +453,13 @@ export default function UserDashboardLayout() {
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative w-[260px] max-w-[82vw] bg-[var(--bg-1)] border-r border-[var(--border)] h-full z-10 flex flex-col">
+          <aside
+            id="dash-mobile-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Dashboard navigation"
+            className="relative w-[260px] max-w-[82vw] bg-[var(--bg-1)] border-r border-[var(--border)] h-full z-10 flex flex-col"
+          >
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
@@ -484,6 +490,7 @@ export default function UserDashboardLayout() {
               data-testid="dash-mobile-toggle"
               aria-label="Toggle menu"
               aria-expanded={mobileOpen}
+              aria-controls="dash-mobile-drawer"
             >
               {mobileOpen ? <X size={16} /> : <Menu size={16} />}
             </button>
@@ -838,6 +845,7 @@ export default function UserDashboardLayout() {
                   Send a message
                 </div>
                 <select
+                  aria-label="Support category"
                   className="input-dark !py-1.5 !text-xs"
                   value={chatForm.category}
                   onChange={(e) =>
@@ -852,6 +860,7 @@ export default function UserDashboardLayout() {
                 </select>
                 <input
                   type="text"
+                  aria-label="Support subject"
                   placeholder="Subject (min 4 chars)"
                   className="input-dark !py-1.5 !text-xs"
                   value={chatForm.subject}
@@ -861,6 +870,7 @@ export default function UserDashboardLayout() {
                 />
                 <textarea
                   rows={3}
+                  aria-label="Support message"
                   placeholder="How can our desk help you today?"
                   className="input-dark !min-h-[70px] !py-1.5 !text-xs"
                   value={chatForm.message}

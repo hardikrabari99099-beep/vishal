@@ -1201,9 +1201,13 @@ export function AdminCertificates() {
     }
     try {
       setAnalyzing(true);
-      const { data } = await api.post("/admin/certificates/analyze", {
-        data_url: editing.image_url,
-      });
+      const { data } = await api.post(
+        "/admin/certificates/analyze",
+        {
+          data_url: editing.image_url,
+        },
+        { timeout: 65000 },
+      );
       let payout_date = data.date || "";
       if (payout_date && /^\d{4}-\d{2}-\d{2}$/.test(payout_date)) {
         const [y, m, d] = payout_date.split("-");

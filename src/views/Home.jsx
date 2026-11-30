@@ -34,18 +34,60 @@ import {
   BookOpen,
 } from "lucide-react";
 
-export default function Home() {
+export default function Home({
+  initialPlans,
+  initialLeaderboard,
+  initialWeeklyPayouts,
+} = {}) {
   const { settings, syncVersion } = useSettings();
   const { user } = useAuth();
-  const [plans, setPlans] = useState(DEFAULT_PLANS);
+  const [plans, setPlans] = useState(() =>
+    Array.isArray(initialPlans) && initialPlans.length > 0 ? initialPlans : DEFAULT_PLANS,
+  );
   useEffect(() => {
+    let alive = true;
+    const hasInitial = Array.isArray(initialPlans) && initialPlans.length > 0;
+    if (hasInitial && typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("if_plans_cache_v1", JSON.stringify(initialPlans));
+      } catch {
+        // ignore storage errors
+      }
+      if (syncVersion === 0) return () => {
+        alive = false;
+      };
+    }
+    if (!hasInitial && typeof window !== "undefined") {
+      try {
+        const cached = window.localStorage.getItem("if_plans_cache_v1");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) setPlans(parsed);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     api
-      .get("/plans")
+      .get("/plans", {
+        params: syncVersion > 0 ? { _refresh: syncVersion } : undefined,
+      })
       .then((r) => {
-        if (Array.isArray(r.data) && r.data.length > 0) setPlans(r.data);
+        if (!alive) return;
+        if (Array.isArray(r.data) && r.data.length > 0) {
+          setPlans(r.data);
+          try {
+            window.localStorage.setItem("if_plans_cache_v1", JSON.stringify(r.data));
+          } catch {
+            // ignore storage errors
+          }
+        }
       })
       .catch(() => {});
-  }, [syncVersion]);
+    return () => {
+      alive = false;
+    };
+  }, [syncVersion, initialPlans]);
   const h = settings.hero || {};
   const hc = settings.home_copy || {};
   const trustLabels = settings.trust?.labels || {};
@@ -204,10 +246,10 @@ export default function Home() {
       )}
       {show("payouts") && (
         <div data-reveal="zoom" className="home-proof-band">
-          <WeeklyHighestPayout />
+          <WeeklyHighestPayout initialRows={initialWeeklyPayouts} />
         </div>
       )}
-      <MonthlyLeaderboard />
+      <MonthlyLeaderboard initialRows={initialLeaderboard} />
       {show("success_stories") &&
         show("trust") &&
         settings.trust?.stories_enabled !== false &&

@@ -390,16 +390,57 @@ const SAMPLE_BOARD = Array.from({ length: 10 }, (_, i) => ({
   profit_pct: null,
   sample: true,
 }));
-export function MonthlyLeaderboard() {
+const LEADERBOARD_CACHE_KEY = "if_leaderboard_v1";
+
+export function MonthlyLeaderboard({ initialRows } = {}) {
   const { settings, syncVersion } = useSettings();
   const hc = settings.home_copy || {};
-  const [rows, setRows] = useState(null);
+  const [rows, setRows] = useState(() => (Array.isArray(initialRows) ? initialRows : null));
   useEffect(() => {
+    let alive = true;
+    const hasInitial = Array.isArray(initialRows);
+    if (hasInitial && typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(LEADERBOARD_CACHE_KEY, JSON.stringify(initialRows));
+      } catch {
+        // ignore storage errors
+      }
+      if (syncVersion === 0) return () => {
+        alive = false;
+      };
+    }
+    if (!hasInitial && typeof window !== "undefined") {
+      try {
+        const cached = window.localStorage.getItem(LEADERBOARD_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) setRows(parsed);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     api
-      .get("/leaderboard", { params: { limit: 10 } })
-      .then((r) => setRows(Array.isArray(r.data) ? r.data : []))
-      .catch(() => setRows([]));
-  }, [syncVersion]);
+      .get("/leaderboard", {
+        params: syncVersion > 0 ? { limit: 10, _refresh: syncVersion } : { limit: 10 },
+      })
+      .then((r) => {
+        if (!alive) return;
+        const next = Array.isArray(r.data) ? r.data : [];
+        setRows(next);
+        try {
+          window.localStorage.setItem(LEADERBOARD_CACHE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+      })
+      .catch(() => {
+        if (alive) setRows((prev) => (Array.isArray(prev) ? prev : []));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [syncVersion, initialRows]);
   const [monthLabel, setMonthLabel] = useState("");
   useEffect(() => {
     setMonthLabel(
@@ -410,6 +451,7 @@ export function MonthlyLeaderboard() {
       }),
     );
   }, []);
+  const isLoading = rows === null;
   const sample = rows !== null && rows.length === 0;
   const list = sample ? SAMPLE_BOARD : Array.isArray(rows) ? rows : [];
   const icons = [Crown, Trophy, Medal];
@@ -447,32 +489,51 @@ export function MonthlyLeaderboard() {
           </div>
         )}
         <ol className="board-list">
-          {list.slice(0, 10).map((r, i) => {
-            const Icon = icons[i];
-            return (
-              <li
-                key={r.id || i}
-                className={`board-row ${i < 3 ? `is-top is-top-${i + 1}` : ""} ${r.sample ? "is-sample" : ""}`}
-                data-testid={`home-board-row-${i}`}
-              >
-                <span className="board-rank">
-                  {Icon ? <Icon size={18} /> : i + 1}
-                </span>
-                <LeaderboardAvatar row={r} />
-                <div className="board-name">
-                  <strong>{r.name || r.trader_name}</strong>
-                  <small>{r.trader_id || r.plan || r.city || ""}</small>
-                </div>
-                <div className="board-stat">
-                  <small>{r.profit_pct != null ? "Return" : ""}</small>
-                  {r.profit_pct != null ? `${r.profit_pct}%` : ""}
-                </div>
-                <div className="board-payout font-display">
-                  {r.sample ? "—" : formatINR(Number(r.total_payout) || 0)}
-                </div>
-              </li>
-            );
-          })}
+          {isLoading
+            ? Array.from({ length: 3 }, (_, i) => (
+                <li
+                  key={`skel-${i}`}
+                  className="board-row opacity-50 animate-pulse"
+                  aria-hidden="true"
+                >
+                  <span className="board-rank">{i + 1}</span>
+                  <div className="board-avatar">
+                    <span>•</span>
+                  </div>
+                  <div className="board-name">
+                    <strong>Loading leaderboard…</strong>
+                    <small>Fetching top traders</small>
+                  </div>
+                  <div className="board-stat" />
+                  <div className="board-payout font-display">—</div>
+                </li>
+              ))
+            : list.slice(0, 10).map((r, i) => {
+                const Icon = icons[i];
+                return (
+                  <li
+                    key={r.id || i}
+                    className={`board-row ${i < 3 ? `is-top is-top-${i + 1}` : ""} ${r.sample ? "is-sample" : ""}`}
+                    data-testid={`home-board-row-${i}`}
+                  >
+                    <span className="board-rank">
+                      {Icon ? <Icon size={18} /> : i + 1}
+                    </span>
+                    <LeaderboardAvatar row={r} />
+                    <div className="board-name">
+                      <strong>{r.name || r.trader_name}</strong>
+                      <small>{r.trader_id || r.plan || r.city || ""}</small>
+                    </div>
+                    <div className="board-stat">
+                      <small>{r.profit_pct != null ? "Return" : ""}</small>
+                      {r.profit_pct != null ? `${r.profit_pct}%` : ""}
+                    </div>
+                    <div className="board-payout font-display">
+                      {r.sample ? "—" : formatINR(Number(r.total_payout) || 0)}
+                    </div>
+                  </li>
+                );
+              })}
         </ol>
       </div>
     </section>

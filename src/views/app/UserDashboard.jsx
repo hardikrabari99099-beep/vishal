@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@/lib/router-compat";
 import { useAuth } from "../../context/AuthContext";
 import { api, formatINR } from "../../lib/api";
@@ -27,7 +27,9 @@ export default function UserDashboard() {
   const [payoutInfo, setPayoutInfo] = useState(null);
   const [certsCount, setCertsCount] = useState(0);
 
-  const load = useCallback(() => {
+  const loadCertsRef = useRef(0);
+
+  const load = useCallback((includeCerts = false) => {
     api
       .get("/me/dashboard")
       .then((r) => setData(r.data))
@@ -36,27 +38,49 @@ export default function UserDashboard() {
       .get("/me/payouts")
       .then((r) => setPayoutInfo(r.data))
       .catch(() => {});
-    api
-      .get("/me/certificates")
-      .then((r) => setCertsCount(Array.isArray(r.data) ? r.data.length : 0))
-      .catch(() => {});
+    if (includeCerts || Date.now() - loadCertsRef.current > 60_000) {
+      loadCertsRef.current = Date.now();
+      api
+        .get("/me/certificates")
+        .then((r) => setCertsCount(Array.isArray(r.data) ? r.data.length : 0))
+        .catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
-    load();
+    let lastTick = Date.now();
+    load(true);
     const id = setInterval(() => {
-      if (!document.hidden) load();
-    }, 6000);
-    return () => clearInterval(id);
+      if (!document.hidden) {
+        lastTick = Date.now();
+        load(false);
+      }
+    }, 30_000);
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastTick >= 10_000) {
+        lastTick = Date.now();
+        load(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   const firstName = (user?.name || "Trader").split(" ")[0];
-  const todayFormatted = new Date().toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const [todayFormatted, setTodayFormatted] = useState("");
+  useEffect(() => {
+    setTodayFormatted(
+      new Date().toLocaleDateString("en-IN", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+    );
+  }, []);
 
   const accounts = data?.accounts || [];
   const totalEquity = Number(data?.simulated_capital ?? 0);
@@ -94,7 +118,7 @@ export default function UserDashboard() {
             Here&apos;s how your trading is looking today.
           </p>
           <div className="text-[11px] font-mono text-[var(--muted-2)] mt-1.5">
-            {todayFormatted} · Simulated trading
+            {todayFormatted ? `${todayFormatted} · ` : ""}Simulated trading
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
