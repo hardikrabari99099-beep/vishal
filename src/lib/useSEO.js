@@ -56,16 +56,21 @@ export function useSEO({
       noindex ? "noindex, nofollow" : "index, follow",
     );
 
+    setMeta('meta[property="og:site_name"]', "content", SITE_NAME);
+    setMeta('meta[property="og:locale"]', "content", "en_IN");
     setMeta('meta[property="og:title"]', "content", fullTitle);
     setMeta('meta[property="og:description"]', "content", desc);
     setMeta('meta[property="og:url"]', "content", url);
     setMeta('meta[property="og:image"]', "content", fullImage);
+    setMeta('meta[property="og:image:alt"]', "content", fullTitle);
     setMeta('meta[property="og:type"]', "content", type);
 
     setMeta('meta[name="twitter:card"]', "content", "summary_large_image");
+    setMeta('meta[name="twitter:site"]', "content", "@indifunded");
     setMeta('meta[name="twitter:title"]', "content", fullTitle);
     setMeta('meta[name="twitter:description"]', "content", desc);
     setMeta('meta[name="twitter:image"]', "content", fullImage);
+    setMeta('meta[name="twitter:image:alt"]', "content", fullTitle);
 
     let canonical = document.head.querySelector('link[rel="canonical"]');
     if (noindex) {

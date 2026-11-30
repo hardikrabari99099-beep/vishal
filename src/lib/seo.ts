@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS } from "./default-settings";
 
-export const SITE_URL = "https://indifunded.com";
+export const SITE_URL = "https://www.indifunded.com";
 export const SITE_NAME = "IndiFunded";
 export const LEGAL_NAME = "BRVS Education Pvt Ltd";
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/assets/aistudio/Teal_Gradient_F_Emblem_03195f4a.png`;
@@ -40,14 +40,30 @@ export function buildOrganizationSchema() {
     "@type": "Organization",
     "@id": `${SITE_URL}/#organization`,
     name: SITE_NAME,
+    alternateName: "IndiFunded India",
     legalName: s.trust?.company?.legal_name || LEGAL_NAME,
     url: `${SITE_URL}/`,
     logo: {
       "@type": "ImageObject",
       url: DEFAULT_OG_IMAGE,
+      width: 1254,
+      height: 1254,
     },
     description:
-      "IndiFunded is an Indian proprietary trading evaluation platform operated by BRVS Education Pvt Ltd, offering Nifty and Bank Nifty trading challenges and funded trader programs.",
+      "IndiFunded is an Indian proprietary trading evaluation and instant funding platform operated by BRVS Education Pvt Ltd in Surat, Gujarat, offering INR-denominated NIFTY, BANK NIFTY, and equity trading challenges, 1-Step accounts, and Instant Funding up to ₹10,00,000.",
+    areaServed: {
+      "@type": "Country",
+      name: "India",
+    },
+    knowsAbout: [
+      "Proprietary trading",
+      "Indian stock market",
+      "NIFTY options trading",
+      "BANK NIFTY options trading",
+      "Instant funding trading accounts",
+      "Funded trading challenges",
+      "NSE derivatives trading",
+    ],
     email: s.contact?.email || "support@indifunded.com",
     telephone: s.contact?.phone || "+91 78019 20564",
     address: {
@@ -62,6 +78,7 @@ export function buildOrganizationSchema() {
       contactType: "customer support",
       email: s.contact?.email || "support@indifunded.com",
       telephone: s.contact?.phone || "+91 78019 20564",
+      url: `${SITE_URL}/contact`,
       areaServed: "IN",
       availableLanguage: ["English", "Hindi"],
     },
@@ -75,7 +92,10 @@ export function buildWebSiteSchema() {
     "@type": "WebSite",
     "@id": `${SITE_URL}/#website`,
     name: SITE_NAME,
+    alternateName: "IndiFunded India",
     url: `${SITE_URL}/`,
+    description:
+      "Indian proprietary trading evaluation challenges, Instant Funding, and 1-Step funded trading accounts for NIFTY, BANK NIFTY, and NSE/BSE markets.",
     inLanguage: "en-IN",
     publisher: {
       "@id": `${SITE_URL}/#organization`,
@@ -142,6 +162,139 @@ export function buildFaqSchema(items: Array<{ q: string; a: string }>) {
   };
 }
 
+export function buildChallengesCatalogSchema(
+  plans: Array<{
+    name: string;
+    account_size: number;
+    challenge_fee: number;
+    description?: string;
+  }>,
+  fundingCfg?: {
+    instant_funding?: {
+      enabled?: boolean;
+      public_visible?: boolean;
+      name?: string;
+      tagline?: string;
+      tiers?: Array<{
+        size: number;
+        intraday_price: number;
+        enabled?: boolean;
+        public_visible?: boolean;
+      }>;
+    };
+    one_step?: {
+      enabled?: boolean;
+      public_visible?: boolean;
+      name?: string;
+      tagline?: string;
+      tiers?: Array<{
+        size: number;
+        price: number;
+        enabled?: boolean;
+        public_visible?: boolean;
+      }>;
+    };
+  },
+) {
+  const challengesUrl = getCanonicalUrl("/challenges");
+  const listItems: Array<Record<string, unknown>> = (plans || []).map(
+    (p, i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      item: {
+        "@type": "Product",
+        name: `${p.name} Challenge — ₹${Number(p.account_size).toLocaleString("en-IN")} INR Funded Account`,
+        description:
+          p.description ||
+          `IndiFunded ${p.name} trading evaluation challenge for Indian NIFTY and BANK NIFTY options.`,
+        brand: {
+          "@type": "Brand",
+          name: SITE_NAME,
+        },
+        offers: {
+          "@type": "Offer",
+          url: `${challengesUrl}?program=classic`,
+          price: p.challenge_fee,
+          priceCurrency: "INR",
+          availability: "https://schema.org/InStock",
+        },
+      },
+    }),
+  );
+
+  const inst = fundingCfg?.instant_funding;
+  if (inst?.enabled !== false && inst?.public_visible !== false) {
+    const visibleTiers = (inst?.tiers || []).filter(
+      (t) => t.enabled !== false && t.public_visible !== false,
+    );
+    if (visibleTiers.length > 0) {
+      const minPrice = Math.min(...visibleTiers.map((t) => t.intraday_price));
+      listItems.push({
+        "@type": "ListItem",
+        position: listItems.length + 1,
+        item: {
+          "@type": "Product",
+          name: `${inst?.name || "Instant Funding"} — ₹50,000 to ₹10,00,000 Immediate Funded Account`,
+          description:
+            inst?.tagline ||
+            "No evaluation phase. Immediate funded capital from ₹50,000 to ₹10,00,000 with 80%–90% profit split.",
+          brand: {
+            "@type": "Brand",
+            name: SITE_NAME,
+          },
+          offers: {
+            "@type": "Offer",
+            url: `${challengesUrl}?program=instant`,
+            price: minPrice,
+            priceCurrency: "INR",
+            availability: "https://schema.org/InStock",
+          },
+        },
+      });
+    }
+  }
+
+  const oneStep = fundingCfg?.one_step;
+  if (oneStep?.enabled !== false && oneStep?.public_visible !== false) {
+    const visibleTiers = (oneStep?.tiers || []).filter(
+      (t) => t.enabled !== false && t.public_visible !== false,
+    );
+    if (visibleTiers.length > 0) {
+      const minPrice = Math.min(...visibleTiers.map((t) => t.price));
+      listItems.push({
+        "@type": "ListItem",
+        position: listItems.length + 1,
+        item: {
+          "@type": "Product",
+          name: `${oneStep?.name || "1-Step Challenge"} — ₹1,00,000 to ₹10,00,000 Funded Account`,
+          description:
+            oneStep?.tagline ||
+            "Single-phase 10% profit target evaluation with minimum 3 trading days, no time limit, and 80% profit split.",
+          brand: {
+            "@type": "Brand",
+            name: SITE_NAME,
+          },
+          offers: {
+            "@type": "Offer",
+            url: `${challengesUrl}?program=one_step`,
+            price: minPrice,
+            priceCurrency: "INR",
+            availability: "https://schema.org/InStock",
+          },
+        },
+      });
+    }
+  }
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "IndiFunded Trading Challenges & Instant Funding Programs",
+    url: challengesUrl,
+    itemListElement: listItems,
+  };
+}
+
 export interface RouteHeadOptions {
   title: string;
   description: string;
@@ -176,10 +329,12 @@ export function buildRouteHead({
     { property: "og:description", content: description },
     { property: "og:url", content: url },
     { property: "og:image", content: fullImage },
+    { property: "og:image:alt", content: title },
     { name: "twitter:card", content: "summary_large_image" },
     { name: "twitter:title", content: title },
     { name: "twitter:description", content: description },
     { name: "twitter:image", content: fullImage },
+    { name: "twitter:image:alt", content: title },
   ];
 
   const links = noindex ? [] : [{ rel: "canonical", href: url }];

@@ -89,33 +89,10 @@ export default function Challenges() {
   }, [searchParams]);
 
   useSEO({
-    title: "Trading Challenges & Funded Accounts India | IndiFunded",
+    title: "Trading Challenges & Instant Funding India | IndiFunded",
     description:
-      "Compare Indian stock market trading challenges, Nifty and Bank Nifty evaluation plans, Instant Funding, and 1-Step accounts up to ₹10,00,000.",
+      "Compare IndiFunded NIFTY and BANK NIFTY trading challenges (70% split), Instant Funding, and 1-Step funded accounts up to ₹10,00,000 with one-time INR fees.",
     path: "/challenges",
-    jsonLd: {
-      "@context": "https://schema.org",
-      "@type": "ItemList",
-      name: "IndiFunded Trading Challenges & Funded Account Programs",
-      url: "https://indifunded.com/challenges",
-      itemListElement: plans.map((p, i) => ({
-        "@type": "Product",
-        position: i + 1,
-        name: `${p.name} Challenge — ${p.account_size} INR Funded Account`,
-        description: p.description,
-        brand: {
-          "@type": "Brand",
-          name: "IndiFunded",
-        },
-        offers: {
-          "@type": "Offer",
-          url: "https://indifunded.com/challenges",
-          price: p.challenge_fee,
-          priceCurrency: "INR",
-          availability: "https://schema.org/InStock",
-        },
-      })),
-    },
   });
 
   const { syncVersion } = useSettings();
@@ -903,6 +880,90 @@ export default function Challenges() {
             </div>
           </section>
         )}
+
+      {/* Factual Track Overview & Internal Links */}
+      <section
+        className="mt-14 glass-card p-6 md:p-8"
+        aria-labelledby="challenges-overview-heading"
+      >
+        <h2
+          id="challenges-overview-heading"
+          className="font-display text-2xl text-[var(--text)]"
+        >
+          How IndiFunded Programs Compare for Indian Market Traders
+        </h2>
+        <p className="text-sm text-[var(--muted)] mt-2.5 leading-relaxed max-w-4xl">
+          IndiFunded offers INR-denominated proprietary trading programs
+          operated by BRVS Education Pvt Ltd with one-time challenge fees via
+          UPI and zero recurring subscriptions:
+        </p>
+        <div className="grid md:grid-cols-3 gap-4 mt-5 text-sm">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-4">
+            <h3 className="font-display text-base text-[var(--text)]">
+              Track 01 · IndiFunded Classic
+            </h3>
+            <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
+              Point-based evaluation on NIFTY and BANK NIFTY intraday option
+              buying (₹1L–₹7L). Earn a 70% profit split once funded across
+              Zerodha, Angel One, Dhan, Upstox, ATS, or the IndiFunded Web
+              Terminal.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-4">
+            <h3 className="font-display text-base text-[var(--text)]">
+              Track 02 · Instant Funding
+            </h3>
+            <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
+              Immediate funded accounts from ₹50,000 to ₹10,00,000 with no
+              evaluation target. Features a 3% daily loss limit, 5% Intraday or
+              EOD trailing drawdown, 3% profit buffer, and 80% bi-weekly or 90%
+              monthly profit split.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-4">
+            <h3 className="font-display text-base text-[var(--text)]">
+              Track 02 · 1-Step Challenge
+            </h3>
+            <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
+              Single-phase evaluation from ₹1,00,000 to ₹10,00,000 with a 10%
+              profit target, 3% daily loss limit, 6% overall loss limit, minimum
+              3 trading days, no maximum time limit, and an 80% profit split.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3 mt-6 text-xs font-mono">
+          <Link
+            to="/rules"
+            className="px-4 py-2 rounded-full border border-[var(--border-hi)] hover:border-[var(--accent)] transition-colors"
+          >
+            Read Full Trading Rules
+          </Link>
+          <Link
+            to="/how-it-works"
+            className="px-4 py-2 rounded-full border border-[var(--border-hi)] hover:border-[var(--accent)] transition-colors"
+          >
+            4-Step Funding Process
+          </Link>
+          <Link
+            to="/payouts"
+            className="px-4 py-2 rounded-full border border-[var(--border-hi)] hover:border-[var(--accent)] transition-colors"
+          >
+            Payout Policy &amp; Withdrawals
+          </Link>
+          <Link
+            to="/verify-payout"
+            className="px-4 py-2 rounded-full border border-[var(--border-hi)] hover:border-[var(--accent)] transition-colors"
+          >
+            Verify a Payout Certificate
+          </Link>
+          <Link
+            to="/faq"
+            className="px-4 py-2 rounded-full border border-[var(--border-hi)] hover:border-[var(--accent)] transition-colors"
+          >
+            Trading FAQs
+          </Link>
+        </div>
+      </section>
 
       {/* CHECKOUT DIALOG */}
       <Dialog open={!!buying} onOpenChange={(o) => !o && setBuying(null)}>

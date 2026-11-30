@@ -118,8 +118,11 @@ export const Footer = () => {
             <Link to="/faq" className="hover:text-[var(--text)]">
               FAQ
             </Link>
-            <Link to="/payout-request" className="hover:text-[var(--text)]">
-              Request Payout
+            <Link to="/leaderboard" className="hover:text-[var(--text)]">
+              Leaderboard
+            </Link>
+            <Link to="/payouts" className="hover:text-[var(--text)]">
+              Payouts &amp; Withdrawals
             </Link>
           </div>
         </div>

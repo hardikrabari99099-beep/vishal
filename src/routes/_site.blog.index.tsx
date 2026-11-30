@@ -32,9 +32,9 @@ export const Route = createFileRoute("/_site/blog/")({
   },
   head: () =>
     buildRouteHead({
-      title: "Indian Prop Trading Blog & Market Guides | IndiFunded",
+      title: "Indian Prop Trading Blog & NIFTY Guides | IndiFunded",
       description:
-        "Read trading insights, Nifty and Bank Nifty risk management guides, and funded trader program updates from the IndiFunded team.",
+        "Read original guides on Indian stock market prop trading, NIFTY and BANK NIFTY risk management, funded account rules, and evaluation strategies.",
       path: "/blog",
       breadcrumbs: [
         { name: "Home", path: "/" },

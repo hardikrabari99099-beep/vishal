@@ -5,9 +5,9 @@ import { buildRouteHead } from "@/lib/seo";
 export const Route = createFileRoute("/_site/about")({
   head: () =>
     buildRouteHead({
-      title: "About IndiFunded | Proprietary Trading Firm India",
+      title: "About IndiFunded | Indian Prop Firm by BRVS Education",
       description:
-        "IndiFunded, operated by BRVS Education Pvt Ltd, is an Indian prop trading firm empowering disciplined Nifty and equity traders with funded trading accounts.",
+        "IndiFunded, operated by BRVS Education Pvt Ltd in Surat, India, provides structured NIFTY, BANK NIFTY, and equity funded trading accounts with transparent rules.",
       path: "/about",
       breadcrumbs: [
         { name: "Home", path: "/" },

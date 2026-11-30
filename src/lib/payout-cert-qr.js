@@ -109,7 +109,7 @@ function drawFallbackBackdrop(ctx, width, height, accentColor = "#f5b638") {
 
 export async function generateQrDataUrl(value, size = 320) {
   return QRCode.toDataURL(
-    String(value || "https://indifunded.com/verify-payout"),
+    String(value || "https://www.indifunded.com/verify-payout"),
     {
       errorCorrectionLevel: "M",
       margin: 2,

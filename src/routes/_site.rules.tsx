@@ -5,9 +5,9 @@ import { buildRouteHead } from "@/lib/seo";
 export const Route = createFileRoute("/_site/rules")({
   head: () =>
     buildRouteHead({
-      title: "Trading Challenge Rules & Funded Policies | IndiFunded",
+      title: "Prop Trading Rules, Drawdown & Profit Split | IndiFunded",
       description:
-        "Review IndiFunded evaluation rules for Nifty and Bank Nifty option buying, 70/30 profit sharing, 20% funded max drawdown, scaling criteria, and payouts.",
+        "Read IndiFunded trading rules for NIFTY & BANK NIFTY intraday options, 70% Classic and 80%–90% Instant/1-Step profit splits, drawdown limits, and 24h payouts.",
       path: "/rules",
       breadcrumbs: [
         { name: "Home", path: "/" },

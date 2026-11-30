@@ -31,9 +31,9 @@ export const Route = createFileRoute("/_site/leaderboard")({
   },
   head: () =>
     buildRouteHead({
-      title: "Funded Trader Leaderboard India | IndiFunded",
+      title: "Top Funded Traders Leaderboard India | IndiFunded",
       description:
-        "View top-performing funded traders in India on IndiFunded ranked by verified lifetime payouts and evaluation milestones.",
+        "Explore top IndiFunded traders ranked by verified funded account payouts and evaluation performance across Indian stock and index markets.",
       path: "/leaderboard",
       breadcrumbs: [
         { name: "Home", path: "/" },

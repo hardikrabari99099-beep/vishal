@@ -10,9 +10,9 @@ const ALL_FAQS = (DEFAULT_SETTINGS.faq_groups || []).flatMap(
 export const Route = createFileRoute("/_site/faq")({
   head: () =>
     buildRouteHead({
-      title: "Prop Trading & Challenge FAQs India | IndiFunded",
+      title: "Prop Trading FAQs, SEBI & Payout Rules India | IndiFunded",
       description:
-        "Find clear answers on IndiFunded challenge rules, SEBI status, Nifty and Bank Nifty trading segments, broker integrations, scaling, and payout processing.",
+        "Answers on IndiFunded prop trading in India, SEBI model, NIFTY & BANK NIFTY option rules, Instant Funding, broker connections, account scaling, and UPI payouts.",
       path: "/faq",
       breadcrumbs: [
         { name: "Home", path: "/" },

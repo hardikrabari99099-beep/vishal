@@ -5,9 +5,9 @@ import { buildRouteHead } from "@/lib/seo";
 export const Route = createFileRoute("/_site/trust")({
   head: () =>
     buildRouteHead({
-      title: "Trust & Transparency Center | IndiFunded",
+      title: "Trust Center & Company Verification | IndiFunded",
       description:
-        "Verify IndiFunded company registration details for BRVS Education Pvt Ltd, support contacts, and published payout verification records.",
+        "Inspect BRVS Education Pvt Ltd company details, support channels, and verifiable payout certificate records at the IndiFunded Trust & Transparency Center.",
       path: "/trust",
       breadcrumbs: [
         { name: "Home", path: "/" },

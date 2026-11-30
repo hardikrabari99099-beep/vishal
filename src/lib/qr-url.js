@@ -4,7 +4,7 @@ export function buildVerificationUrl(code, originOverride = "") {
     originOverride ||
     (typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
-      : "https://indifunded.com");
+      : "https://www.indifunded.com");
   return `${origin.replace(/\/$/, "")}/verify-payout?code=${encodeURIComponent(cleanCode)}`;
 }
 

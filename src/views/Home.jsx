@@ -100,9 +100,9 @@ export default function Home({
       ? h.assurances
       : ["Clear challenge rules", "One-time fee", "Trader support"];
   useSEO({
-    title: "IndiFunded | Indian Trading Challenges & Funded Trader Programs",
+    title: "IndiFunded | Prop Trading & Instant Funding Accounts India",
     description:
-      "Explore IndiFunded trading challenges designed for traders interested in Indian markets. Discover challenge rules, account options, trading objectives and program details.",
+      "IndiFunded offers Indian stock market trading challenges, NIFTY & BANK NIFTY evaluations, Instant Funding, and 1-Step funded accounts up to ₹10,00,000 in INR.",
     path: "/",
   });
   useReveal([]);

@@ -49,9 +49,9 @@ export function About() {
   const { settings } = useSettings();
   const a = settings.about;
   useSEO({
-    title: "About IndiFunded | Proprietary Trading Firm India",
+    title: "About IndiFunded | Indian Prop Firm by BRVS Education",
     description:
-      "IndiFunded, operated by BRVS Education Pvt Ltd, is an Indian prop trading firm empowering disciplined Nifty and equity traders with funded trading accounts.",
+      "IndiFunded, operated by BRVS Education Pvt Ltd in Surat, India, provides structured NIFTY, BANK NIFTY, and equity funded trading accounts with transparent rules.",
     path: "/about",
   });
   return (
@@ -76,10 +76,27 @@ export function About() {
         <div>
           <h2 className="font-display text-3xl">{a.footer_title}</h2>
           <p className="text-[var(--muted)] mt-2 max-w-2xl">{a.footer_text}</p>
+          <div className="flex flex-wrap gap-3 mt-5 text-xs font-mono">
+            <Link to="/trust" className="text-[var(--accent)] link-underline">
+              Trust &amp; Transparency
+            </Link>
+            <Link to="/rules" className="text-[var(--muted)] hover:text-[var(--text)] link-underline">
+              Challenge Rules
+            </Link>
+            <Link
+              to="/how-it-works"
+              className="text-[var(--muted)] hover:text-[var(--text)] link-underline"
+            >
+              How It Works
+            </Link>
+            <Link to="/faq" className="text-[var(--muted)] hover:text-[var(--text)] link-underline">
+              FAQs
+            </Link>
+          </div>
         </div>
         <Link
           to="/challenges"
-          className="btn-amber rounded-full px-6 py-3 inline-flex items-center gap-2"
+          className="btn-amber rounded-full px-6 py-3 inline-flex items-center gap-2 shrink-0"
           data-testid="about-cta"
         >
           Start Challenge <ArrowRight size={16} />
@@ -304,9 +321,9 @@ export function Rules() {
   const r = settings.rules || {};
   const b = settings.benefits || {};
   useSEO({
-    title: "Trading Challenge Rules & Funded Policies | IndiFunded",
+    title: "Prop Trading Rules, Drawdown & Profit Split | IndiFunded",
     description:
-      "Review IndiFunded evaluation rules for Track 01 Classic Challenges (70% split, Nifty & Bank Nifty option buying) and Track 02 Instant / 1-Step accounts (80–90% split, up to ₹10L).",
+      "Read IndiFunded trading rules for NIFTY & BANK NIFTY intraday options, 70% Classic and 80%–90% Instant/1-Step profit splits, drawdown limits, and 24h payouts.",
     path: "/rules",
   });
   return (
@@ -711,6 +728,39 @@ export function Rules() {
           </div>
         </div>
       )}
+
+      <div className="mt-12 pt-8 border-t border-[var(--border)] flex flex-wrap items-center gap-3 text-xs font-mono">
+        <Link
+          to="/challenges"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Compare All Plans &amp; Instant Funding →
+        </Link>
+        <Link
+          to="/payouts"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Payout Policy
+        </Link>
+        <Link
+          to="/verify-payout"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Verify Payout Proof
+        </Link>
+        <Link
+          to="/faq"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Trading FAQs
+        </Link>
+        <Link
+          to="/risk-disclosure"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Risk Disclosure
+        </Link>
+      </div>
     </div>
   );
 }
@@ -724,9 +774,9 @@ export function Payouts() {
   const p = settings.payouts_page || {};
   const showForm = p.show_request_form !== false;
   useSEO({
-    title: "Funded Trader Payouts & Withdrawals | IndiFunded",
+    title: "Funded Trader Payouts & Withdrawal Policy | IndiFunded",
     description:
-      "Submit profit withdrawal requests for your IndiFunded funded trading account via UPI or bank transfer, reviewed and processed within 24 hours.",
+      "Review IndiFunded payout terms (24-hour UPI, IMPS & NEFT processing, 70%–90% profit split, zero min/max profit limits) and submit a funded withdrawal request.",
     path: "/payouts",
   });
   return (
@@ -747,6 +797,93 @@ export function Payouts() {
           )}
         </div>
       )}
+
+      <section className="container-xl pb-20">
+        <div className="glass-card p-6 md:p-10 space-y-6">
+          <div>
+            <div className="text-xs font-mono uppercase tracking-widest text-[var(--accent)]">
+              Transparent Withdrawal Policy
+            </div>
+            <h2 className="font-display text-2xl md:text-3xl mt-1">
+              Payout Policy, Profit Splits &amp; Verification
+            </h2>
+            <p className="text-sm text-[var(--muted)] mt-2 max-w-3xl leading-relaxed">
+              Once your IndiFunded account moves to the Real Funded stage, payouts follow clear,
+              documented terms in Indian Rupees (INR) without hidden thresholds.
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="card-panel p-5">
+              <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                Profit Split
+              </div>
+              <div className="font-display text-xl text-[var(--emerald)] mt-1">70% to 90%</div>
+              <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
+                70% trader share on Track 01 Classic funded accounts; 80% bi-weekly or 90% monthly
+                on Track 02 Instant Funding &amp; 1-Step accounts.
+              </p>
+            </div>
+            <div className="card-panel p-5">
+              <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                Processing &amp; Rails
+              </div>
+              <div className="font-display text-xl mt-1">Within 24 Hours</div>
+              <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
+                Approved withdrawals are settled directly in INR via UPI, IMPS, or NEFT to your
+                verified bank account.
+              </p>
+            </div>
+            <div className="card-panel p-5">
+              <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                Classic Criteria
+              </div>
+              <div className="font-display text-xl mt-1">Zero Cap / Min</div>
+              <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
+                Classic funded accounts have no minimum profit requirement, no maximum profit cap,
+                and no fixed funded profit target.
+              </p>
+            </div>
+            <div className="card-panel p-5">
+              <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                Instant Buffer Rule
+              </div>
+              <div className="font-display text-xl mt-1">3% Safety Buffer</div>
+              <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
+                On Instant Funding accounts, the first 3% closed profit builds a permanent account
+                buffer before withdrawals begin.
+              </p>
+            </div>
+          </div>
+
+          <div className="pt-2 flex flex-wrap gap-3 text-xs font-mono">
+            <Link
+              to="/verify-payout"
+              className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+            >
+              Verify a Payout Proof (UTR) →
+            </Link>
+            <Link
+              to="/rules"
+              className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+            >
+              Full Payout &amp; Risk Rules
+            </Link>
+            <Link
+              to="/challenges"
+              className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+            >
+              Compare Funded Programs
+            </Link>
+            <Link
+              to="/trust"
+              className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+            >
+              Trust Center
+            </Link>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -755,9 +892,9 @@ export function FAQ() {
   const { settings } = useSettings();
   const groups = settings.faq_groups || [];
   useSEO({
-    title: "Prop Trading & Challenge FAQs India | IndiFunded",
+    title: "Prop Trading FAQs, SEBI & Payout Rules India | IndiFunded",
     description:
-      "Find clear answers on IndiFunded challenge rules, SEBI status, Nifty and Bank Nifty trading segments, broker integrations, scaling, and payout processing.",
+      "Answers on IndiFunded prop trading in India, SEBI model, NIFTY & BANK NIFTY option rules, Instant Funding, broker connections, account scaling, and UPI payouts.",
     path: "/faq",
   });
   const first = groups[0]?.title;
@@ -787,7 +924,12 @@ export function FAQ() {
             ))}
           </TabsList>
           {groups.map((g) => (
-            <TabsContent key={g.title} value={g.title} className="mt-8">
+            <TabsContent
+              key={g.title}
+              value={g.title}
+              forceMount
+              className="mt-8 data-[state=inactive]:hidden"
+            >
               <Accordion type="single" collapsible className="space-y-3">
                 {(g.items || []).map((it, i) => (
                   <AccordionItem
@@ -799,7 +941,7 @@ export function FAQ() {
                     <AccordionTrigger className="text-left font-display text-lg hover:text-[var(--accent)]">
                       {it.q}
                     </AccordionTrigger>
-                    <AccordionContent className="text-[var(--muted)] leading-relaxed">
+                    <AccordionContent forceMount className="text-[var(--muted)] leading-relaxed">
                       {it.a}
                     </AccordionContent>
                   </AccordionItem>
@@ -809,6 +951,32 @@ export function FAQ() {
           ))}
         </Tabs>
       )}
+      <div className="mt-12 pt-8 border-t border-[var(--border)] flex flex-wrap gap-3 text-xs font-mono">
+        <Link
+          to="/challenges"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Compare Funded Programs →
+        </Link>
+        <Link
+          to="/rules"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Read Detailed Rules
+        </Link>
+        <Link
+          to="/how-it-works"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          How IndiFunded Works
+        </Link>
+        <Link
+          to="/trust"
+          className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Company &amp; Trust Details
+        </Link>
+      </div>
     </div>
   );
 }
@@ -831,9 +999,9 @@ export function Blog({ initialBlogs } = {}) {
     Array.isArray(initialBlogs) ? initialBlogs : [],
   );
   useSEO({
-    title: "Indian Prop Trading Blog & Market Guides | IndiFunded",
+    title: "Indian Prop Trading Blog & NIFTY Guides | IndiFunded",
     description:
-      "Read trading insights, Nifty and Bank Nifty risk management guides, and funded trader program updates from the IndiFunded team.",
+      "Read original guides on Indian stock market prop trading, NIFTY and BANK NIFTY risk management, funded account rules, and evaluation strategies.",
     path: "/blog",
   });
   useEffect(() => {

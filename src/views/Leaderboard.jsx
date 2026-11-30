@@ -28,9 +28,9 @@ export default function Leaderboard({ initialItems } = {}) {
   const [loading, setLoading] = useState(() => !Array.isArray(initialItems));
   const [brokenAvatars, setBrokenAvatars] = useState({});
   useSEO({
-    title: "Funded Trader Leaderboard India | IndiFunded",
+    title: "Top Funded Traders Leaderboard India | IndiFunded",
     description:
-      "View top-performing funded traders in India on IndiFunded ranked by verified lifetime payouts and evaluation milestones.",
+      "Explore top IndiFunded traders ranked by verified funded account payouts and evaluation performance across Indian stock and index markets.",
     path: "/leaderboard",
   });
   useEffect(() => {

@@ -32,10 +32,10 @@ const empty = {
 export default function PayoutRequest({ embedded = false }) {
   useSEO({
     title: embedded
-      ? "Funded Trader Payouts & Withdrawals | IndiFunded"
+      ? "Funded Trader Payouts & Withdrawal Policy | IndiFunded"
       : "Request Profit Payout via UPI or Bank | IndiFunded",
     description: embedded
-      ? "Submit profit withdrawal requests for your IndiFunded funded trading account via UPI or bank transfer, reviewed and processed within 24 hours."
+      ? "Review IndiFunded payout terms (24-hour UPI, IMPS & NEFT processing, 70%–90% profit split, zero min/max profit limits) and submit a funded withdrawal request."
       : "Submit a payout request for your IndiFunded funded account. Profits are verified and transferred via UPI, NEFT, or IMPS within 24 hours.",
     path: embedded ? "/payouts" : "/payout-request",
     noindex: !embedded,

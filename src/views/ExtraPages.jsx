@@ -64,9 +64,9 @@ export function HowItWorksPage() {
   const { settings } = useSettings();
   const hiw = settings.how_it_works || {};
   useSEO({
-    title: "How Funded Trader Evaluation Works in India | IndiFunded",
+    title: "How Funded Trading Accounts Work in India | IndiFunded",
     description:
-      "Learn the 4-step IndiFunded trading evaluation program from virtual challenge onboarding to same-day funded account activation and 24-hour payout requests.",
+      "See how IndiFunded works in 4 steps: purchase an INR challenge, trade NIFTY & BANK NIFTY options or Instant Funding, pass targets, and request 24h UPI payouts.",
     path: "/how-it-works",
   });
   return (
@@ -103,9 +103,9 @@ export function TrustCenter() {
   const t = settings.trust || {};
   const labels = t.labels || {};
   useSEO({
-    title: "Trust & Transparency Center | IndiFunded",
+    title: "Trust Center & Company Verification | IndiFunded",
     description:
-      "Verify IndiFunded company registration details for BRVS Education Pvt Ltd, support contacts, and published payout verification records.",
+      "Inspect BRVS Education Pvt Ltd company details, support channels, and verifiable payout certificate records at the IndiFunded Trust & Transparency Center.",
     path: "/trust",
   });
   return (
@@ -162,9 +162,9 @@ export function VerifyPayout() {
   const { settings } = useSettings();
   const [searchParams, setSearchParams] = useSearchParams();
   useSEO({
-    title: "Verify Payout Certificate & QR Proof | IndiFunded",
+    title: "Verify Trader Payout & QR Certificate | IndiFunded",
     description:
-      "Verify any published IndiFunded trader payout by Payout ID, Certificate ID, or QR scan for transparent payout verification.",
+      "Verify any published IndiFunded payout certificate online using Payout ID, Certificate Code, or QR scan for full payout transparency.",
     path: "/verify-payout",
   });
   const initialCode = (

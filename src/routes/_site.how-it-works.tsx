@@ -5,9 +5,9 @@ import { buildRouteHead } from "@/lib/seo";
 export const Route = createFileRoute("/_site/how-it-works")({
   head: () =>
     buildRouteHead({
-      title: "How Funded Trader Evaluation Works in India | IndiFunded",
+      title: "How Funded Trading Accounts Work in India | IndiFunded",
       description:
-        "Learn the 4-step IndiFunded trading evaluation program from virtual challenge onboarding to same-day funded account activation and 24-hour payout requests.",
+        "See how IndiFunded works in 4 steps: purchase an INR challenge, trade NIFTY & BANK NIFTY options or Instant Funding, pass targets, and request 24h UPI payouts.",
       path: "/how-it-works",
       breadcrumbs: [
         { name: "Home", path: "/" },

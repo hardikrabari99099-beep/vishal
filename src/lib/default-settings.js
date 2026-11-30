@@ -373,6 +373,14 @@ export const DEFAULT_SETTINGS = {
           q: "Which broker do you use?",
           a: "Funded Classic accounts connect with Zerodha, Angel One, Dhan, Upstox, and ATS, and you also get the built-in IndiFunded Web Terminal for NSE/BSE execution.",
         },
+        {
+          q: "How does NIFTY and BANK NIFTY funded trading work?",
+          a: "On IndiFunded Classic Challenges, evaluation trading focuses on NIFTY and BANK NIFTY intraday option buying, where profit targets are measured in net premium points (550 to 1,000 points across Starter to Master). Once you pass and complete KYC, you receive a funded account on Zerodha, Angel One, Dhan, Upstox, ATS, or the IndiFunded Web Terminal.",
+        },
+        {
+          q: "What is Instant Funding in India on IndiFunded?",
+          a: "Instant Funding gives you immediate access to a funded trading account from ₹50,000 up to ₹10,00,000 without any evaluation phase or profit target. It uses a 3% daily loss limit, a 5% trailing drawdown (Intraday or End-of-Day), a 3% permanent profit buffer, and pays an 80% bi-weekly or 90% monthly profit split.",
+        },
       ],
     },
     {
@@ -385,6 +393,10 @@ export const DEFAULT_SETTINGS = {
         {
           q: "Is there a hidden fee?",
           a: "No hidden fees. Only the published profit share applies: 70% to you on Classic Challenges, or 80%–90% to you on Instant / 1-Step tracks.",
+        },
+        {
+          q: "What are the fees and profit splits across IndiFunded programs?",
+          a: "All IndiFunded plans use a one-time INR fee payable via UPI with no recurring subscription. Classic Challenges start at ₹4,999 (₹1L account) with a 70% profit split; 1-Step Challenges start at ₹2,999 (₹1L account, 10% target, 80% split); and Instant Funding starts at ₹2,499 (₹50K account, 80%–90% split).",
         },
         {
           q: "Do I need to pay after passing?",
