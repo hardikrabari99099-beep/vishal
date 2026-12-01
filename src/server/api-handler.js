@@ -52,6 +52,7 @@ const ADMIN_USER_HASH =
 class HttpError extends Error {
   constructor(status, detail, extra = null) {
     super(typeof detail === "string" ? detail : "error");
+    this.name = "HttpError";
     this.status = status;
     this.detail = detail;
     this.extra = extra;
@@ -1094,8 +1095,9 @@ function store(sb) {
         .order("id", { ascending: true })
         .range(from, from + 999);
       if (error) throw error;
-      out.push(...data.map((r) => r.data));
-      if (data.length < 1000) break;
+      const rows = Array.isArray(data) ? data : [];
+      out.push(...rows.map((r) => r?.data).filter((d) => d != null));
+      if (rows.length < 1000) break;
     }
     return out;
   };
@@ -1427,7 +1429,12 @@ export async function handleApi(request, splat) {
   try {
     return await route(request, "/" + (splat || "").replace(/^\/+|\/+$/g, ""));
   } catch (e) {
-    if (e instanceof HttpError) {
+    if (
+      e instanceof HttpError ||
+      (e &&
+        (e.name === "HttpError" ||
+          (typeof e.status === "number" && e.detail !== undefined)))
+    ) {
       return json({ detail: e.detail, ...(e.extra || {}) }, e.status);
     }
     console.error("API error", e);
@@ -1747,14 +1754,20 @@ async function route(request, path) {
       const authClient =
         sb ?? (await import("@/integrations/supabase/client")).supabase;
       const { data, error } = await authClient.auth.getUser(token);
-      if (error || !data.user) fail(401, "Invalid token");
+      if (error || !data?.user) fail(401, "Invalid token");
       au = data.user;
       if (sb) {
-        const { data: roles } = await sb
-          .from("user_roles")
-          .select("role")
-          .eq("user_id", au.id);
-        if (roles && roles.some((r) => r.role === "admin")) role = "admin";
+        try {
+          const { data: roles } = await sb
+            .from("user_roles")
+            .select("role")
+            .eq("user_id", au.id);
+          if (Array.isArray(roles) && roles.some((r) => r?.role === "admin")) {
+            role = "admin";
+          }
+        } catch {
+          // ignore transient role lookup errors and keep default role
+        }
       }
       if (runtimeState.authTokenCache.size >= 250) {
         const firstKey = runtimeState.authTokenCache.keys().next().value;
@@ -7679,6 +7692,28 @@ async function route(request, path) {
   }
   if (is("GET", "/admin/stats")) {
     await currentAdmin();
+    const safeAll = async (col) => {
+      try {
+        const list = await db.all(col);
+        return Array.isArray(list)
+          ? list.filter((item) => item && typeof item === "object")
+          : [];
+      } catch (err) {
+        if (
+          err instanceof HttpError ||
+          (err &&
+            (err.name === "HttpError" ||
+              (typeof err.status === "number" && err.detail !== undefined)))
+        ) {
+          throw err;
+        }
+        console.warn(
+          `[admin/stats] Failed reading collection ${col}:`,
+          err?.message || err,
+        );
+        return [];
+      }
+    };
     const [
       plans,
       blogs,
@@ -7710,36 +7745,39 @@ async function route(request, path) {
         "leaderboard",
         "stories",
         "referrals",
-      ].map((c) => db.all(c)),
+      ].map((c) => safeAll(c)),
     );
     return json({
       plans: plans.length,
       blogs: blogs.length,
       leads: leads.length,
       orders: orders.length,
-      pending_orders: orders.filter((o) => o.status === "pending_verification")
-        .length,
+      pending_orders: orders.filter(
+        (o) => str(o?.status).toLowerCase() === "pending_verification",
+      ).length,
       revenue: orders
-        .filter((o) => o.status === "completed")
-        .reduce((s, o) => s + num(o.amount), 0),
+        .filter((o) => str(o?.status).toLowerCase() === "completed")
+        .reduce((s, o) => s + num(o?.amount), 0),
       payout_requests: payouts.length,
-      pending_payouts: payouts.filter((x) => x.status === "pending").length,
+      pending_payouts: payouts.filter(
+        (x) => str(x?.status).toLowerCase() === "pending",
+      ).length,
       users: users.length,
       accounts: accounts.length,
       funded_accounts: accounts.filter(
         (a) =>
-          str(a.account_type).toLowerCase() === "funded" ||
-          str(a.status).toLowerCase() === "funded",
+          str(a?.account_type).toLowerCase() === "funded" ||
+          str(a?.status).toLowerCase() === "funded",
       ).length,
       active_accounts: accounts.filter((a) =>
-        ["active", "funded"].includes(str(a.status).toLowerCase()),
+        ["active", "funded"].includes(str(a?.status).toLowerCase()),
       ).length,
       certificates: certificates.length,
       coupons: coupons.length,
       active_coupons: coupons.filter((c) => couponUsable(c)).length,
       tickets: tickets.length,
       open_tickets: tickets.filter(
-        (t) => !["resolved", "closed"].includes(str(t.status).toLowerCase()),
+        (t) => !["resolved", "closed"].includes(str(t?.status).toLowerCase()),
       ).length,
       weekly_payouts: weeklyPayouts.length,
       leaderboard: leaderboard.length,

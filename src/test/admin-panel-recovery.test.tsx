@@ -209,4 +209,122 @@ describe("Admin Panel Recovery & Owner Admin Bootstrapping", () => {
 
     getSpy.mockRestore();
   });
+
+  it("handles null or malformed collection records gracefully in /admin/stats and auto-retries transient 500 errors", async () => {
+    const rt = (globalThis as Record<string, unknown>)[
+      "__indifundedRuntimeStore"
+    ] as { memoryCollections?: Map<string, Map<string, unknown>> } | undefined;
+    rt?.memoryCollections?.set(
+      "orders",
+      new Map<string, unknown>([
+        ["bad-null", null],
+        ["ok-order", { id: "ok-order", status: "completed", amount: 2499 }],
+      ]),
+    );
+    rt?.memoryCollections?.set(
+      "support_tickets",
+      new Map<string, unknown>([["bad-ticket", null]]),
+    );
+
+    vi.stubGlobal("fetch", async (url: string | URL | Request) => {
+      if (
+        String(url).includes(
+          "identitytoolkit.googleapis.com/v1/accounts:lookup",
+        )
+      ) {
+        return new Response(
+          JSON.stringify({
+            users: [
+              {
+                localId: "fb-rubi-2",
+                email: "rubifunded@gmail.com",
+                emailVerified: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const loginRes = await handleApi(
+      new Request("http://localhost:3000/api/auth/firebase-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: "valid-rubi-firebase-token" }),
+      }),
+      "auth/firebase-login",
+    );
+    const { token } = await loginRes.json();
+
+    const statsRes = await handleApi(
+      new Request("http://localhost:3000/api/admin/stats", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      "admin/stats",
+    );
+    expect(statsRes.status).toBe(200);
+    const statsJson = await statsRes.json();
+    expect(statsJson.orders).toBe(1);
+    expect(statsJson.revenue).toBe(2499);
+
+    rt?.memoryCollections?.set("orders", new Map());
+    rt?.memoryCollections?.set("support_tickets", new Map());
+
+    const { api } = await import("@/lib/api");
+    let calls = 0;
+    const getSpy = vi
+      .spyOn(api, "get")
+      .mockImplementation(async (url: string) => {
+        if (url === "/admin/stats") {
+          calls += 1;
+          if (calls === 1) {
+            throw {
+              response: {
+                status: 500,
+                data: { detail: "Internal server error" },
+              },
+              message: "Request failed with status code 500",
+            };
+          }
+          return {
+            data: {
+              plans: 5,
+              blogs: 3,
+              leads: 0,
+              orders: 0,
+              pending_orders: 0,
+              revenue: 0,
+              payout_requests: 0,
+              pending_payouts: 0,
+              users: 2,
+              accounts: 2,
+              funded_accounts: 1,
+              active_accounts: 2,
+              certificates: 1,
+              coupons: 3,
+              active_coupons: 3,
+              tickets: 0,
+              open_tickets: 0,
+              storage_mode: "memory",
+              db_persistent: false,
+            },
+          };
+        }
+        return { data: {} };
+      });
+
+    const { AdminDashboard } = await import("@/views/admin/AdminPages");
+    render(<AdminDashboard />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("stat-plans")).toHaveTextContent("5");
+    });
+    expect(calls).toBe(2);
+    expect(screen.queryByTestId("admin-stats-error")).not.toBeInTheDocument();
+
+    getSpy.mockRestore();
+  });
 });

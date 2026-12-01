@@ -142,20 +142,34 @@ export function AdminDashboard() {
   }));
   const [cloudBusy, setCloudBusy] = useState("");
 
+  const [statsAuthError, setStatsAuthError] = useState(false);
+
   const loadDashboard = async () => {
     setStatsLoading(true);
     setStatsError("");
-    const [statsOutcome, summary] = await Promise.all([
+    setStatsAuthError(false);
+    const fetchStatsOnce = () =>
       api
         .get("/admin/stats")
-        .then((res) => ({ data: res?.data || null, error: "" }))
+        .then((res) => ({ data: res?.data || null, error: "", status: 200 }))
         .catch((err) => ({
           data: null,
+          status: Number(err?.response?.status) || 0,
           error: formatApiError(
             err?.response?.data?.detail,
             err?.message || "Could not load admin dashboard statistics.",
           ),
-        })),
+        }));
+    const fetchStatsWithTransientRetry = async () => {
+      const first = await fetchStatsOnce();
+      if (!first.data && first.status >= 500) {
+        await new Promise((r) => setTimeout(r, 250));
+        return fetchStatsOnce();
+      }
+      return first;
+    };
+    const [statsOutcome, summary] = await Promise.all([
+      fetchStatsWithTransientRetry(),
       fetchCloudDatabaseSummary().catch(() => ({
         connected: isFirebaseAdminUser(),
         email: "",
@@ -167,6 +181,9 @@ export function AdminDashboard() {
       setS(statsOutcome.data);
     } else {
       setS(null);
+      setStatsAuthError(
+        statsOutcome.status === 401 || statsOutcome.status === 403,
+      );
       setStatsError(
         statsOutcome.error || "Could not load admin dashboard statistics.",
       );
@@ -352,13 +369,23 @@ export function AdminDashboard() {
               <div className="text-xs text-rose-200/90 mt-1">{statsError}</div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={loadDashboard}
-            className="btn-amber rounded-full px-4 py-2 text-xs"
-          >
-            Retry
-          </button>
+          <div className="flex items-center gap-2">
+            {statsAuthError && (
+              <Link
+                to="/login?next=%2Fadmin"
+                className="btn-ghost rounded-full px-4 py-2 text-xs border border-[var(--border-hi)]"
+              >
+                Sign in again
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={loadDashboard}
+              className="btn-amber rounded-full px-4 py-2 text-xs"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
 
