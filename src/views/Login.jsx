@@ -290,7 +290,7 @@ export default function Login() {
               }
             } catch (err) {
               const msg = formatApiError(err?.response?.data?.detail) || err?.message || "";
-              if (!/popup-closed-by-user/i.test(msg)) {
+              if (!/popup-closed-by-user|cancelled-popup-request/i.test(msg)) {
                 setError(friendlyAuthError(msg, false));
               }
             } finally {

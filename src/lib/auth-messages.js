@@ -12,13 +12,29 @@ export function passwordChecks(pw = "") {
 /** Turn raw auth errors into clear, actionable messages. */
 export function friendlyAuthError(message = "", isSignup = false) {
   const m = String(message || "");
+  if (/popup-blocked/i.test(m))
+    return "Google sign-in popup was blocked by your browser. Please allow popups for this site and try again.";
+  if (/unauthorized-domain/i.test(m))
+    return "This domain is not authorized for Google sign-in yet. Sign in with email and password, or authorize the domain in Firebase Auth.";
+  if (/operation-not-allowed/i.test(m))
+    return "Google sign-in is not enabled yet. Please sign in with your email and password.";
+  if (/account-exists-with-different-credential/i.test(m))
+    return "An account already exists with this email using a different sign-in method. Sign in with email and password.";
+  if (/email not confirmed|confirm your email/i.test(m))
+    return "Please confirm your email first — check your inbox (including spam).";
+  if (/signup_disabled|signups not allowed/i.test(m))
+    return "New sign-ups are currently disabled.";
+  if (/rate limit|too many requests|over_email_send_rate_limit/i.test(m))
+    return "Too many attempts right now. Please wait a minute and try again.";
+  if (/invalid login credentials/i.test(m))
+    return "Wrong email or password. No account yet? Tap Sign up.";
   if (/weak|easy to guess|pwned|leaked/i.test(m))
     return "This password is too common and has appeared in data leaks. Please choose a different, stronger password.";
   if (/already exists|already registered/i.test(m))
     return "An account with this email already exists. Switch to Sign in, or use Forgot password.";
   if (/timeout|timed out|exceeded|econnaborted/i.test(m))
     return "Sign-in is taking longer than expected. Please check your connection and try again.";
-  if (/network|failed to fetch/i.test(m))
+  if (/network|failed to fetch|auth\/network-request-failed/i.test(m))
     return "Network problem — please check your internet and try again.";
   if (/email/i.test(m) && /valid/i.test(m))
     return "Please enter a valid email address.";

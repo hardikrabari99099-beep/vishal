@@ -1165,6 +1165,22 @@ select {
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     inset 0 -1px 0 rgba(0, 0, 0, 0.2);
 }
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(6, 7, 9, 0.78);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+.site-header-drawer {
+  background: rgba(6, 7, 9, 0.96);
+  background: color-mix(in srgb, var(--bg) 96%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
+}
 .glass-strong {
   background: rgba(18, 23, 33, 0.9);
   -webkit-backdrop-filter: blur(10px) saturate(135%);
@@ -1338,7 +1354,6 @@ select {
   }
 }
 /* Ensure main content stays above */
-.min-h-screen.grain > header,
 .min-h-screen.grain > main,
 .min-h-screen.grain > footer,
 .min-h-screen.grain > [data-testid="announcement-bar"] {
@@ -5673,14 +5688,14 @@ select {
     opacity: 1;
   }
 
-  header.glass,
+  header.site-header,
   .platform-mock--glass {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 
-  header.glass {
-    background: var(--bg-2);
+  header.site-header {
+    background: var(--bg);
   }
 
   .btn-amber:active,

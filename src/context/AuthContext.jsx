@@ -1,26 +1,91 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { onAuthStateChanged } from "firebase/auth";
 import {
   api,
   clearAdminToken,
   clearLocalSession,
+  clearSupabaseAccessToken,
   getAdminToken,
   getLocalSession,
   setAdminToken,
   setLocalSession,
   setLoggingOut,
+  setSupabaseAccessToken,
 } from "../lib/api";
-import {
-  auth,
-  registerFirestoreAdminUid,
-  signInWithGooglePopup,
-  signOutFirebaseSafely,
-  syncRuntimeGoogleAdminConfig,
-  upsertUserProfileInFirestore,
-} from "../lib/firebase";
-import { supabase } from "@/integrations/supabase/client";
 
 import { forceReleaseDomOverlayLocks as releaseDomOverlayLocks } from "../lib/dom-locks";
+
+const FB_SIGNED_IN_HINT_KEY = "if_fb_signed_in_hint";
+let firebaseModPromise = null;
+let supabaseClientPromise = null;
+
+function loadFirebase() {
+  if (!firebaseModPromise) {
+    firebaseModPromise = import("../lib/firebase");
+  }
+  return firebaseModPromise;
+}
+
+function loadSupabase() {
+  if (!supabaseClientPromise) {
+    supabaseClientPromise = import("@/integrations/supabase/client").then(
+      (mod) => mod.supabase,
+    );
+  }
+  return supabaseClientPromise;
+}
+
+function hasSupabaseSessionHint() {
+  if (typeof window === "undefined") return false;
+  try {
+    const ls = window.localStorage;
+    for (let i = 0; i < ls.length; i += 1) {
+      const k = ls.key(i);
+      if (k && /^sb-.*-auth-token/.test(k)) return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const combined = `${window.location?.search || ""}${window.location?.hash || ""}`;
+    if (
+      /(?:^|[?&#])(code|access_token|refresh_token|error_description)=|type=(?:recovery|signup|magiclink)/i.test(
+        combined,
+      )
+    ) {
+      return true;
+    }
+  } catch {
+    // ignore location errors
+  }
+  return false;
+}
+
+function hasFirebaseHintOrAuthRoute() {
+  if (typeof window === "undefined") return false;
+  try {
+    const p = window.location?.pathname || "";
+    if (
+      /^\/(?:login|app|admin|checkout|payout-request|refer|reset-password)(?:\/|$)/i.test(
+        p,
+      )
+    ) {
+      return true;
+    }
+  } catch {
+    // ignore location errors
+  }
+  try {
+    const ls = window.localStorage;
+    if (ls.getItem(FB_SIGNED_IN_HINT_KEY) === "1") return true;
+    for (let i = 0; i < ls.length; i += 1) {
+      const k = ls.key(i);
+      if (k && /^firebase:/i.test(k)) return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
 
 const AuthContext = createContext({
   user: null,
@@ -42,9 +107,16 @@ function isVitestEnv() {
 
 function hasSupabaseClientConfigured() {
   const procEnv = typeof process !== "undefined" ? process.env : undefined;
-  return Boolean(
-    import.meta.env?.["VITE_SUPABASE_URL"] || procEnv?.["SUPABASE_URL"],
+  const hasVite = Boolean(
+    import.meta.env?.["VITE_SUPABASE_URL"] &&
+      import.meta.env?.["VITE_SUPABASE_PUBLISHABLE_KEY"],
   );
+  const hasProc = Boolean(
+    procEnv?.["SUPABASE_URL"] && procEnv?.["SUPABASE_PUBLISHABLE_KEY"],
+  );
+  const runtimeCfg = globalThis?.__INDIFUNDED_SUPABASE_PUBLIC__;
+  const hasRuntime = Boolean(runtimeCfg?.url && runtimeCfg?.publishableKey);
+  return hasVite || hasProc || hasRuntime;
 }
 
 function withAuthTimeout(promise, ms = 25000) {
@@ -70,6 +142,7 @@ export const AuthProvider = ({ children }) => {
   const firebaseBridgeMapRef = useRef(new Map());
 
   const clearStoredSupabaseSession = () => {
+    clearSupabaseAccessToken();
     clearLocalSession();
     if (typeof window === "undefined") return "";
     let accessToken = "";
@@ -136,8 +209,9 @@ export const AuthProvider = ({ children }) => {
     if (existing) return existing;
 
     const run = (async () => {
+      const fb = await loadFirebase();
       void Promise.resolve()
-        .then(() => upsertUserProfileInFirestore(fbUser))
+        .then(() => fb.upsertUserProfileInFirestore(fbUser))
         .catch((err) => {
           console.warn("[auth] Firestore profile sync deferred:", err);
         });
@@ -148,6 +222,11 @@ export const AuthProvider = ({ children }) => {
         { timeout: 25000 },
       );
       if (signingOutRef.current) return null;
+      try {
+        window.localStorage.setItem(FB_SIGNED_IN_HINT_KEY, "1");
+      } catch {
+        // ignore storage errors
+      }
       const sessionUser = res.data?.user;
       const sessionToken = res.data?.token;
       if (preserveAdminSession && getAdminToken() && sessionUser?.role !== "admin") {
@@ -156,11 +235,11 @@ export const AuthProvider = ({ children }) => {
           { email: fbUser.email, uid: fbUser.uid },
           { timeout: 15000 },
         );
-        syncRuntimeGoogleAdminConfig({
+        fb.syncRuntimeGoogleAdminConfig({
           allowedEmails: authzRes?.data?.allowed_emails,
           allowAny: authzRes?.data?.allow_any_google_admin,
         });
-        void registerFirestoreAdminUid(fbUser.uid, fbUser.email || "", user?.email);
+        void fb.registerFirestoreAdminUid(fbUser.uid, fbUser.email || "", user?.email);
         return {
           ...(user || {}),
           cloud_email: fbUser.email || "",
@@ -195,6 +274,15 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     let alive = true;
     const mountEpoch = authEpochRef.current;
+    let sbSubscription = null;
+    const shouldInitSupabase =
+      isVitestEnv() ||
+      (hasSupabaseClientConfigured() &&
+        (hasSupabaseSessionHint() ||
+          /^\/(?:login|app|admin|reset-password)(?:\/|$)/i.test(
+            typeof window !== "undefined" ? window.location?.pathname || "" : "",
+          )));
+
     (async () => {
       try {
         if (getAdminToken()) {
@@ -212,9 +300,13 @@ export const AuthProvider = ({ children }) => {
             return;
           }
         }
-        if (hasSupabaseClientConfigured() || isVitestEnv()) {
-          const { data } = await withAuthTimeout(supabase.auth.getSession());
+        if (shouldInitSupabase && (hasSupabaseClientConfigured() || isVitestEnv())) {
+          const sb = await loadSupabase();
+          const { data } = await withAuthTimeout(sb.auth.getSession());
           if (data?.session && alive && authEpochRef.current === mountEpoch) {
+            if (data.session.access_token) {
+              setSupabaseAccessToken(data.session.access_token);
+            }
             await loadMe();
           }
         }
@@ -224,31 +316,54 @@ export const AuthProvider = ({ children }) => {
         if (alive && authEpochRef.current === mountEpoch) setLoading(false);
       }
     })();
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT" && !getAdminToken() && !getLocalSession()?.access_token) {
-        setUser(null);
-      }
-    });
-    let unsubFb = () => {};
-    if (typeof window !== "undefined" && !isVitestEnv()) {
-      try {
-        unsubFb = onAuthStateChanged(auth, async (fbUser) => {
-          if (!alive || !fbUser || signingOutRef.current) return;
-          if (
-            !getAdminToken() &&
-            !getLocalSession()?.access_token &&
-            !firebaseBridgeMapRef.current.has(fbUser.uid || fbUser.email || "fb-user")
-          ) {
-            try {
-              await bridgeFirebaseUserSession(fbUser);
-            } catch {
-              // ignore silent background restore error
+
+    if (shouldInitSupabase) {
+      void loadSupabase()
+        .then((sb) => {
+          if (!alive) return;
+          const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
+            if (session?.access_token) {
+              setSupabaseAccessToken(session.access_token);
             }
-          }
+            if (event === "SIGNED_OUT") {
+              clearSupabaseAccessToken();
+              if (!getAdminToken() && !getLocalSession()?.access_token) {
+                setUser(null);
+              }
+            }
+          });
+          sbSubscription = sub?.subscription || null;
+        })
+        .catch(() => {});
+    }
+
+    let unsubFb = () => {};
+    if (
+      typeof window !== "undefined" &&
+      !isVitestEnv() &&
+      hasFirebaseHintOrAuthRoute()
+    ) {
+      void loadFirebase()
+        .then((fb) => {
+          if (!alive) return;
+          unsubFb = fb.subscribeFirebaseAuthState(async (fbUser) => {
+            if (!alive || !fbUser || signingOutRef.current) return;
+            if (
+              !getAdminToken() &&
+              !getLocalSession()?.access_token &&
+              !firebaseBridgeMapRef.current.has(fbUser.uid || fbUser.email || "fb-user")
+            ) {
+              try {
+                await bridgeFirebaseUserSession(fbUser);
+              } catch {
+                // ignore silent background restore error
+              }
+            }
+          });
+        })
+        .catch(() => {
+          unsubFb = () => {};
         });
-      } catch {
-        unsubFb = () => {};
-      }
     }
     return () => {
       alive = false;
@@ -256,7 +371,7 @@ export const AuthProvider = ({ children }) => {
         clearTimeout(logoutTimerRef.current);
         logoutTimerRef.current = null;
       }
-      sub?.subscription?.unsubscribe?.();
+      sbSubscription?.unsubscribe?.();
       unsubFb();
     };
   }, []);
@@ -301,21 +416,27 @@ export const AuthProvider = ({ children }) => {
     const supabaseConfigured = hasSupabaseClientConfigured();
 
     if (supabaseConfigured) {
+      let sbData = null;
       let sbError = null;
       try {
-        const { error } = await withAuthTimeout(
-          supabase.auth.signInWithPassword({
+        const sb = await loadSupabase();
+        const res = await withAuthTimeout(
+          sb.auth.signInWithPassword({
             email: cleanEmail,
             password,
           }),
-          6000,
+          8000,
         );
-        sbError = error || null;
+        sbData = res?.data || null;
+        sbError = res?.error || null;
       } catch (e) {
         sbError = { message: e instanceof Error ? e.message : "Sign-in failed" };
       }
 
       if (!sbError) {
+        if (sbData?.session?.access_token) {
+          setSupabaseAccessToken(sbData.session.access_token);
+        }
         const me = await loadMe();
         if (!me) {
           throw new Error(
@@ -330,7 +451,7 @@ export const AuthProvider = ({ children }) => {
         return me;
       }
 
-      // Fallback to local backend credentials if Supabase user is missing or slow
+      // Fallback to local backend credentials if Supabase user is missing or local-only
       try {
         const localRes = await api.post(
           "/auth/local-login",
@@ -338,6 +459,7 @@ export const AuthProvider = ({ children }) => {
           { timeout: 25000 },
         );
         if (localRes.data?.token) {
+          clearSupabaseAccessToken();
           setLocalSession({
             access_token: localRes.data.token,
             user: localRes.data.user,
@@ -360,12 +482,13 @@ export const AuthProvider = ({ children }) => {
         // throw original Supabase error formatting below
       }
 
-      const msg = /confirm/i.test(sbError.message)
+      const rawSbMsg = String(sbError.message || "");
+      const msg = /confirm/i.test(rawSbMsg)
         ? "Please confirm your email first — check your inbox."
-        : /invalid|fetch|network|unreachable|timed out/i.test(sbError.message)
+        : /invalid login credentials|invalid credentials/i.test(rawSbMsg)
           ? "Wrong email or password. No account yet? Tap Sign up."
-          : sbError.message;
-      const err = new Error(sbError.message);
+          : rawSbMsg;
+      const err = new Error(rawSbMsg);
       err.response = { data: { detail: msg } };
       throw err;
     }
@@ -419,7 +542,8 @@ export const AuthProvider = ({ children }) => {
   const loginWithGoogle = async (options = {}) => {
     authEpochRef.current += 1;
     resetLogoutFlags();
-    const cred = await signInWithGooglePopup();
+    const fb = await loadFirebase();
+    const cred = await fb.signInWithGooglePopup();
     return await bridgeFirebaseUserSession(cred.user, options);
   };
 
@@ -433,14 +557,20 @@ export const AuthProvider = ({ children }) => {
     let signedInUser = null;
     if (data?.auth_mode !== "local" && hasSupabaseClientConfigured()) {
       try {
-        const { error } = await withAuthTimeout(
-          supabase.auth.signInWithPassword({
+        const sb = await loadSupabase();
+        const { data: sbData, error } = await withAuthTimeout(
+          sb.auth.signInWithPassword({
             email: data.email,
             password: payload.password,
           }),
           8000,
         );
-        if (!error) signedInUser = await loadMe();
+        if (!error) {
+          if (sbData?.session?.access_token) {
+            setSupabaseAccessToken(sbData.session.access_token);
+          }
+          signedInUser = await loadMe();
+        }
       } catch {
         signedInUser = null;
       }
@@ -498,25 +628,42 @@ export const AuthProvider = ({ children }) => {
         );
       }
 
+      try {
+        window.localStorage.removeItem(FB_SIGNED_IN_HINT_KEY);
+      } catch {
+        // ignore storage errors
+      }
       releaseDomOverlayLocks();
       setUser(null);
 
       // Do not block navigation/UI on Firebase/Supabase locks, iframe storage brokers, or upstream revocation.
       try {
-        await Promise.race([
-          Promise.all([
-            Promise.resolve()
-              .then(() => supabase.auth.signOut({ scope: "local" }))
+        const tasks = [];
+        if (supabaseClientPromise || isVitestEnv() || hasSupabaseSessionHint()) {
+          tasks.push(
+            loadSupabase()
+              .then((sb) => sb.auth.signOut({ scope: "local" }))
               .catch((err) => {
                 console.warn(
                   "[auth] Local session signOut error handled gracefully:",
                   err,
                 );
               }),
-            Promise.resolve().then(() => signOutFirebaseSafely()),
-          ]),
-          new Promise((resolve) => setTimeout(resolve, 250)),
-        ]);
+          );
+        }
+        if (firebaseModPromise || hasFirebaseHintOrAuthRoute()) {
+          tasks.push(
+            loadFirebase()
+              .then((fb) => fb.signOutFirebaseSafely())
+              .catch(() => {}),
+          );
+        }
+        if (tasks.length > 0) {
+          await Promise.race([
+            Promise.all(tasks),
+            new Promise((resolve) => setTimeout(resolve, 250)),
+          ]);
+        }
       } catch (err) {
         console.warn(
           "[auth] Local session signOut error handled gracefully:",

@@ -5,7 +5,6 @@ import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import BrandLogo from "./BrandLogo";
-import { Button } from "./ui/button";
 
 const baseLinks = [
   { to: "/", label: "Home" },
@@ -22,8 +21,14 @@ const baseLinks = [
 
 export const Header = () => {
   const [open, setOpen] = useState(false);
-  const [leagueEnabled, setLeagueEnabled] = useState(false);
-  const { settings, syncVersion } = useSettings();
+  const {
+    settings,
+    syncVersion,
+    leagueEnabled: initialLeagueEnabled,
+  } = useSettings();
+  const [leagueEnabled, setLeagueEnabled] = useState(() =>
+    typeof initialLeagueEnabled === "boolean" ? initialLeagueEnabled : false,
+  );
   const { user } = useAuth();
   const loc = useLocation();
   const headerRef = useRef(null);
@@ -53,6 +58,26 @@ export const Header = () => {
   useEffect(() => {
     let alive = true;
     let isFresh = false;
+    if (typeof initialLeagueEnabled === "boolean" && syncVersion === 0) {
+      setLeagueEnabled(initialLeagueEnabled);
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            "if_league_enabled_v1",
+            String(initialLeagueEnabled),
+          );
+          window.localStorage.setItem(
+            "if_league_enabled_ts_v1",
+            String(Date.now()),
+          );
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return () => {
+        alive = false;
+      };
+    }
     if (typeof window !== "undefined") {
       try {
         const tsRaw = window.localStorage.getItem("if_league_enabled_ts_v1");
@@ -82,8 +107,14 @@ export const Header = () => {
         setLeagueEnabled(enabled);
         try {
           if (typeof window !== "undefined") {
-            window.localStorage.setItem("if_league_enabled_v1", String(enabled));
-            window.localStorage.setItem("if_league_enabled_ts_v1", String(Date.now()));
+            window.localStorage.setItem(
+              "if_league_enabled_v1",
+              String(enabled),
+            );
+            window.localStorage.setItem(
+              "if_league_enabled_ts_v1",
+              String(Date.now()),
+            );
           }
         } catch {
           // ignore storage errors
@@ -95,27 +126,31 @@ export const Header = () => {
     return () => {
       alive = false;
     };
-  }, [syncVersion]);
+  }, [syncVersion, initialLeagueEnabled]);
   const links = baseLinks.filter((l) => l.flag !== "league" || leagueEnabled);
   const dashHref = user ? (user.role === "admin" ? "/admin" : "/app") : null;
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-50 glass border-b border-[var(--border)]"
+      className="site-header sticky top-0 z-50"
       data-testid="site-header"
     >
-      <div className="container-xl flex items-center justify-between py-2.5 md:py-4">
-        <Link to="/" className="flex items-center shared-brand-el" data-testid="logo-link">
+      <div className="container-xl flex items-center justify-between gap-4 py-3 md:py-3.5">
+        <Link
+          to="/"
+          className="flex items-center shrink-0 shared-brand-el"
+          data-testid="logo-link"
+        >
           <BrandLogo size="md" />
         </Link>
-        <nav className="hidden xl:flex items-center gap-4">
+        <nav className="hidden lg:flex items-center gap-3 xl:gap-5 min-w-0">
           {links.map((l) => (
             <NavLink
               key={l.to}
               to={l.to}
               end={l.to === "/"}
               className={({ isActive }) =>
-                `link-underline text-sm ${isActive ? "text-[var(--accent)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`
+                `link-underline whitespace-nowrap shrink-0 text-[13px] xl:text-sm font-medium transition-colors ${isActive ? "text-[var(--accent-hi)]" : "text-[var(--muted)] hover:text-[var(--text)]"}`
               }
               data-testid={`nav-${l.label.toLowerCase()}`}
             >
@@ -123,11 +158,11 @@ export const Header = () => {
             </NavLink>
           ))}
         </nav>
-        <div className="hidden xl:flex items-center gap-3">
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
           {user ? (
             <Link
               to={dashHref}
-              className="btn-ghost px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2"
+              className="btn-ghost px-3.5 py-2 xl:px-4 rounded-full text-[13px] xl:text-sm whitespace-nowrap shrink-0 inline-flex items-center gap-2"
               data-testid="header-dashboard"
             >
               <LayoutDashboard size={14} /> Dashboard
@@ -135,7 +170,7 @@ export const Header = () => {
           ) : (
             <Link
               to="/login"
-              className="btn-ghost px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2"
+              className="btn-ghost px-3.5 py-2 xl:px-4 rounded-full text-[13px] xl:text-sm whitespace-nowrap shrink-0 inline-flex items-center gap-2"
               data-testid="header-signin"
             >
               <User size={14} /> Sign in
@@ -143,32 +178,30 @@ export const Header = () => {
           )}
           <Link
             to={user ? "/challenges" : "/login?next=/challenges"}
-            className="btn-amber px-5 py-2.5 rounded-full text-sm tx-morph shared-cta-el"
+            className="btn-amber px-4 py-2 xl:px-5 rounded-full text-[13px] xl:text-sm whitespace-nowrap shrink-0 tx-morph shared-cta-el"
             data-testid="header-cta-start"
           >
             {settings.hero?.cta_primary || "Start Challenge"}
           </Link>
         </div>
-        <Button
+        <button
           type="button"
-          variant="outline"
-          size="icon"
-          className="xl:hidden"
+          className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--text)] hover:bg-white/5 transition-colors"
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
           aria-controls="mobile-nav-drawer"
           onClick={() => setOpen((v) => !v)}
           data-testid="mobile-menu-toggle"
         >
-          {open ? <X size={18} /> : <Menu size={18} />}
-        </Button>
+          {open ? <X size={20} /> : <Menu size={20} />}
+        </button>
       </div>
       {open && (
         <div
           id="mobile-nav-drawer"
           role="dialog"
           aria-label="Mobile navigation"
-          className="xl:hidden border-t border-[var(--border)] glass tx-slide-y"
+          className="lg:hidden site-header-drawer border-t border-[var(--border)] tx-slide-y"
         >
           <div className="container-xl py-3 flex flex-col gap-2">
             {links.map((l) => (
@@ -176,7 +209,7 @@ export const Header = () => {
                 key={l.to}
                 to={l.to}
                 onClick={() => setOpen(false)}
-                className="py-2 text-[var(--muted)]"
+                className="py-2 text-[var(--muted)] hover:text-[var(--text)] transition-colors"
                 data-testid={`mnav-${l.label.toLowerCase()}`}
               >
                 {l.label}

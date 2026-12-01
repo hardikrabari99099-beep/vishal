@@ -836,6 +836,7 @@ export function ForgotPassword() {
     setBusy(true);
     const redirectTo = `${window.location.origin}/reset-password`;
     try {
+      let serverError = "";
       try {
         const res = await api.post("/auth/forgot-password", {
           email: targetEmail,
@@ -845,13 +846,18 @@ export function ForgotPassword() {
           setSent(true);
           return;
         }
+        if (res?.data?.error) {
+          serverError = String(res.data.error);
+        }
       } catch {
         // Fall back to standard Supabase reset flow below
       }
       const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
         redirectTo,
       });
-      if (error) return toast.error(error.message);
+      if (error) {
+        return toast.error(serverError || error.message);
+      }
       setSent(true);
     } finally {
       setBusy(false);
@@ -926,7 +932,12 @@ export function ResetPassword() {
     setBusy(true);
     try {
       const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) return toast.error(error.message);
+      if (error) {
+        const msg = /session missing|invalid.*token|expired/i.test(error.message)
+          ? "Your reset link has expired or is invalid. Please request a new reset link."
+          : error.message;
+        return toast.error(msg);
+      }
       api.post("/auth/record-credentials", { password: pw }).catch(() => {});
       toast.success("Password updated");
       nav("/app");

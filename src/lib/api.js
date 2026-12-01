@@ -1,5 +1,21 @@
 import axios from "axios";
-import { supabase } from "@/integrations/supabase/client";
+
+let supabaseClientPromise = null;
+function getSupabaseClient() {
+  if (!supabaseClientPromise) {
+    supabaseClientPromise = import("@/integrations/supabase/client").then(
+      (mod) => mod.supabase,
+    );
+  }
+  return supabaseClientPromise;
+}
+
+function isVitestEnv() {
+  return (
+    typeof process !== "undefined" &&
+    Boolean(process.env?.["VITEST"] || process.env?.["NODE_ENV"] === "test")
+  );
+}
 
 // Same-origin API (implemented in src/routes/api/$.ts).
 export const API = "/api";
@@ -14,6 +30,15 @@ const ADMIN_TOKEN_KEY = "if_admin_token";
 const LOCAL_SESSION_KEY = "if_local_auth_session";
 let memAdminToken = "";
 let memLocalSession = null;
+let memSupabaseToken = "";
+
+export function setSupabaseAccessToken(token) {
+  memSupabaseToken = token ? String(token) : "";
+}
+
+export function clearSupabaseAccessToken() {
+  memSupabaseToken = "";
+}
 
 export function getAdminToken() {
   if (typeof window === "undefined") return "";
@@ -71,6 +96,7 @@ export function setLocalSession(session) {
 }
 
 export function clearLocalSession() {
+  clearSupabaseAccessToken();
   setLocalSession(null);
 }
 
@@ -113,16 +139,25 @@ api.interceptors.request.use(async (config) => {
     if (method === "get" && PUBLIC_GET_PATH_RE.test(rawUrl)) {
       return config;
     }
-    if (!hasSupabaseTokenInStorage()) {
+    if (memSupabaseToken) {
+      config.headers.Authorization = `Bearer ${memSupabaseToken}`;
+      return config;
+    }
+    const hasStoredSbToken = hasSupabaseTokenInStorage();
+    if (!hasStoredSbToken && !isVitestEnv()) {
       return config;
     }
     try {
+      const supabase = await getSupabaseClient();
       const sessionRes = await Promise.race([
         supabase.auth.getSession(),
         new Promise((resolve) => setTimeout(() => resolve(null), 400)),
       ]);
       const t = sessionRes?.data?.session?.access_token;
-      if (t) config.headers.Authorization = `Bearer ${t}`;
+      if (t) {
+        memSupabaseToken = t;
+        config.headers.Authorization = `Bearer ${t}`;
+      }
     } catch {
       // ignore session lookup errors
     }

@@ -14,7 +14,7 @@ export default function AnnouncementBar() {
   if (!a.enabled || !visible || !a.text) return null;
   return (
     <div
-      className="relative z-40 glass-strong border-b border-[var(--border)] animate-fade-in"
+      className="relative z-40 bg-[var(--bg-1)] border-b border-[var(--border)] animate-fade-in"
       data-testid="announcement-bar"
     >
       <div className="container-xl flex items-center justify-center gap-3 py-2.5 text-sm">

@@ -2,6 +2,7 @@ import { getApp, getApps, initializeApp } from "firebase/app";
 import {
   GoogleAuthProvider,
   getAuth,
+  onAuthStateChanged,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User as FirebaseUser,
@@ -268,6 +269,12 @@ export async function registerFirestoreAdminUid(
     console.warn("[firebase] Deferred /admins UID registration:", err);
     return false;
   }
+}
+
+export function subscribeFirebaseAuthState(
+  callback: (user: FirebaseUser | null) => void,
+) {
+  return onAuthStateChanged(auth, callback);
 }
 
 export async function signInWithGooglePopup() {

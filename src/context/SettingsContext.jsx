@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { api } from "../lib/api";
-import { fetchPublicSiteConfigFromFirestore, testConnection } from "../lib/firebase";
+
+function isVitestEnv() {
+  return (
+    typeof process !== "undefined" &&
+    Boolean(process.env?.["VITEST"] || process.env?.["NODE_ENV"] === "test")
+  );
+}
 
 import { DEFAULT_SETTINGS } from "../lib/default-settings";
 import { publishWidgetsConfig } from "../lib/live-feed-config";
@@ -30,6 +36,7 @@ export function broadcastSync(scope = "all") {
 
 const SettingsContext = createContext({
   settings: DEFAULT_SETTINGS,
+  leagueEnabled: null,
   loading: true,
   reload: () => {},
   syncVersion: 0,
@@ -75,7 +82,11 @@ function scheduleIdleWork(fn, fallbackMs = 1200) {
   return () => window.clearTimeout(timer);
 }
 
-export function SettingsProvider({ children, initialSettings = null }) {
+export function SettingsProvider({
+  children,
+  initialSettings = null,
+  initialLeagueEnabled = null,
+}) {
   const hasInitialSettings = Boolean(
     initialSettings &&
     typeof initialSettings === "object" &&
@@ -136,23 +147,31 @@ export function SettingsProvider({ children, initialSettings = null }) {
             persistSettingsLocally(nextRaw);
           }
 
-          // Hydrate optional Firestore public overrides asynchronously using TTL cache unless forced
-          void fetchPublicSiteConfigFromFirestore({ force })
-            .then((cloudConfig) => {
-              if (!cloudConfig || typeof cloudConfig !== "object") return;
-              const { id: _cid, updatedAt: _uAt, ...cloudFields } = cloudConfig;
-              if (Object.keys(cloudFields).length === 0) return;
-              const combined = nextRaw
-                ? apiRes?.headers?.["x-settings-saved"] === "false"
-                  ? mergeSettings(nextRaw, cloudFields)
-                  : mergeSettings(cloudFields, nextRaw)
-                : cloudFields;
-              const merged = mergeSettings(DEFAULT_SETTINGS, combined);
-              setSettings(merged);
-              publishWidgetsConfig(merged.widgets);
-              persistSettingsLocally(combined);
-            })
-            .catch(() => {});
+          // Hydrate optional Firestore public overrides only when forced, missing SSR settings, or in Admin
+          const isAdminPath =
+            typeof window !== "undefined" &&
+            window.location?.pathname?.startsWith("/admin");
+          if (!isVitestEnv() && (force || !hasInitialSettings || isAdminPath)) {
+            void import("../lib/firebase")
+              .then(({ fetchPublicSiteConfigFromFirestore }) =>
+                fetchPublicSiteConfigFromFirestore({ force }),
+              )
+              .then((cloudConfig) => {
+                if (!cloudConfig || typeof cloudConfig !== "object") return;
+                const { id: _cid, updatedAt: _uAt, ...cloudFields } = cloudConfig;
+                if (Object.keys(cloudFields).length === 0) return;
+                const combined = nextRaw
+                  ? apiRes?.headers?.["x-settings-saved"] === "false"
+                    ? mergeSettings(nextRaw, cloudFields)
+                    : mergeSettings(cloudFields, nextRaw)
+                  : cloudFields;
+                const merged = mergeSettings(DEFAULT_SETTINGS, combined);
+                setSettings(merged);
+                publishWidgetsConfig(merged.widgets);
+                persistSettingsLocally(combined);
+              })
+              .catch(() => {});
+          }
         } catch (_) {
           /* keep defaults or cached settings */
         } finally {
@@ -163,7 +182,7 @@ export function SettingsProvider({ children, initialSettings = null }) {
       inFlightRef.current = task;
       return task;
     },
-    [persistSettingsLocally],
+    [hasInitialSettings, persistSettingsLocally],
   );
 
   const reload = useCallback(
@@ -189,9 +208,15 @@ export function SettingsProvider({ children, initialSettings = null }) {
       publishWidgetsConfig(settings.widgets);
       persistSettingsLocally(initialSettings);
     }
+    const isAdminPath =
+      typeof window !== "undefined" &&
+      window.location?.pathname?.startsWith("/admin");
+    if (!isAdminPath || isVitestEnv()) return () => {};
     const cancelIdle = scheduleIdleWork(() => {
-      void testConnection();
-    }, 1500);
+      void import("../lib/firebase")
+        .then(({ testConnection }) => testConnection())
+        .catch(() => {});
+    }, 2500);
     return cancelIdle;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchSettings, hasInitialSettings]);
@@ -302,7 +327,16 @@ export function SettingsProvider({ children, initialSettings = null }) {
   }, [fetchSettings]);
 
   return (
-    <SettingsContext.Provider value={{ settings, loading, reload, syncVersion }}>
+    <SettingsContext.Provider
+      value={{
+        settings,
+        leagueEnabled:
+          typeof initialLeagueEnabled === "boolean" ? initialLeagueEnabled : null,
+        loading,
+        reload,
+        syncVersion,
+      }}
+    >
       {children}
     </SettingsContext.Provider>
   );

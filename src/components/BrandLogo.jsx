@@ -14,6 +14,7 @@ export default function BrandLogo({
   size = "md",
   variant = "light",
   showTagline = false,
+  showText = true,
   className = "",
 }) {
   const { settings } = useSettings();
@@ -40,36 +41,61 @@ export default function BrandLogo({
   }
 
   const sizes = {
-    sm: { mark: "w-7 h-7", px: 28, text: "text-base", tagline: "text-[9px]", gap: "gap-2" },
-    md: { mark: "w-10 h-10", px: 40, text: "text-xl", tagline: "text-[10px]", gap: "gap-2.5" },
-    lg: { mark: "w-12 h-12", px: 48, text: "text-2xl md:text-3xl", tagline: "text-[11px]", gap: "gap-3" },
+    sm: {
+      mark: "w-6 h-6",
+      px: 24,
+      text: "text-base",
+      tagline: "text-[9px]",
+      gap: "gap-2",
+    },
+    md: {
+      mark: "w-8 h-8",
+      px: 32,
+      text: "text-xl",
+      tagline: "text-[10px]",
+      gap: "gap-2.5",
+    },
+    lg: {
+      mark: "w-10 h-10",
+      px: 40,
+      text: "text-2xl md:text-3xl",
+      tagline: "text-[11px]",
+      gap: "gap-3",
+    },
   };
   const s = sizes[size] || sizes.md;
   const firstClass = variant === "muted" ? "text-white/90" : "text-white";
 
   return (
-    <div className={`flex items-center ${s.gap} ${className}`} data-testid="brand-logo">
+    <div
+      className={`flex items-center shrink-0 ${s.gap} ${className}`}
+      data-testid="brand-logo"
+    >
       <img
         src={src}
         alt={name}
         width={s.px}
         height={s.px}
         decoding="async"
-        className={`${s.mark} rounded-xl object-contain bg-white/5 ring-1 ring-[var(--border-hi)] p-1`}
+        className={`${s.mark} shrink-0 object-contain select-none`}
       />
-      <div className="flex flex-col leading-none">
-        <div className={`font-display ${s.text} font-semibold tracking-tight`}>
-          <span className={firstClass}>{first}</span>
-          <span className="text-[var(--accent)]">{second}</span>
-        </div>
-        {showTagline && (
+      {showText && (
+        <div className="flex flex-col leading-none">
           <div
-            className={`${s.tagline} font-mono uppercase tracking-[0.18em] text-[var(--muted-2)] mt-1`}
+            className={`font-display ${s.text} font-semibold tracking-tight whitespace-nowrap`}
           >
-            {b.tagline || "India's 1st Prop Trading Firm"}
+            <span className={firstClass}>{first}</span>
+            <span className="text-[var(--accent)]">{second}</span>
           </div>
-        )}
-      </div>
+          {showTagline && (
+            <div
+              className={`${s.tagline} font-mono uppercase tracking-[0.18em] text-[var(--muted-2)] mt-1 whitespace-nowrap`}
+            >
+              {b.tagline || "India's 1st Prop Trading Firm"}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

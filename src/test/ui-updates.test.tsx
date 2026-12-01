@@ -199,4 +199,31 @@ describe("IndiFunded UI & CMS updates", () => {
     });
     expect(screen.queryByText(/No stories yet/i)).not.toBeInTheDocument();
   });
+
+  it("renders Header seamlessly without boxed .glass rectangle and renders BrandLogo unboxed with showText toggle", async () => {
+    const { api } = await import("@/lib/api");
+    vi.spyOn(api, "get").mockResolvedValue({
+      data: { enabled: false },
+    } as never);
+    const { Header } = await import("@/components/Header");
+    const { default: BrandLogo } = await import("@/components/BrandLogo");
+
+    const { rerender } = render(<Header />);
+    const header = screen.getByTestId("site-header");
+    expect(header.className).toContain("site-header");
+    expect(header.className).not.toContain("glass");
+
+    const nav = header.querySelector("nav");
+    expect(nav?.className).toContain("lg:flex");
+    expect(nav?.className).not.toContain("xl:flex");
+
+    const brandLogo = screen.getByTestId("brand-logo");
+    const img = brandLogo.querySelector("img");
+    expect(img?.className).not.toContain("bg-white/5");
+    expect(img?.className).not.toContain("ring-1");
+    expect(brandLogo.textContent).toContain("IndiFunded");
+
+    rerender(<BrandLogo size="sm" showText={false} />);
+    expect(screen.getByTestId("brand-logo").textContent).toBe("");
+  });
 });

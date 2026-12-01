@@ -10,7 +10,9 @@ import {
 } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import type { ReactNode } from "react";
+import { useEffect } from "react";
 import { SITE_URL } from "../lib/seo";
+import { configureSupabasePublicGlobals } from "../integrations/supabase/public-config";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "sonner";
@@ -85,22 +87,47 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 const fetchInitialSiteSettings = createServerFn({ method: "GET" }).handler(
   async () => {
+    let supabasePublic: { url: string; publishableKey: string } | null = null;
+    try {
+      const { getPublicSupabaseConfig } =
+        await import("@/server/supabase-server");
+      const pub = getPublicSupabaseConfig();
+      if (pub.url && pub.publishableKey) {
+        supabasePublic = { url: pub.url, publishableKey: pub.publishableKey };
+      }
+    } catch {
+      supabasePublic = null;
+    }
     try {
       const { handleApi } = await import("@/server/api-handler");
-      const res = await handleApi(
-        new Request(`${SITE_URL}/api/settings`, { method: "GET" }),
-        "settings",
-      );
-      if (!res.ok) return { settings: null };
-      const data = await res.json();
+      const [settingsRes, leagueRes] = await Promise.all([
+        handleApi(
+          new Request(`${SITE_URL}/api/settings`, { method: "GET" }),
+          "settings",
+        ),
+        handleApi(
+          new Request(`${SITE_URL}/api/league/config`, { method: "GET" }),
+          "league/config",
+        ).catch(() => null),
+      ]);
+      const data = settingsRes.ok ? await settingsRes.json() : null;
+      const leagueData =
+        leagueRes && leagueRes.ok
+          ? await leagueRes.json().catch(() => null)
+          : null;
       return {
         settings:
           data && typeof data === "object" && Object.keys(data).length > 0
             ? data
             : null,
+        leagueEnabled:
+          leagueData && typeof leagueData === "object"
+            ? Boolean(leagueData.enabled)
+            : null,
+        supabasePublic,
       };
     } catch {
-      return { settings: null };
+      return { settings: null, leagueEnabled: null, supabasePublic };
     }
   },
 );
@@ -165,10 +192,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           href: "https://fonts.gstatic.com",
           crossOrigin: "anonymous",
         },
-        {
-          rel: "stylesheet",
-          href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
-        },
       ],
     }),
     shellComponent: RootShell,
@@ -203,16 +226,43 @@ function ThemedToaster() {
   );
 }
 
+const GOOGLE_FONTS_URL =
+  "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const loaderData = Route.useLoaderData();
+  const supabasePublic = loaderData?.supabasePublic ?? null;
+
+  if (supabasePublic?.url && supabasePublic?.publishableKey) {
+    configureSupabasePublicGlobals(supabasePublic);
+  }
+
+  useEffect(() => {
+    if (supabasePublic?.url && supabasePublic?.publishableKey) {
+      configureSupabasePublicGlobals(supabasePublic);
+    }
+  }, [supabasePublic]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (document.getElementById("if-google-fonts")) return;
+    const link = document.createElement("link");
+    link.id = "if-google-fonts";
+    link.rel = "stylesheet";
+    link.href = GOOGLE_FONTS_URL;
+    document.head.appendChild(link);
+  }, []);
 
   return (
     <FirestoreErrorBoundary>
       <QueryClientProvider client={queryClient}>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <ThemeProvider>
-          <SettingsProvider initialSettings={loaderData?.settings ?? null}>
+          <SettingsProvider
+            initialSettings={loaderData?.settings ?? null}
+            initialLeagueEnabled={loaderData?.leagueEnabled ?? null}
+          >
             <AuthProvider>
               <PreloaderOverlay />
               <MotionOrchestrator />

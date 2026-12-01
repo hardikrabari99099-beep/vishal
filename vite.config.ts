@@ -15,19 +15,6 @@ export default defineConfig({
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
-    router: {
-      codeSplittingOptions: {
-        splitBehavior: ({ routeId }) => {
-          // Bundle public site routes together so switching between public pages
-          // happens synchronously with zero chunk-fetch wait, while keeping
-          // dashboard (/app/*) and admin (/admin/*) routes code-split.
-          if (routeId === "/_site" || routeId.startsWith("/_site/")) {
-            return [];
-          }
-          return undefined;
-        },
-      },
-    },
   },
   vite: {
     optimizeDeps: {

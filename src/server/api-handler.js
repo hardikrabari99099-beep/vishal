@@ -1780,12 +1780,25 @@ async function route(request, path) {
     return safe;
   };
 
+  const supabaseEnvOverrides = () => ({
+    SUPABASE_URL: env("SUPABASE_URL") || undefined,
+    VITE_SUPABASE_URL: env("VITE_SUPABASE_URL") || undefined,
+    SUPABASE_PUBLISHABLE_KEY: env("SUPABASE_PUBLISHABLE_KEY") || undefined,
+    VITE_SUPABASE_PUBLISHABLE_KEY:
+      env("VITE_SUPABASE_PUBLISHABLE_KEY") || undefined,
+    SUPABASE_SECRET_KEY: env("SUPABASE_SECRET_KEY") || undefined,
+    SUPABASE_SERVICE_ROLE_KEY: env("SUPABASE_SERVICE_ROLE_KEY") || undefined,
+    SUPABASE_JWKS_URL: env("SUPABASE_JWKS_URL") || undefined,
+    SUPABASE_JWKS: env("SUPABASE_JWKS") || undefined,
+    SUPABASE_PUBLIC_URL: env("SUPABASE_PUBLIC_URL") || undefined,
+  });
+
   // ----- auth helpers -----
   let cachedUser;
   const currentUser = async () => {
     if (cachedUser !== undefined) return cachedUser;
     const h = request.headers.get("authorization") || "";
-    const token = h.startsWith("Bearer ") ? h.slice(7) : "";
+    const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
     if (!token) fail(401, "Not authenticated");
     if (token.startsWith("ifa.")) {
       const adminUser = verifyAdminToken(token);
@@ -1801,7 +1814,6 @@ async function route(request, path) {
       cachedUser = { ...profile, role: "user" };
       return cachedUser;
     }
-    if (!sb) fail(401, "Invalid or expired session");
     const tokenKey = createHash("sha256").update(token).digest("hex");
     if (!runtimeState.authTokenCache) runtimeState.authTokenCache = new Map();
     const cachedAuth = runtimeState.authTokenCache.get(tokenKey);
@@ -1811,11 +1823,25 @@ async function route(request, path) {
       au = cachedAuth.au;
       role = cachedAuth.role;
     } else {
-      const authClient =
-        sb ?? (await import("@/integrations/supabase/client")).supabase;
-      const { data, error } = await authClient.auth.getUser(token);
-      if (error || !data?.user) fail(401, "Invalid token");
-      au = data.user;
+      const { verifySupabaseUserJwt } = await import("./supabase-server");
+      const verified = await verifySupabaseUserJwt(
+        token,
+        supabaseEnvOverrides(),
+      );
+      if (verified?.user?.id) {
+        au = verified.user;
+      } else if (sb) {
+        const { data, error } = await sb.auth.getUser(token);
+        if (!error && data?.user) au = data.user;
+      }
+      if (!au) {
+        fail(
+          401,
+          verified?.error && /expired/i.test(verified.error)
+            ? "Session expired — please sign in again"
+            : "Invalid or expired session",
+        );
+      }
       if (sb) {
         try {
           const { data: roles } = await sb
@@ -2278,13 +2304,13 @@ async function route(request, path) {
         (u) => str(u.email).trim().toLowerCase() === email,
       );
       if (existing) fail(409, "An account with this email already exists");
-      await db.put("local_credentials", {
-        id: userId,
-        email,
-        password_hash: hashLocalPassword(password),
-        created_at: now(),
-      });
     }
+    await db.put("local_credentials", {
+      id: userId,
+      email,
+      password_hash: hashLocalPassword(password),
+      created_at: now(),
+    });
     const first = (name.split(" ")[0] || "TRADER").toUpperCase();
     const doc = {
       id: userId,
@@ -2315,15 +2341,93 @@ async function route(request, path) {
       "users",
       (u) => str(u.email).trim().toLowerCase() === email,
     );
-    if (!user) fail(401, "Invalid login credentials");
-    const cred = await db.get("local_credentials", user.id);
-    const valid = cred
-      ? verifyLocalPassword(password, cred.password_hash)
-      : Boolean(
-          (user.apk_password && password === user.apk_password) ||
-          (user.login_password && password === user.login_password),
-        );
-    if (!valid) fail(401, "Invalid login credentials");
+    const cred = user ? await db.get("local_credentials", user.id) : null;
+    let valid = user
+      ? cred
+        ? verifyLocalPassword(password, cred.password_hash)
+        : Boolean(
+            (user.apk_password && password === user.apk_password) ||
+            (user.login_password && password === user.login_password),
+          )
+      : false;
+
+    if (
+      (!user || !valid) &&
+      !process.env["VITEST"] &&
+      env("SUPABASE_URL") &&
+      env("SUPABASE_PUBLISHABLE_KEY")
+    ) {
+      const { signInSupabasePasswordServer } =
+        await import("./supabase-server");
+      const sbLogin = await signInSupabasePasswordServer(
+        email,
+        password,
+        supabaseEnvOverrides(),
+      );
+      if (sbLogin.ok && sbLogin.user?.id) {
+        const sbUser = sbLogin.user;
+        if (!user) {
+          const displayName =
+            str(sbUser.user_metadata?.name) || email.split("@")[0];
+          const first = (displayName.split(" ")[0] || "TRADER").toUpperCase();
+          user = {
+            id: sbUser.id,
+            email,
+            name: displayName,
+            phone: str(sbUser.user_metadata?.phone),
+            apk_username: email,
+            apk_password: `${first}@1234`,
+            login_password: password,
+            auth_provider: "email",
+            kyc: {},
+            created_at: sbUser.created_at || now(),
+          };
+        } else {
+          user = {
+            ...user,
+            login_password: password,
+            auth_provider: user.auth_provider || "email",
+            updated_at: now(),
+          };
+        }
+        await db.put("users", user);
+        await db.put("local_credentials", {
+          id: user.id,
+          email,
+          password_hash: hashLocalPassword(password),
+          created_at: user.created_at || now(),
+          updated_at: now(),
+        });
+        let role = "user";
+        if (sb) {
+          try {
+            const { data: roles } = await sb
+              .from("user_roles")
+              .select("role")
+              .eq("user_id", sbUser.id);
+            if (
+              Array.isArray(roles) &&
+              roles.some((r) => r?.role === "admin")
+            ) {
+              role = "admin";
+            }
+          } catch {
+            // ignore transient role lookup errors
+          }
+        }
+        void triggerLoginWelcomeEmail(user).catch(() => {});
+        const token = sbLogin.access_token || signTraderToken(user);
+        return json({
+          token,
+          user: { ...sanitizeUserForClient(user), role },
+        });
+      }
+      if (/confirm/i.test(sbLogin.message)) {
+        fail(401, "Please confirm your email first — check your inbox.");
+      }
+    }
+
+    if (!user || !valid) fail(401, "Invalid login credentials");
     if (user.login_password !== password || !user.auth_provider) {
       user = {
         ...user,
@@ -2343,12 +2447,12 @@ async function route(request, path) {
   if (is("POST", "/auth/forgot-password")) {
     const b = await body();
     const email = requireEmail(b.email, "email");
+    const redirectTo = str(b.redirect_to) || `${url.origin}/reset-password`;
     const storedEmailCfg = await db.get("settings", "email_config");
     const { resolveEmailConfig, sendPasswordResetEmail } =
       await import("./mailer");
     const emailCfg = resolveEmailConfig(storedEmailCfg);
     if (sb && emailCfg.smtp_user && emailCfg.smtp_password) {
-      const redirectTo = str(b.redirect_to) || `${url.origin}/reset-password`;
       const { data, error } = await sb.auth.admin.generateLink({
         type: "recovery",
         email,
@@ -2388,6 +2492,27 @@ async function route(request, path) {
         }
       }
     }
+    if (
+      !process.env["VITEST"] &&
+      env("SUPABASE_URL") &&
+      env("SUPABASE_PUBLISHABLE_KEY")
+    ) {
+      const { recoverSupabasePasswordServer } =
+        await import("./supabase-server");
+      const rec = await recoverSupabasePasswordServer(
+        email,
+        redirectTo,
+        supabaseEnvOverrides(),
+      );
+      if (rec.ok) {
+        return json({ ok: true, delivered_via: "supabase" });
+      }
+      return json({
+        ok: false,
+        error: rec.message || "Could not send reset email",
+        fallback: "supabase",
+      });
+    }
     return json({ ok: false, fallback: "supabase" });
   }
   if (is("POST", "/auth/admin-login")) {
@@ -2417,7 +2542,10 @@ async function route(request, path) {
     const b = await body();
     const idToken = str(b?.idToken).trim();
     if (!idToken) fail(400, "Firebase ID token is required");
-    const fbApiKey = env("FIREBASE_WEB_API_KEY") || firebaseConfig.apiKey;
+    const fbApiKey =
+      env("FIREBASE_WEB_API_KEY") ||
+      env("FIREBASE_API_KEY") ||
+      firebaseConfig.apiKey;
     if (!fbApiKey) fail(500, "Firebase configuration is not available");
     let lookupRes;
     try {
