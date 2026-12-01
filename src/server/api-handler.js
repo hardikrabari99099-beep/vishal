@@ -2344,9 +2344,15 @@ async function route(request, path) {
     const email = str(fbUser.email).trim().toLowerCase();
     const displayName =
       str(fbUser.displayName).trim() || email.split("@")[0] || "Trader";
+    const extraGoogleAdmins = env("ADMIN_GOOGLE_EMAILS")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
     const isAdminEmail =
       email === "growthloopp@gmail.com" ||
       email === "indifunded@gmail.com" ||
+      email === "rubifunded@gmail.com" ||
+      extraGoogleAdmins.includes(email) ||
       isAdminIdentifier(email);
 
     if (isAdminEmail) {
@@ -7673,10 +7679,38 @@ async function route(request, path) {
   }
   if (is("GET", "/admin/stats")) {
     await currentAdmin();
-    const [plans, blogs, leads, orders, payouts] = await Promise.all(
-      ["plans", "blogs", "leads", "orders", "payout_requests"].map((c) =>
-        db.all(c),
-      ),
+    const [
+      plans,
+      blogs,
+      leads,
+      orders,
+      payouts,
+      users,
+      accounts,
+      certificates,
+      coupons,
+      tickets,
+      weeklyPayouts,
+      leaderboard,
+      stories,
+      referrals,
+    ] = await Promise.all(
+      [
+        "plans",
+        "blogs",
+        "leads",
+        "orders",
+        "payout_requests",
+        "users",
+        "trader_accounts",
+        "certificates",
+        "coupons",
+        "support_tickets",
+        "weekly_payouts",
+        "leaderboard",
+        "stories",
+        "referrals",
+      ].map((c) => db.all(c)),
     );
     return json({
       plans: plans.length,
@@ -7690,6 +7724,29 @@ async function route(request, path) {
         .reduce((s, o) => s + num(o.amount), 0),
       payout_requests: payouts.length,
       pending_payouts: payouts.filter((x) => x.status === "pending").length,
+      users: users.length,
+      accounts: accounts.length,
+      funded_accounts: accounts.filter(
+        (a) =>
+          str(a.account_type).toLowerCase() === "funded" ||
+          str(a.status).toLowerCase() === "funded",
+      ).length,
+      active_accounts: accounts.filter((a) =>
+        ["active", "funded"].includes(str(a.status).toLowerCase()),
+      ).length,
+      certificates: certificates.length,
+      coupons: coupons.length,
+      active_coupons: coupons.filter((c) => couponUsable(c)).length,
+      tickets: tickets.length,
+      open_tickets: tickets.filter(
+        (t) => !["resolved", "closed"].includes(str(t.status).toLowerCase()),
+      ).length,
+      weekly_payouts: weeklyPayouts.length,
+      leaderboard: leaderboard.length,
+      stories: stories.length,
+      referrals: referrals.length,
+      storage_mode: storageMode,
+      db_persistent: storageMode === "supabase" || storageMode === "postgres",
     });
   }
 

@@ -113,13 +113,13 @@ export default function AdminSettings() {
   };
   const enableCloudSync = async () => {
     try {
-      await loginWithGoogle();
+      await loginWithGoogle({ preserveAdminSession: true });
       setCloudReady(isFirebaseAdminUser());
       if (isFirebaseAdminUser()) {
         await savePublicSiteConfigToFirestore(s);
         toast.success("Google Cloud Sync connected & current settings backed up");
       } else {
-        toast.info("Signed in with Google. Use your admin Google email to write cloud settings.");
+        toast.info("Signed in with Google. Use your verified admin Google email to write cloud settings.");
       }
     } catch (err) {
       toast.error(err?.message || "Could not connect Google Cloud Sync");

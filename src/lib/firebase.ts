@@ -555,7 +555,7 @@ export async function syncCollectionsToFirestore(
   const currentUser = auth.currentUser;
   if (!isFirebaseAdminUser(currentUser)) {
     throw new Error(
-      "Sign in with your verified Google Admin account (growthloopp@gmail.com) first.",
+      "Sign in with your verified Google Admin account (e.g., rubifunded@gmail.com or indifunded@gmail.com) first.",
     );
   }
   const updatedBy = currentUser?.email || BOOTSTRAPPED_ADMIN_EMAIL;
@@ -661,7 +661,7 @@ export async function fetchCloudDatabaseSnapshot(): Promise<{
 }> {
   if (!isFirebaseAdminUser()) {
     throw new Error(
-      "Sign in with your verified Google Admin account (growthloopp@gmail.com) first.",
+      "Sign in with your verified Google Admin account (e.g., rubifunded@gmail.com or indifunded@gmail.com) first.",
     );
   }
   const path = "admin_records";

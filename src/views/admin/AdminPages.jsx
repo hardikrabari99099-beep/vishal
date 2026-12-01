@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "@/lib/router-compat";
 import { api, formatINR, formatApiError } from "../../lib/api";
 import {
   deleteBlogFromFirestore,
@@ -85,6 +86,8 @@ import {
   Cloud,
   CloudUpload,
   CloudDownload,
+  AlertCircle,
+  Database,
 } from "lucide-react";
 
 function ConfirmDeleteButton({ onDelete, testId, ariaLabel = "Delete" }) {
@@ -129,6 +132,8 @@ function ConfirmDeleteButton({ onDelete, testId, ariaLabel = "Delete" }) {
 export function AdminDashboard() {
   const { loginWithGoogle } = useAuth();
   const [s, setS] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState("");
   const [cloudInfo, setCloudInfo] = useState(() => ({
     connected: isFirebaseAdminUser(),
     email: "",
@@ -138,8 +143,19 @@ export function AdminDashboard() {
   const [cloudBusy, setCloudBusy] = useState("");
 
   const loadDashboard = async () => {
-    const [statsRes, summary] = await Promise.all([
-      api.get("/admin/stats").catch(() => null),
+    setStatsLoading(true);
+    setStatsError("");
+    const [statsOutcome, summary] = await Promise.all([
+      api
+        .get("/admin/stats")
+        .then((res) => ({ data: res?.data || null, error: "" }))
+        .catch((err) => ({
+          data: null,
+          error: formatApiError(
+            err?.response?.data?.detail,
+            err?.message || "Could not load admin dashboard statistics.",
+          ),
+        })),
       fetchCloudDatabaseSummary().catch(() => ({
         connected: isFirebaseAdminUser(),
         email: "",
@@ -147,8 +163,16 @@ export function AdminDashboard() {
         counts: {},
       })),
     ]);
-    if (statsRes?.data) setS(statsRes.data);
+    if (statsOutcome.data) {
+      setS(statsOutcome.data);
+    } else {
+      setS(null);
+      setStatsError(
+        statsOutcome.error || "Could not load admin dashboard statistics.",
+      );
+    }
     setCloudInfo(summary);
+    setStatsLoading(false);
   };
 
   useEffect(() => {
@@ -158,14 +182,14 @@ export function AdminDashboard() {
   const connectGoogleCloud = async () => {
     setCloudBusy("connect");
     try {
-      await loginWithGoogle();
+      await loginWithGoogle({ preserveAdminSession: true });
       const summary = await fetchCloudDatabaseSummary();
       setCloudInfo(summary);
       if (summary.connected) {
         toast.success(`Connected Google Cloud Database (${summary.email})`);
       } else {
         toast.info(
-          "Sign in with growthloopp@gmail.com to enable Cloud Database sync.",
+          "Sign in with your verified Google Admin account (e.g., rubifunded@gmail.com) to enable Cloud Database sync.",
         );
       }
     } catch (err) {
@@ -223,20 +247,171 @@ export function AdminDashboard() {
   };
 
   const items = [
-    { k: "plans", label: "Plans", icon: <Package /> },
-    { k: "blogs", label: "Blog Posts", icon: <FileText /> },
-    { k: "leads", label: "Leads", icon: <Users /> },
-    { k: "orders", label: "Orders", icon: <ShoppingBag /> },
+    { k: "plans", label: "Plans", to: "/admin/plans", icon: <Package /> },
+    { k: "blogs", label: "Blog Posts", to: "/admin/blogs", icon: <FileText /> },
+    { k: "leads", label: "Leads", to: "/admin/leads", icon: <Users /> },
+    {
+      k: "orders",
+      label: "Orders",
+      to: "/admin/orders",
+      icon: <ShoppingBag />,
+      sub:
+        s && s.pending_orders > 0
+          ? `${s.pending_orders} pending`
+          : undefined,
+    },
   ];
+  const secondaryItems = [
+    {
+      k: "users",
+      label: "Traders",
+      to: "/admin/users",
+      icon: <Users />,
+    },
+    {
+      k: "accounts",
+      label: "Trading Accounts",
+      to: "/admin/users",
+      icon: <Briefcase />,
+      sub: s
+        ? `${s.funded_accounts ?? 0} funded · ${s.active_accounts ?? 0} active`
+        : undefined,
+    },
+    {
+      k: "payout_requests",
+      label: "Payout Requests",
+      to: "/admin/payouts",
+      icon: <Wallet />,
+      sub:
+        s && s.pending_payouts > 0
+          ? `${s.pending_payouts} pending`
+          : undefined,
+    },
+    {
+      k: "certificates",
+      label: "Certificates",
+      to: "/admin/certificates",
+      icon: <Award />,
+    },
+    {
+      k: "tickets",
+      label: "Support Tickets",
+      to: "/admin/tickets",
+      icon: <MessageSquare />,
+      sub: s && s.open_tickets > 0 ? `${s.open_tickets} open` : undefined,
+    },
+    {
+      k: "coupons",
+      label: "Coupons",
+      to: "/admin/coupons",
+      icon: <Tag />,
+    },
+  ];
+
+  const hasCloudRestoreAvailable =
+    cloudInfo.connected &&
+    cloudInfo.totalRecords > 0 &&
+    s?.storage_mode === "memory" &&
+    s.orders === 0 &&
+    s.leads === 0 &&
+    s.payout_requests === 0;
+
   return (
     <div>
-      <div className="chip mb-4">Overview</div>
-      <h1 className="font-display text-4xl" data-testid="admin-dashboard-title">
-        Dashboard
-      </h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="chip mb-4">Overview</div>
+          <h1 className="font-display text-4xl" data-testid="admin-dashboard-title">
+            Dashboard
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={loadDashboard}
+          disabled={statsLoading}
+          className="btn-ghost rounded-full px-4 py-2 text-xs inline-flex items-center gap-2 border-[var(--border-hi)] disabled:opacity-50"
+          data-testid="admin-dashboard-refresh"
+        >
+          <RefreshCw size={13} className={statsLoading ? "animate-spin" : ""} />
+          Refresh
+        </button>
+      </div>
+
+      {statsError && (
+        <div
+          className="card-panel p-5 mt-6 border border-rose-500/40 bg-rose-500/10 flex flex-wrap items-center justify-between gap-4"
+          role="alert"
+          data-testid="admin-stats-error"
+        >
+          <div className="flex items-start gap-3">
+            <AlertCircle size={18} className="text-rose-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-display text-base text-white">
+                Unable to load Admin data
+              </div>
+              <div className="text-xs text-rose-200/90 mt-1">{statsError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="btn-amber rounded-full px-4 py-2 text-xs"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {hasCloudRestoreAvailable && (
+        <div
+          className="card-panel glow-border p-5 mt-6 flex flex-wrap items-center justify-between gap-4"
+          data-testid="cloud-restore-banner"
+        >
+          <div>
+            <div className="text-xs uppercase tracking-wider font-mono text-[var(--accent)]">
+              Cloud Backup Ready
+            </div>
+            <div className="font-display text-lg mt-1 text-white">
+              {cloudInfo.totalRecords} saved records found in Google Cloud Firestore
+            </div>
+            <div className="text-xs text-[var(--muted)] mt-0.5">
+              Restore your orders, leads, users, payouts, and site settings into the active session.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={restoreDatabaseFromCloud}
+            disabled={Boolean(cloudBusy)}
+            className="btn-amber rounded-full px-5 py-2.5 text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+          >
+            {cloudBusy === "restore" ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <CloudDownload size={14} />
+            )}
+            Restore Cloud Data
+          </button>
+        </div>
+      )}
+
+      {s?.storage_mode === "memory" && (
+        <div
+          className="card-panel p-4 mt-6 border border-amber-500/30 bg-amber-500/5 flex flex-wrap items-center justify-between gap-3"
+          data-testid="admin-storage-notice"
+        >
+          <div className="flex items-start gap-3 text-xs text-[var(--muted)]">
+            <Database size={16} className="text-[var(--accent)] shrink-0 mt-0.5" />
+            <div>
+              <strong className="text-white">Preview / Local Storage Mode:</strong>{" "}
+              Orders, leads, and payout requests show <span className="font-mono text-white">0</span> until new transactions arrive, a persistent database (<span className="font-mono">SUPABASE_URL</span> / <span className="font-mono">DATABASE_URL</span>) is configured, or you restore a Google Cloud backup below.
+            </div>
+          </div>
+        </div>
+      )}
+
       {s && s.pending_orders > 0 && (
         <div
-          className="card-panel glow-border p-5 mt-8 flex items-center justify-between"
+          className="card-panel glow-border p-5 mt-6 flex items-center justify-between"
           data-testid="pending-alert"
         >
           <div>
@@ -248,19 +423,21 @@ export function AdminDashboard() {
               {s.pending_orders > 1 ? "s" : ""} to verify
             </div>
           </div>
-          <a
-            href="/admin/orders"
+          <Link
+            to="/admin/orders"
             className="btn-amber rounded-full px-5 py-2.5 text-sm"
           >
             Review →
-          </a>
+          </Link>
         </div>
       )}
-      <div className="grid md:grid-cols-4 gap-4 mt-10">
+
+      <div className="grid md:grid-cols-4 gap-4 mt-8">
         {items.map((it) => (
-          <div
+          <Link
             key={it.k}
-            className="card-panel p-6"
+            to={it.to}
+            className="card-panel p-6 block hover:border-[var(--border-hi)] transition-colors"
             data-testid={`stat-${it.k}`}
           >
             <div className="flex items-center justify-between">
@@ -270,10 +447,16 @@ export function AdminDashboard() {
               <div className="text-[var(--accent)]">{it.icon}</div>
             </div>
             <div className="font-display text-4xl mt-5">
-              {s ? s[it.k] : "—"}
+              {s ? (s[it.k] ?? 0) : "—"}
             </div>
-          </div>
+            {it.sub && (
+              <div className="text-xs text-[var(--muted)] mt-2 font-mono">
+                {it.sub}
+              </div>
+            )}
+          </Link>
         ))}
+
         <div
           className="card-panel p-6 md:col-span-4 glow-border"
           data-testid="stat-revenue"
@@ -285,9 +468,35 @@ export function AdminDashboard() {
             <IndianRupee className="text-[var(--accent)]" />
           </div>
           <div className="font-display text-5xl mt-5">
-            {s ? formatINR(s.revenue) : "—"}
+            {s ? formatINR(s.revenue ?? 0) : "—"}
           </div>
         </div>
+      </div>
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
+        {secondaryItems.map((it) => (
+          <Link
+            key={it.k}
+            to={it.to}
+            className="card-panel p-5 block hover:border-[var(--border-hi)] transition-colors"
+            data-testid={`stat-${it.k}`}
+          >
+            <div className="flex items-center justify-between">
+              <div className="text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono">
+                {it.label}
+              </div>
+              <div className="text-[var(--accent)]">{it.icon}</div>
+            </div>
+            <div className="font-display text-3xl mt-4">
+              {s ? (s[it.k] ?? 0) : "—"}
+            </div>
+            {it.sub && (
+              <div className="text-xs text-[var(--muted)] mt-1.5 font-mono">
+                {it.sub}
+              </div>
+            )}
+          </Link>
+        ))}
       </div>
 
       {/* Google Account Cloud Database Sync & Restore */}
@@ -301,7 +510,7 @@ export function AdminDashboard() {
           </div>
           <h2 className="font-display text-xl text-white">
             {cloudInfo.connected
-              ? `Connected: ${cloudInfo.email || "growthloopp@gmail.com"}`
+              ? `Connected: ${cloudInfo.email || "Google Admin"}`
               : "Back up & restore your full database via Google"}
           </h2>
           <p className="text-xs text-[var(--muted)]">
@@ -383,7 +592,15 @@ const empty = {
 export function AdminPlans() {
   const [plans, setPlans] = useState([]);
   const [editing, setEditing] = useState(null);
-  const load = () => api.get("/plans").then((r) => setPlans(r.data));
+  const load = () =>
+    api
+      .get("/plans")
+      .then((r) => setPlans(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(e?.response?.data?.detail, "Could not load plans"),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -686,7 +903,15 @@ const emptyBlog = {
 export function AdminBlogs() {
   const [blogs, setBlogs] = useState([]);
   const [editing, setEditing] = useState(null);
-  const load = () => api.get("/blogs/all").then((r) => setBlogs(r.data));
+  const load = () =>
+    api
+      .get("/blogs/all")
+      .then((r) => setBlogs(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(e?.response?.data?.detail, "Could not load blog posts"),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -877,7 +1102,15 @@ export function AdminBlogs() {
 
 export function AdminLeads() {
   const [leads, setLeads] = useState([]);
-  const load = () => api.get("/leads").then((r) => setLeads(r.data));
+  const load = () =>
+    api
+      .get("/leads")
+      .then((r) => setLeads(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(e?.response?.data?.detail, "Could not load leads"),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -988,7 +1221,18 @@ export function AdminCertificates() {
   const [savingCert, setSavingCert] = useState(false);
   const genSeqRef = useRef(0);
 
-  const load = () => api.get("/certificates/all").then((r) => setCerts(r.data));
+  const load = () =>
+    api
+      .get("/certificates/all")
+      .then((r) => setCerts(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(
+            e?.response?.data?.detail,
+            "Could not load certificates",
+          ),
+        ),
+      );
 
   useEffect(() => {
     load();
@@ -2002,7 +2246,18 @@ const payoutStatusMap = {
 export function AdminPayoutRequests() {
   const [rows, setRows] = useState([]);
   const [view, setView] = useState(null);
-  const load = () => api.get("/payout-requests").then((r) => setRows(r.data));
+  const load = () =>
+    api
+      .get("/payout-requests")
+      .then((r) => setRows(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(
+            e?.response?.data?.detail,
+            "Could not load payout requests",
+          ),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -2984,8 +3239,12 @@ export function AdminCoupons() {
   const load = () =>
     api
       .get("/coupons")
-      .then((r) => setRows(r.data))
-      .catch(() => {});
+      .then((r) => setRows(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(e?.response?.data?.detail, "Could not load coupons"),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -3202,8 +3461,15 @@ export function AdminLeaderboard() {
   const load = () =>
     api
       .get("/leaderboard?limit=100")
-      .then((r) => setRows(r.data))
-      .catch(() => {});
+      .then((r) => setRows(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(
+            e?.response?.data?.detail,
+            "Could not load leaderboard",
+          ),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -3470,8 +3736,12 @@ export function AdminReferrals() {
   const load = () =>
     api
       .get("/admin/referrals")
-      .then((r) => setRows(r.data))
-      .catch(() => {});
+      .then((r) => setRows(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(e?.response?.data?.detail, "Could not load referrals"),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -5986,7 +6256,17 @@ export function AdminWeeklyPayouts() {
   const [editing, setEditing] = useState(null);
   const [uploading, setUploading] = useState(false);
   const load = () =>
-    api.get("/admin/weekly-payouts").then((r) => setRows(r.data || []));
+    api
+      .get("/admin/weekly-payouts")
+      .then((r) => setRows(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(
+            e?.response?.data?.detail,
+            "Could not load weekly payouts",
+          ),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -6339,7 +6619,14 @@ export function AdminStories() {
   const storyVideoMedia = getReviewMedia(form.video_url || "");
 
   const load = () =>
-    api.get("/admin/stories").then((r) => setRows(r.data || []));
+    api
+      .get("/admin/stories")
+      .then((r) => setRows(r.data || []))
+      .catch((e) =>
+        toast.error(
+          formatApiError(e?.response?.data?.detail, "Could not load stories"),
+        ),
+      );
   useEffect(() => {
     load();
   }, []);
@@ -6647,7 +6934,15 @@ export function AdminTickets() {
         setRows(Array.isArray(r.data) ? r.data : []);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((e) => {
+        setLoading(false);
+        toast.error(
+          formatApiError(
+            e?.response?.data?.detail,
+            "Could not load support tickets",
+          ),
+        );
+      });
   };
 
   useEffect(() => {

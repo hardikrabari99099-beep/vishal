@@ -126,8 +126,9 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const bridgeFirebaseUserSession = async (fbUser) => {
+  const bridgeFirebaseUserSession = async (fbUser, options = {}) => {
     if (!fbUser) return null;
+    const preserveAdminSession = Boolean(options?.preserveAdminSession);
     const uid = fbUser.uid || fbUser.email || "fb-user";
     const existing = firebaseBridgeMapRef.current.get(uid);
     if (existing) return existing;
@@ -147,6 +148,11 @@ export const AuthProvider = ({ children }) => {
       if (signingOutRef.current) return null;
       const sessionUser = res.data?.user;
       const sessionToken = res.data?.token;
+      if (preserveAdminSession && getAdminToken() && sessionUser?.role !== "admin") {
+        throw new Error(
+          `${fbUser.email || "This Google account"} is not authorized for Admin Cloud Sync. Your admin session was kept active.`,
+        );
+      }
       if (sessionToken) {
         if (sessionUser?.role === "admin") {
           clearLocalSession();
@@ -396,11 +402,11 @@ export const AuthProvider = ({ children }) => {
     return signedInUser;
   };
 
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = async (options = {}) => {
     authEpochRef.current += 1;
     resetLogoutFlags();
     const cred = await signInWithGooglePopup();
-    return await bridgeFirebaseUserSession(cred.user);
+    return await bridgeFirebaseUserSession(cred.user, options);
   };
 
   const signup = async (payload) => {
