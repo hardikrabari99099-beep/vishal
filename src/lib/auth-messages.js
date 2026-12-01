@@ -36,6 +36,10 @@ export function friendlyAuthError(message = "", isSignup = false) {
     return "Sign-in is taking longer than expected. Please check your connection and try again.";
   if (/network|failed to fetch|auth\/network-request-failed/i.test(m))
     return "Network problem — please check your internet and try again.";
+  if (/internal server error/i.test(m))
+    return "Sign-in ran into a temporary server issue. Please try again in a moment.";
+  if (/service temporarily unavailable|database is not configured/i.test(m))
+    return "Database connection is not ready yet. Please try again shortly.";
   if (/email/i.test(m) && /valid/i.test(m))
     return "Please enter a valid email address.";
   return (

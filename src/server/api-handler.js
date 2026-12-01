@@ -1456,7 +1456,17 @@ function recordApiError(
     storage_mode: str(storageMode || "unknown"),
     error_name: str(err?.name || "Error"),
     message: sanitizeErrorText(
-      err instanceof Error ? err.message : String(err),
+      err instanceof Error
+        ? err.message
+        : err && typeof err === "object" && typeof err.message === "string"
+          ? err.message
+          : (() => {
+              try {
+                return JSON.stringify(err);
+              } catch {
+                return String(err);
+              }
+            })(),
     ),
     code: err?.code ? str(err.code) : undefined,
   };
@@ -1504,11 +1514,12 @@ export async function handleApi(request, splat) {
 async function probeSupabaseReachable(sb) {
   if (process.env["VITEST"]) return true;
   const nowMs = Date.now();
-  if (
-    runtimeState.supabaseProbe &&
-    nowMs - runtimeState.supabaseProbe.checkedAt < 300_000
-  ) {
-    return runtimeState.supabaseProbe.ok;
+  const cached = runtimeState.supabaseProbe;
+  if (cached) {
+    const ttl = cached.ok ? 300_000 : 15_000;
+    if (nowMs - cached.checkedAt < ttl) {
+      return cached.ok;
+    }
   }
   if (runtimeState.supabaseProbeInFlight) {
     return runtimeState.supabaseProbeInFlight;
@@ -1516,26 +1527,42 @@ async function probeSupabaseReachable(sb) {
   const task = (async () => {
     try {
       const res = await Promise.race([
-        sb.from("docs").select("id", { head: true, count: "exact" }).limit(1),
+        sb.from("docs").select("id").limit(1),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("timeout")), 800),
         ),
       ]);
       const ok = !res?.error;
+      const errorCode = ok ? "" : String(res?.error?.code || "");
+      const errorMessage = ok
+        ? ""
+        : String(res?.error?.message || "probe failed");
       if (!ok) {
         console.warn(
           "[store] Supabase unavailable, falling back if allowed:",
-          res?.error?.message || "probe failed",
+          errorCode,
+          errorMessage,
         );
       }
-      runtimeState.supabaseProbe = { ok, checkedAt: Date.now() };
+      runtimeState.supabaseProbe = {
+        ok,
+        checkedAt: Date.now(),
+        errorCode,
+        errorMessage,
+      };
       return ok;
     } catch (err) {
+      const errorMessage = String(err?.message || err || "unreachable");
       console.warn(
         "[store] Supabase unreachable, falling back if allowed:",
-        err?.message || err,
+        errorMessage,
       );
-      runtimeState.supabaseProbe = { ok: false, checkedAt: Date.now() };
+      runtimeState.supabaseProbe = {
+        ok: false,
+        checkedAt: Date.now(),
+        errorCode: "",
+        errorMessage,
+      };
       return false;
     } finally {
       runtimeState.supabaseProbeInFlight = null;
@@ -1552,13 +1579,12 @@ async function route(request, path) {
   if (configProblem && configProblem !== "not_configured") {
     console.error(`[Supabase] Configuration problem: ${configProblem}`);
   }
-  let sb = hasServiceRole
+  const sbAuth = hasServiceRole
     ? (await import("@/integrations/supabase/client.server")).supabaseAdmin
     : null;
+  let sb = sbAuth;
   if (sb && !(await probeSupabaseReachable(sb))) {
-    if (allowMemoryStore() || (pgUrl && !process.env["VITEST"])) {
-      sb = null;
-    }
+    sb = null;
   }
   let db;
   let storageMode;
@@ -1584,11 +1610,20 @@ async function route(request, path) {
       }
     }
   } else if (!allowMemoryStore()) {
-    db = unavailableStore(
-      configProblem && configProblem !== "not_configured"
-        ? configProblem
-        : "SUPABASE_URL and SUPABASE_SECRET_KEY are not set",
-    );
+    const probe = runtimeState.supabaseProbe;
+    const unavailableReason =
+      hasServiceRole && probe && !probe.ok
+        ? probe.errorCode === "PGRST205" ||
+          probe.errorCode === "42P01" ||
+          /could not find the table|does not exist/i.test(
+            probe.errorMessage || "",
+          )
+          ? "Supabase schema missing (public.docs not found) — run supabase/migrations/20261123000000_indifunded_core_schema.sql"
+          : probe.errorMessage || "Supabase database unreachable"
+        : configProblem && configProblem !== "not_configured"
+          ? configProblem
+          : "SUPABASE_URL and SUPABASE_SECRET_KEY are not set";
+    db = unavailableStore(unavailableReason);
     storageMode = "unavailable";
   } else {
     db = memoryStore();
@@ -1830,9 +1865,13 @@ async function route(request, path) {
       );
       if (verified?.user?.id) {
         au = verified.user;
-      } else if (sb) {
-        const { data, error } = await sb.auth.getUser(token);
-        if (!error && data?.user) au = data.user;
+      } else if (sbAuth) {
+        try {
+          const { data, error } = await sbAuth.auth.getUser(token);
+          if (!error && data?.user) au = data.user;
+        } catch {
+          // ignore transient Supabase Auth API lookup failure and treat as unauthenticated
+        }
       }
       if (!au) {
         fail(
@@ -2004,10 +2043,7 @@ async function route(request, path) {
     try {
       if (storageMode === "supabase") {
         for (const table of ["docs", "user_roles"]) {
-          const { error } = await sb
-            .from(table)
-            .select("*", { head: true, count: "exact" })
-            .limit(1);
+          const { error } = await sb.from(table).select("*").limit(1);
           if (error) throw error;
         }
         out.ok = true;
@@ -2020,6 +2056,33 @@ async function route(request, path) {
           "Running on temporary in-memory storage; data is NOT saved.";
       } else {
         out.error = "Database is not configured.";
+      }
+      if (
+        !out.ok &&
+        hasServiceRole &&
+        runtimeState.supabaseProbe &&
+        !runtimeState.supabaseProbe.ok
+      ) {
+        const pCode = String(runtimeState.supabaseProbe.errorCode || "");
+        const pMsg = String(runtimeState.supabaseProbe.errorMessage || "");
+        if (
+          pCode === "42P01" ||
+          pCode === "PGRST205" ||
+          /could not find the table|does not exist/i.test(pMsg)
+        ) {
+          out.hint =
+            "schema_missing: run the Supabase migration in supabase/migrations/";
+        } else if (
+          /invalid api key|jwt|unauthori[sz]ed|permission denied/i.test(pMsg) ||
+          pCode === "42501"
+        ) {
+          out.hint =
+            "key_rejected: check SUPABASE_SECRET_KEY and table permissions";
+        } else if (
+          /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timeout/i.test(pMsg)
+        ) {
+          out.hint = "unreachable: check SUPABASE_URL";
+        }
       }
     } catch (e) {
       const code = String(e?.code || "");
@@ -2285,17 +2348,30 @@ async function route(request, path) {
       fail(400, "Password must be at least 6 characters");
     if (!name) fail(400, "Name is required");
     let userId = uuid();
-    if (sb) {
-      const { data, error } = await sb.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: { name, phone },
-      });
+    if (sbAuth) {
+      let createdAuth;
+      try {
+        createdAuth = await sbAuth.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { name, phone },
+        });
+      } catch (authErr) {
+        fail(
+          502,
+          authErr?.message ||
+            "Auth service temporarily unavailable. Please try again.",
+        );
+      }
+      const { data, error } = createdAuth || {};
       if (error) {
         if (/already|registered|exists/i.test(error.message))
           fail(409, "An account with this email already exists");
         fail(400, error.message);
+      }
+      if (!data?.user?.id) {
+        fail(502, "Unable to create user account right now. Please try again.");
       }
       userId = data.user.id;
     } else {
@@ -2329,7 +2405,7 @@ async function route(request, path) {
     return json({
       ...sanitizeUserForClient(doc),
       role: "user",
-      auth_mode: sb ? "supabase" : "local",
+      auth_mode: sbAuth ? "supabase" : "local",
     });
   }
   if (is("POST", "/auth/local-login")) {
@@ -2452,12 +2528,20 @@ async function route(request, path) {
     const { resolveEmailConfig, sendPasswordResetEmail } =
       await import("./mailer");
     const emailCfg = resolveEmailConfig(storedEmailCfg);
-    if (sb && emailCfg.smtp_user && emailCfg.smtp_password) {
-      const { data, error } = await sb.auth.admin.generateLink({
-        type: "recovery",
-        email,
-        options: { redirectTo },
-      });
+    if (sbAuth && emailCfg.smtp_user && emailCfg.smtp_password) {
+      let data = null;
+      let error = null;
+      try {
+        const linkRes = await sbAuth.auth.admin.generateLink({
+          type: "recovery",
+          email,
+          options: { redirectTo },
+        });
+        data = linkRes?.data || null;
+        error = linkRes?.error || null;
+      } catch (err) {
+        error = err;
+      }
       if (!error && data?.properties?.action_link) {
         try {
           const info = await sendPasswordResetEmail({
@@ -4473,20 +4557,26 @@ async function route(request, path) {
     const newPassword = str(b.password);
     if (newPassword.length < 6)
       fail(400, "Password must be at least 6 characters");
-    if (sb) {
-      const { error } = await sb.auth.admin.updateUserById(user.id, {
-        password: newPassword,
-      });
-      if (error) fail(400, error.message);
-    } else {
-      await db.put("local_credentials", {
-        id: user.id,
-        email: str(user.email).toLowerCase(),
-        password_hash: hashLocalPassword(newPassword),
-        created_at: user.created_at || now(),
-        updated_at: now(),
-      });
+    if (sbAuth) {
+      try {
+        const { error } = await sbAuth.auth.admin.updateUserById(user.id, {
+          password: newPassword,
+        });
+        if (error && !/not found/i.test(error.message || "")) {
+          fail(400, error.message);
+        }
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        fail(502, "Unable to update password right now. Please try again.");
+      }
     }
+    await db.put("local_credentials", {
+      id: user.id,
+      email: str(user.email).toLowerCase(),
+      password_hash: hashLocalPassword(newPassword),
+      created_at: user.created_at || now(),
+      updated_at: now(),
+    });
     const { role, ...profile } = user;
     const updatedUser = {
       ...profile,
@@ -4794,20 +4884,26 @@ async function route(request, path) {
     const newPassword = str(b.password);
     if (newPassword.length < 6)
       fail(400, "Password must be at least 6 characters");
-    if (sb) {
-      const { error } = await sb.auth.admin.updateUserById(trader.id, {
-        password: newPassword,
-      });
-      if (error) fail(400, error.message);
-    } else {
-      await db.put("local_credentials", {
-        id: trader.id,
-        email: str(trader.email).toLowerCase(),
-        password_hash: hashLocalPassword(newPassword),
-        created_at: trader.created_at || now(),
-        updated_at: now(),
-      });
+    if (sbAuth) {
+      try {
+        const { error } = await sbAuth.auth.admin.updateUserById(trader.id, {
+          password: newPassword,
+        });
+        if (error && !/not found/i.test(error.message || "")) {
+          fail(400, error.message);
+        }
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        fail(502, "Unable to update trader password right now.");
+      }
     }
+    await db.put("local_credentials", {
+      id: trader.id,
+      email: str(trader.email).toLowerCase(),
+      password_hash: hashLocalPassword(newPassword),
+      created_at: trader.created_at || now(),
+      updated_at: now(),
+    });
     const updatedUser = {
       ...trader,
       login_password: newPassword,
@@ -5264,8 +5360,8 @@ async function route(request, path) {
       const first = (name.split(" ")[0] || "TRADER").toUpperCase();
       const tempPw = `${first}@1234`;
       let userId = uuid();
-      if (sb) {
-        const { data } = await sb.auth.admin
+      if (sbAuth) {
+        const { data } = await sbAuth.auth.admin
           .createUser({
             email,
             password: tempPw,
@@ -5274,14 +5370,13 @@ async function route(request, path) {
           })
           .catch(() => ({ data: null }));
         if (data?.user?.id) userId = data.user.id;
-      } else {
-        await db.put("local_credentials", {
-          id: userId,
-          email,
-          password_hash: hashLocalPassword(tempPw),
-          created_at: now(),
-        });
       }
+      await db.put("local_credentials", {
+        id: userId,
+        email,
+        password_hash: hashLocalPassword(tempPw),
+        created_at: now(),
+      });
       trader = {
         id: userId,
         email,
@@ -5664,7 +5759,9 @@ async function route(request, path) {
         .eq("user_id", p.id)
         .eq("role", "admin");
       if (isAdm && isAdm.length) fail(403, "Cannot delete an admin user");
-      await sb.auth.admin.deleteUser(p.id).catch(() => null);
+    }
+    if (sbAuth) {
+      await sbAuth.auth.admin.deleteUser(p.id).catch(() => null);
     }
     const trader = await db.get("users", p.id);
     const email = str(trader?.email).toLowerCase();

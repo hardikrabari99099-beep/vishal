@@ -1,7 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleApi } from "@/server/api-handler";
-import { verifySupabaseUserJwt } from "@/server/supabase-server";
+import {
+  resolveSupabaseServerEnv,
+  verifySupabaseUserJwt,
+} from "@/server/supabase-server";
 import { friendlyAuthError } from "@/lib/auth-messages";
 import {
   api,
@@ -139,7 +144,7 @@ describe("Supabase Server Auth, In-Memory Token Fallback, and Error Messages", (
     lsSpy.mockRestore();
   });
 
-  it("formats Firebase and Supabase login errors cleanly", () => {
+  it("formats Firebase, Supabase, and server fallback login errors cleanly", () => {
     expect(friendlyAuthError("Firebase: Error (auth/popup-blocked).")).toMatch(
       /popup was blocked/i,
     );
@@ -152,5 +157,38 @@ describe("Supabase Server Auth, In-Memory Token Fallback, and Error Messages", (
     expect(friendlyAuthError("Invalid login credentials")).toMatch(
       /Wrong email or password/i,
     );
+    expect(friendlyAuthError("Internal server error")).toMatch(
+      /temporary server issue/i,
+    );
+    expect(
+      friendlyAuthError(
+        "Service temporarily unavailable: database is not configured.",
+      ),
+    ).toMatch(/Database connection is not ready/i);
+  });
+
+  it("resolves sb_publishable_ and sb_secret_ keys in resolveSupabaseServerEnv without failing", () => {
+    const resolved = resolveSupabaseServerEnv({
+      SUPABASE_URL: "https://rwakdlvidncwweabuhmk.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_key",
+      SUPABASE_SECRET_KEY: "sb_secret_test_key",
+      SUPABASE_JWKS_URL:
+        "https://rwakdlvidncwweabuhmk.supabase.co/auth/v1/.well-known/jwks.json",
+    });
+    expect(resolved).not.toBeNull();
+    expect(resolved?.publishableKeys?.default).toBe("sb_publishable_test_key");
+    expect(resolved?.secretKeys?.default).toBe("sb_secret_test_key");
+  });
+
+  it("uses GET SELECT (not HEAD) for Supabase docs/health probes to catch missing tables (PGRST205)", () => {
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), "src/server/api-handler.js"),
+      "utf8",
+    );
+    const probeMatch = src.match(
+      /async function probeSupabaseReachable[\s\S]*?return task;\n\}/,
+    );
+    expect(probeMatch?.[0]).toContain('.from("docs").select("id").limit(1)');
+    expect(probeMatch?.[0]).not.toContain("head: true");
   });
 });
