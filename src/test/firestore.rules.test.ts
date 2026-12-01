@@ -108,6 +108,10 @@ describe("Firestore Security Rules & Blueprint Invariants", () => {
     for (const key of ADMIN_RECORD_ALLOWED_KEYS) {
       expect(rulesText).toContain(`'${key}'`);
     }
+    expect(rulesText).toContain("function isValidAdminEntry(data, adminUid)");
+    expect(rulesText).toContain(
+      "allow list: if isBootstrappedAdmin() || (isVerified() && resource.data.updatedBy == request.auth.token.email);",
+    );
   });
 });
 

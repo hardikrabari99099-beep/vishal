@@ -12,8 +12,10 @@ import {
 } from "../lib/api";
 import {
   auth,
+  registerFirestoreAdminUid,
   signInWithGooglePopup,
   signOutFirebaseSafely,
+  syncRuntimeGoogleAdminConfig,
   upsertUserProfileInFirestore,
 } from "../lib/firebase";
 import { supabase } from "@/integrations/supabase/client";
@@ -149,9 +151,21 @@ export const AuthProvider = ({ children }) => {
       const sessionUser = res.data?.user;
       const sessionToken = res.data?.token;
       if (preserveAdminSession && getAdminToken() && sessionUser?.role !== "admin") {
-        throw new Error(
-          `${fbUser.email || "This Google account"} is not authorized for Admin Cloud Sync. Your admin session was kept active.`,
+        const authzRes = await api.post(
+          "/admin/google-access/authorize",
+          { email: fbUser.email, uid: fbUser.uid },
+          { timeout: 15000 },
         );
+        syncRuntimeGoogleAdminConfig({
+          allowedEmails: authzRes?.data?.allowed_emails,
+          allowAny: authzRes?.data?.allow_any_google_admin,
+        });
+        void registerFirestoreAdminUid(fbUser.uid, fbUser.email || "", user?.email);
+        return {
+          ...(user || {}),
+          cloud_email: fbUser.email || "",
+          role: "admin",
+        };
       }
       if (sessionToken) {
         if (sessionUser?.role === "admin") {

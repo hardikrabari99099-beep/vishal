@@ -197,6 +197,15 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
+    function isValidAdminEntry(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'addedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'addedBy', 'updatedAt']) &&
+        data.uid is string && data.uid == adminUid && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.addedBy is string && data.addedBy.size() >= 3 && data.addedBy.size() <= 200 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
     // ---------- Collection Rules ----------
     match /test/connection {
       allow get: if true;
@@ -205,7 +214,9 @@ service cloud.firestore {
 
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list, create, update, delete: if false;
+      allow list: if isBootstrappedAdmin();
+      allow create, update: if isValidId(adminUid) && isAdmin() && isValidAdminEntry(incoming(), adminUid);
+      allow delete: if isValidId(adminUid) && isAdmin();
     }
 
     match /site_config/{configId} {
@@ -308,7 +319,7 @@ service cloud.firestore {
 
     match /admin_records/{recordId} {
       allow get: if isValidId(recordId) && isAdmin();
-      allow list: if isBootstrappedAdmin();
+      allow list: if isBootstrappedAdmin() || (isVerified() && resource.data.updatedBy == request.auth.token.email);
       allow create: if isValidId(recordId) && isAdmin() && isValidAdminRecord(incoming(), recordId);
       allow update: if isValidId(recordId) && isAdmin() && isValidAdminRecord(incoming(), recordId) &&
         incoming().id == existing().id &&

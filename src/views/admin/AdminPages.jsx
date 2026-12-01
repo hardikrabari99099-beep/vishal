@@ -10,6 +10,7 @@ import {
   saveBlogToFirestore,
   savePlanToFirestore,
   syncCollectionsToFirestore,
+  syncRuntimeGoogleAdminConfig,
 } from "../../lib/firebase";
 import { useAuth } from "../../context/AuthContext";
 import { broadcastSync } from "../../context/SettingsContext";
@@ -134,27 +135,61 @@ export function AdminDashboard() {
   const [s, setS] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState("");
+  const [statsErrorId, setStatsErrorId] = useState("");
   const [cloudInfo, setCloudInfo] = useState(() => ({
     connected: isFirebaseAdminUser(),
     email: "",
     totalRecords: 0,
     counts: {},
+    error: "",
   }));
   const [cloudBusy, setCloudBusy] = useState("");
+  const [recentErrors, setRecentErrors] = useState([]);
+  const [googleAccess, setGoogleAccess] = useState({
+    allowed_emails: [],
+    allow_any_google_admin: false,
+    bootstrapped_emails: [],
+  });
+  const [newGoogleEmail, setNewGoogleEmail] = useState("");
+  const [accessBusy, setAccessBusy] = useState(false);
 
   const [statsAuthError, setStatsAuthError] = useState(false);
+
+  const applyGoogleAccessState = (raw) => {
+    const allowed = Array.isArray(raw?.allowed_emails) ? raw.allowed_emails : [];
+    const allowAny = Boolean(raw?.allow_any_google_admin);
+    const bootstrapped = Array.isArray(raw?.bootstrapped_emails)
+      ? raw.bootstrapped_emails
+      : [];
+    setGoogleAccess({
+      allowed_emails: allowed,
+      allow_any_google_admin: allowAny,
+      bootstrapped_emails: bootstrapped,
+    });
+    syncRuntimeGoogleAdminConfig?.({
+      allowedEmails: allowed,
+      allowAny,
+    });
+  };
 
   const loadDashboard = async () => {
     setStatsLoading(true);
     setStatsError("");
+    setStatsErrorId("");
     setStatsAuthError(false);
     const fetchStatsOnce = () =>
       api
         .get("/admin/stats")
-        .then((res) => ({ data: res?.data || null, error: "", status: 200 }))
+        .then((res) => ({
+          data: res?.data || null,
+          error: "",
+          errorId: "",
+          status: 200,
+        }))
         .catch((err) => ({
           data: null,
           status: Number(err?.response?.status) || 0,
+          errorId: String(err?.response?.data?.error_id || ""),
           error: formatApiError(
             err?.response?.data?.detail,
             err?.message || "Could not load admin dashboard statistics.",
@@ -168,19 +203,35 @@ export function AdminDashboard() {
       }
       return first;
     };
-    const [statsOutcome, summary] = await Promise.all([
+    const [statsOutcome, googleAccessRes, diagRes] = await Promise.all([
       fetchStatsWithTransientRetry(),
-      fetchCloudDatabaseSummary().catch(() => ({
-        connected: isFirebaseAdminUser(),
-        email: "",
-        totalRecords: 0,
-        counts: {},
-      })),
+      api.get("/admin/google-access").catch(() => ({ data: null })),
+      api.get("/admin/diagnostics/errors").catch(() => ({ data: null })),
     ]);
+
+    if (googleAccessRes?.data && typeof googleAccessRes.data === "object") {
+      applyGoogleAccessState(googleAccessRes.data);
+    }
+
+    const summary = await fetchCloudDatabaseSummary().catch((err) => ({
+      connected: isFirebaseAdminUser(),
+      email: "",
+      totalRecords: 0,
+      counts: {},
+      error: err instanceof Error ? err.message : "Could not read Cloud database",
+    }));
+
+    if (Array.isArray(diagRes?.data?.recent_errors)) {
+      setRecentErrors(diagRes.data.recent_errors);
+    } else {
+      setRecentErrors([]);
+    }
+
     if (statsOutcome.data) {
       setS(statsOutcome.data);
     } else {
       setS(null);
+      setStatsErrorId(statsOutcome.errorId || "");
       setStatsAuthError(
         statsOutcome.status === 401 || statsOutcome.status === 403,
       );
@@ -200,19 +251,123 @@ export function AdminDashboard() {
     setCloudBusy("connect");
     try {
       await loginWithGoogle({ preserveAdminSession: true });
-      const summary = await fetchCloudDatabaseSummary();
+      const [summary, accessRes] = await Promise.all([
+        fetchCloudDatabaseSummary(),
+        api.get("/admin/google-access").catch(() => ({ data: null })),
+      ]);
+      if (accessRes?.data && typeof accessRes.data === "object") {
+        applyGoogleAccessState(accessRes.data);
+      }
       setCloudInfo(summary);
-      if (summary.connected) {
+      if (summary.connected && !summary.error) {
         toast.success(`Connected Google Cloud Database (${summary.email})`);
+      } else if (summary.error) {
+        toast.warning(
+          `Google account connected (${summary.email}), but Firestore rules blocked reading: ${summary.error}`,
+        );
       } else {
         toast.info(
-          "Sign in with your verified Google Admin account (e.g., rubifunded@gmail.com) to enable Cloud Database sync.",
+          "Sign in with a verified Google account to enable Cloud Database sync.",
         );
       }
     } catch (err) {
-      toast.error(err?.message || "Could not connect Google account");
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Could not connect Google account",
+        ),
+      );
     } finally {
       setCloudBusy("");
+    }
+  };
+
+  const addAuthorizedGoogleEmail = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    const clean = String(newGoogleEmail || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      toast.error("Enter a valid Google email address");
+      return;
+    }
+    setAccessBusy(true);
+    try {
+      const { data } = await api.post("/admin/google-access/authorize", {
+        email: clean,
+      });
+      applyGoogleAccessState(data);
+      setNewGoogleEmail("");
+      toast.success(`Granted Admin & Google sign-in access to ${clean}`);
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Could not add Google email",
+        ),
+      );
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
+  const removeAuthorizedGoogleEmail = async (emailToRemove) => {
+    setAccessBusy(true);
+    try {
+      const nextList = googleAccess.allowed_emails.filter(
+        (em) => em !== emailToRemove,
+      );
+      const { data } = await api.put("/admin/google-access", {
+        allowed_emails: nextList,
+      });
+      applyGoogleAccessState(data);
+      toast.success(`Removed ${emailToRemove}`);
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Could not update Google access",
+        ),
+      );
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
+  const toggleAllowAnyGoogleAdmin = async () => {
+    setAccessBusy(true);
+    try {
+      const { data } = await api.put("/admin/google-access", {
+        allow_any_google_admin: !googleAccess.allow_any_google_admin,
+      });
+      applyGoogleAccessState(data);
+      toast.success(
+        data?.allow_any_google_admin
+          ? "Any verified Google account can now access Admin"
+          : "Restricted Admin Google login to listed emails",
+      );
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Could not update Google access mode",
+        ),
+      );
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
+  const clearDiagnosticLogs = async () => {
+    try {
+      await api.delete("/admin/diagnostics/errors");
+      setRecentErrors([]);
+      toast.success("Diagnostic error logs cleared");
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Could not clear logs",
+        ),
+      );
     }
   };
 
@@ -366,7 +521,14 @@ export function AdminDashboard() {
               <div className="font-display text-base text-white">
                 Unable to load Admin data
               </div>
-              <div className="text-xs text-rose-200/90 mt-1">{statsError}</div>
+              <div className="text-xs text-rose-200/90 mt-1">
+                {statsError}
+                {statsErrorId && (
+                  <span className="ml-2 font-mono text-rose-300">
+                    ({statsErrorId})
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -526,76 +688,256 @@ export function AdminDashboard() {
         ))}
       </div>
 
-      {/* Google Account Cloud Database Sync & Restore */}
+      {/* Present Database Snapshot (always shows active stored collections) */}
+      {s && (
+        <div
+          className="card-panel p-6 mt-6 border border-[var(--border)]"
+          data-testid="present-data-overview"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <div className="text-xs font-mono uppercase tracking-wider text-[var(--accent)]">
+                Live Present Data ({s.storage_mode || "active"} store)
+              </div>
+              <h2 className="font-display text-lg text-white mt-0.5">
+                Active Platform Records
+              </h2>
+            </div>
+            <Link
+              to="/admin/settings"
+              className="btn-ghost rounded-full px-3.5 py-1.5 text-xs border border-[var(--border-hi)]"
+            >
+              Manage Site Settings →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[
+              { label: "Plans", count: s.plans ?? 0, to: "/admin/plans" },
+              { label: "Blog Posts", count: s.blogs ?? 0, to: "/admin/blogs" },
+              { label: "Traders", count: s.users ?? 0, to: "/admin/users" },
+              {
+                label: "Accounts",
+                count: s.accounts ?? 0,
+                to: "/admin/users",
+              },
+              {
+                label: "Certificates",
+                count: s.certificates ?? 0,
+                to: "/admin/certificates",
+              },
+              {
+                label: "Coupons",
+                count: s.coupons ?? 0,
+                to: "/admin/coupons",
+              },
+            ].map((row) => (
+              <Link
+                key={row.label}
+                to={row.to}
+                className="rounded-lg border border-[var(--border)] bg-white/[0.02] px-3.5 py-2.5 hover:border-[var(--border-hi)] transition-colors flex items-center justify-between"
+              >
+                <span className="text-xs text-[var(--muted)]">{row.label}</span>
+                <span className="font-mono text-sm font-semibold text-white">
+                  {row.count}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Google Account Cloud Database Sync & Any-Google-Account Admin Access */}
       <div
-        className="card-panel p-6 mt-6 border border-[var(--border-hi)] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        className="card-panel p-6 mt-6 border border-[var(--border-hi)] space-y-5"
         data-testid="google-cloud-db-card"
       >
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[var(--accent)]">
-            <Cloud size={14} /> Direct Google Account Cloud Database
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[var(--accent)]">
+              <Cloud size={14} /> Direct Google Account Cloud Database
+            </div>
+            <h2 className="font-display text-xl text-white">
+              {cloudInfo.connected
+                ? `Connected: ${cloudInfo.email || "Google Admin"}`
+                : "Back up & restore your full database via Google"}
+            </h2>
+            <p className="text-xs text-[var(--muted)]">
+              {cloudInfo.connected
+                ? `${cloudInfo.totalRecords} cloud records stored safely in your Firebase Firestore project — sync anytime or restore after a server restart.`
+                : "Connect any Google account to sync users, accounts, orders, plans, and site settings directly to Cloud Firestore."}
+            </p>
           </div>
-          <h2 className="font-display text-xl text-white">
-            {cloudInfo.connected
-              ? `Connected: ${cloudInfo.email || "Google Admin"}`
-              : "Back up & restore your full database via Google"}
-          </h2>
-          <p className="text-xs text-[var(--muted)]">
-            {cloudInfo.connected
-              ? `${cloudInfo.totalRecords} cloud records stored safely in your Firebase Firestore project — sync anytime or restore after a server restart.`
-              : "Connect your Google Admin account to sync users, accounts, orders, plans, and site settings directly to Cloud Firestore."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {!cloudInfo.connected ? (
-            <button
-              type="button"
-              onClick={connectGoogleCloud}
-              disabled={Boolean(cloudBusy)}
-              className="btn-amber rounded-full px-5 py-2.5 text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60"
-              data-testid="cloud-connect-google"
-            >
-              {cloudBusy === "connect" ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Cloud size={14} />
-              )}
-              Connect Google Account
-            </button>
-          ) : (
-            <>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {!cloudInfo.connected ? (
               <button
                 type="button"
-                onClick={syncDatabaseToCloud}
+                onClick={connectGoogleCloud}
                 disabled={Boolean(cloudBusy)}
-                className="btn-amber rounded-full px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60"
-                data-testid="cloud-sync-db-btn"
+                className="btn-amber rounded-full px-5 py-2.5 text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                data-testid="cloud-connect-google"
               >
-                {cloudBusy === "sync" ? (
+                {cloudBusy === "connect" ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : (
-                  <CloudUpload size={14} />
+                  <Cloud size={14} />
                 )}
-                Sync Database to Google Cloud
+                Connect Google Account
               </button>
-              <button
-                type="button"
-                onClick={restoreDatabaseFromCloud}
-                disabled={Boolean(cloudBusy) || cloudInfo.totalRecords === 0}
-                className="btn-ghost rounded-full px-4 py-2.5 text-xs inline-flex items-center gap-2 border-[var(--border-hi)] disabled:opacity-50"
-                data-testid="cloud-restore-db-btn"
-              >
-                {cloudBusy === "restore" ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <CloudDownload size={14} />
-                )}
-                Restore from Cloud
-              </button>
-            </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={syncDatabaseToCloud}
+                  disabled={Boolean(cloudBusy)}
+                  className="btn-amber rounded-full px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                  data-testid="cloud-sync-db-btn"
+                >
+                  {cloudBusy === "sync" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <CloudUpload size={14} />
+                  )}
+                  Sync Database to Google Cloud
+                </button>
+                <button
+                  type="button"
+                  onClick={restoreDatabaseFromCloud}
+                  disabled={Boolean(cloudBusy) || cloudInfo.totalRecords === 0}
+                  className="btn-ghost rounded-full px-4 py-2.5 text-xs inline-flex items-center gap-2 border-[var(--border-hi)] disabled:opacity-50"
+                  data-testid="cloud-restore-db-btn"
+                >
+                  {cloudBusy === "restore" ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <CloudDownload size={14} />
+                  )}
+                  Restore from Cloud
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {cloudInfo.error && (
+          <div
+            className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200 flex items-start gap-2.5"
+            data-testid="cloud-error-banner"
+          >
+            <AlertCircle size={15} className="text-rose-400 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold text-white">
+                Cloud Firestore Read Error:
+              </span>{" "}
+              {cloudInfo.error}
+            </div>
+          </div>
+        )}
+
+        <div className="pt-4 border-t border-[var(--border)] flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <ShieldCheck size={14} className="text-[var(--accent)]" />
+                Google Account Admin Access
+              </div>
+              <div className="text-[11px] text-[var(--muted)] mt-0.5">
+                Allow specific Google emails or any verified Google sign-in to access the Admin panel.
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(googleAccess.allow_any_google_admin)}
+                onChange={toggleAllowAnyGoogleAdmin}
+                disabled={accessBusy}
+                className="accent-[var(--accent)] h-4 w-4"
+                data-testid="google-access-allow-any"
+              />
+              Allow any Google account for Admin login
+            </label>
+          </div>
+
+          <form
+            onSubmit={addAuthorizedGoogleEmail}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <Input
+              type="email"
+              value={newGoogleEmail}
+              onChange={(e) => setNewGoogleEmail(e.target.value)}
+              placeholder="Add Google email (e.g. yourname@gmail.com)"
+              className="max-w-xs h-9 text-xs"
+              data-testid="google-access-email-input"
+            />
+            <button
+              type="submit"
+              disabled={accessBusy}
+              className="btn-ghost rounded-full px-4 py-2 text-xs border-[var(--border-hi)] inline-flex items-center gap-1.5"
+              data-testid="google-access-add-btn"
+            >
+              <Plus size={13} /> Add Google Admin
+            </button>
+          </form>
+
+          {googleAccess.allowed_emails.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {googleAccess.allowed_emails.map((em) => (
+                <span
+                  key={em}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hi)] bg-white/[0.03] px-3 py-1 text-[11px] font-mono text-white"
+                >
+                  {em}
+                  <button
+                    type="button"
+                    onClick={() => removeAuthorizedGoogleEmail(em)}
+                    className="text-[var(--muted)] hover:text-rose-400 ml-1"
+                    aria-label={`Remove ${em}`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
           )}
         </div>
       </div>
+
+      {/* Structured Server & Error Diagnostics Log */}
+      {recentErrors.length > 0 && (
+        <div
+          className="card-panel p-5 mt-6 border border-rose-500/30 bg-rose-500/5"
+          data-testid="admin-diagnostics-card"
+        >
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div className="text-xs font-mono uppercase tracking-wider text-rose-300 flex items-center gap-2">
+              <Activity size={14} /> Captured Server Error Logs ({recentErrors.length})
+            </div>
+            <button
+              type="button"
+              onClick={clearDiagnosticLogs}
+              className="btn-ghost rounded-full px-3 py-1 text-[11px] border-[var(--border-hi)]"
+            >
+              Clear Logs
+            </button>
+          </div>
+          <div className="space-y-2 max-h-56 overflow-y-auto">
+            {recentErrors.map((err) => (
+              <div
+                key={err.id}
+                className="rounded-md border border-rose-500/20 bg-black/30 px-3 py-2 text-[11px] font-mono"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-rose-200">
+                  <span>
+                    [{err.id}] {err.method} {err.path} ({err.storage_mode})
+                  </span>
+                  <span className="text-[var(--muted)]">{err.timestamp}</span>
+                </div>
+                <div className="text-white/90 mt-1 break-all">{err.message}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

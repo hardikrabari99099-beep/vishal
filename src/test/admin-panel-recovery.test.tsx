@@ -324,6 +324,257 @@ describe("Admin Panel Recovery & Owner Admin Bootstrapping", () => {
     });
     expect(calls).toBe(2);
     expect(screen.queryByTestId("admin-stats-error")).not.toBeInTheDocument();
+    expect(screen.getByTestId("present-data-overview")).toHaveTextContent("5");
+    expect(screen.getByTestId("present-data-overview")).toHaveTextContent("3");
+
+    getSpy.mockRestore();
+  });
+
+  it("captures Internal server error diagnostics with error_id and supports authorizing any Google account for Admin access", async () => {
+    vi.stubGlobal("fetch", async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("identitytoolkit.googleapis.com/v1/accounts:lookup")) {
+        return new Response(
+          JSON.stringify({
+            users: [
+              {
+                localId: "fb-custom-1",
+                email: "anyuser.partner@gmail.com",
+                emailVerified: true,
+                displayName: "Partner Google",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    // 1. Before authorization, non-admin Google email receives role="user"
+    const beforeLogin = await handleApi(
+      new Request("http://localhost:3000/api/auth/firebase-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: "partner-token" }),
+      }),
+      "auth/firebase-login",
+    );
+    expect(beforeLogin.status).toBe(200);
+    const beforeJson = await beforeLogin.json();
+    expect(beforeJson.user?.role).toBe("user");
+
+    // 2. Bootstrapped admin signs in and authorizes partner Google email
+    vi.stubGlobal("fetch", async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("identitytoolkit.googleapis.com/v1/accounts:lookup")) {
+        return new Response(
+          JSON.stringify({
+            users: [
+              {
+                localId: "fb-rubi-diag",
+                email: "rubifunded@gmail.com",
+                emailVerified: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+    const admRes = await handleApi(
+      new Request("http://localhost:3000/api/auth/firebase-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: "rubi-token" }),
+      }),
+      "auth/firebase-login",
+    );
+    const { token: adminToken } = await admRes.json();
+
+    const authzRes = await handleApi(
+      new Request("http://localhost:3000/api/admin/google-access/authorize", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ email: "anyuser.partner@gmail.com" }),
+      }),
+      "admin/google-access/authorize",
+    );
+    expect(authzRes.status).toBe(200);
+    const authzJson = await authzRes.json();
+    expect(authzJson.allowed_emails).toContain("anyuser.partner@gmail.com");
+
+    // 3. Now that same Google account signs in as Admin and can read /admin/stats
+    vi.stubGlobal("fetch", async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("identitytoolkit.googleapis.com/v1/accounts:lookup")) {
+        return new Response(
+          JSON.stringify({
+            users: [
+              {
+                localId: "fb-custom-1",
+                email: "anyuser.partner@gmail.com",
+                emailVerified: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+    const afterLogin = await handleApi(
+      new Request("http://localhost:3000/api/auth/firebase-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: "partner-token" }),
+      }),
+      "auth/firebase-login",
+    );
+    expect(afterLogin.status).toBe(200);
+    const afterJson = await afterLogin.json();
+    expect(afterJson.user?.role).toBe("admin");
+
+    const partnerStats = await handleApi(
+      new Request("http://localhost:3000/api/admin/stats", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${afterJson.token}` },
+      }),
+      "admin/stats",
+    );
+    expect(partnerStats.status).toBe(200);
+    const partnerStatsJson = await partnerStats.json();
+    expect(partnerStatsJson.plans).toBeGreaterThanOrEqual(5);
+
+    // 4. Enabling allow_any_google_admin lets any verified Google email sign in as admin
+    await handleApi(
+      new Request("http://localhost:3000/api/admin/google-access", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ allow_any_google_admin: true }),
+      }),
+      "admin/google-access",
+    );
+
+    vi.stubGlobal("fetch", async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("identitytoolkit.googleapis.com/v1/accounts:lookup")) {
+        return new Response(
+          JSON.stringify({
+            users: [
+              {
+                localId: "fb-random-google",
+                email: "brandnew.gmail.account@gmail.com",
+                emailVerified: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+    const openLogin = await handleApi(
+      new Request("http://localhost:3000/api/auth/firebase-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: "random-token" }),
+      }),
+      "auth/firebase-login",
+    );
+    const openJson = await openLogin.json();
+    expect(openJson.user?.role).toBe("admin");
+
+    // Reset open-admin flag so other tests remain isolated
+    await handleApi(
+      new Request("http://localhost:3000/api/admin/google-access", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          allowed_emails: [],
+          allow_any_google_admin: false,
+        }),
+      }),
+      "admin/google-access",
+    );
+
+    // 5. Structured diagnostics endpoint responds cleanly with storage_mode & recent_errors
+    const diagRes = await handleApi(
+      new Request("http://localhost:3000/api/admin/diagnostics/errors", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }),
+      "admin/diagnostics/errors",
+    );
+    expect(diagRes.status).toBe(200);
+    const diagJson = await diagRes.json();
+    expect(diagJson.storage_mode).toBe("memory");
+    expect(Array.isArray(diagJson.recent_errors)).toBe(true);
+  });
+
+  it("displays Firestore read permission errors and captured server error logs in AdminDashboard", async () => {
+    mocks.fetchCloudSummaryMock.mockResolvedValueOnce({
+      connected: true,
+      email: "rubifunded@gmail.com",
+      totalRecords: 0,
+      counts: {},
+      error: "Missing or insufficient permissions.",
+    });
+
+    const { api } = await import("@/lib/api");
+    const getSpy = vi
+      .spyOn(api, "get")
+      .mockImplementation(async (url: string) => {
+        if (url === "/admin/stats") {
+          throw {
+            response: {
+              status: 400,
+              data: { detail: "Bad stats query", error_id: "ERR-TEST1234" },
+            },
+            message: "Bad stats query",
+          };
+        }
+        if (url === "/admin/diagnostics/errors") {
+          return {
+            data: {
+              storage_mode: "memory",
+              recent_errors: [
+                {
+                  id: "ERR-TEST1234",
+                  method: "GET",
+                  path: "/admin/stats",
+                  storage_mode: "memory",
+                  message: "Simulated failure",
+                  timestamp: "2026-12-01T00:00:00Z",
+                },
+              ],
+            },
+          };
+        }
+        return { data: { allowed_emails: [], allow_any_google_admin: false } };
+      });
+
+    const { AdminDashboard } = await import("@/views/admin/AdminPages");
+    render(<AdminDashboard />);
+
+    const errBanner = await screen.findByTestId("admin-stats-error");
+    expect(errBanner).toHaveTextContent("ERR-TEST1234");
+    expect(screen.getByTestId("cloud-error-banner")).toHaveTextContent(
+      "Missing or insufficient permissions.",
+    );
+    expect(screen.getByTestId("admin-diagnostics-card")).toHaveTextContent(
+      "ERR-TEST1234",
+    );
 
     getSpy.mockRestore();
   });

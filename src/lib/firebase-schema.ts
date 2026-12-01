@@ -15,6 +15,46 @@ export function isBootstrappedAdminEmail(email?: string | null): boolean {
   );
 }
 
+let runtimeExtraAdminEmails = new Set<string>();
+let runtimeAllowAnyGoogleAdmin = false;
+
+export function setRuntimeAdminGoogleAccess(options: {
+  allowedEmails?: string[];
+  allowAny?: boolean;
+}) {
+  if (Array.isArray(options.allowedEmails)) {
+    runtimeExtraAdminEmails = new Set(
+      options.allowedEmails
+        .map((e) =>
+          String(e || "")
+            .trim()
+            .toLowerCase(),
+        )
+        .filter(Boolean),
+    );
+  }
+  if (typeof options.allowAny === "boolean") {
+    runtimeAllowAnyGoogleAdmin = options.allowAny;
+  }
+}
+
+export function getRuntimeAdminGoogleAccess() {
+  return {
+    allowedEmails: [...runtimeExtraAdminEmails],
+    allowAny: runtimeAllowAnyGoogleAdmin,
+  };
+}
+
+export function isAuthorizedAdminEmail(email?: string | null): boolean {
+  const clean = String(email || "")
+    .trim()
+    .toLowerCase();
+  if (!clean) return false;
+  if (BOOTSTRAPPED_ADMIN_EMAILS.has(clean)) return true;
+  if (runtimeAllowAnyGoogleAdmin) return true;
+  return runtimeExtraAdminEmails.has(clean);
+}
+
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 export const SLUG_PATTERN = /^[a-z0-9_-]+$/;
 

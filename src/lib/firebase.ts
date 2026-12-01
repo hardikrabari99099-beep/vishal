@@ -25,6 +25,8 @@ import {
 import firebaseConfig from "../../firebase-applet-config.json";
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  getRuntimeAdminGoogleAccess,
+  isAuthorizedAdminEmail,
   isBootstrappedAdminEmail,
   sanitizeAdminRecordPayload,
   sanitizeBlogPayload,
@@ -34,7 +36,13 @@ import {
   sanitizeSiteConfigPayload,
   sanitizeUserPrivatePayload,
   sanitizeUserPublicPayload,
+  setRuntimeAdminGoogleAccess,
 } from "./firebase-schema";
+
+export {
+  setRuntimeAdminGoogleAccess as syncRuntimeGoogleAdminConfig,
+  getRuntimeAdminGoogleAccess,
+};
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
@@ -224,7 +232,42 @@ export async function testConnection(): Promise<boolean> {
 export function isFirebaseAdminUser(
   user: FirebaseUser | null | undefined = auth.currentUser,
 ) {
-  return Boolean(user?.emailVerified && isBootstrappedAdminEmail(user.email));
+  return Boolean(user?.emailVerified && isAuthorizedAdminEmail(user.email));
+}
+
+export async function registerFirestoreAdminUid(
+  targetUid: string,
+  targetEmail: string,
+  addedByEmail?: string | null,
+): Promise<boolean> {
+  if (
+    typeof window === "undefined" ||
+    isVitestEnv() ||
+    !targetUid ||
+    !targetEmail ||
+    !isFirebaseAdminUser(auth.currentUser)
+  ) {
+    return false;
+  }
+  const safeUid = sanitizeId(targetUid, targetUid, 128);
+  const cleanEmail = String(targetEmail).trim().toLowerCase().slice(0, 200);
+  const cleanAddedBy =
+    String(addedByEmail || auth.currentUser?.email || BOOTSTRAPPED_ADMIN_EMAIL)
+      .trim()
+      .toLowerCase()
+      .slice(0, 200) || BOOTSTRAPPED_ADMIN_EMAIL;
+  try {
+    await setDoc(doc(db, "admins", safeUid), {
+      uid: safeUid,
+      email: cleanEmail,
+      addedBy: cleanAddedBy,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    console.warn("[firebase] Deferred /admins UID registration:", err);
+    return false;
+  }
 }
 
 export async function signInWithGooglePopup() {
@@ -265,7 +308,7 @@ export async function upsertUserProfileInFirestore(firebaseUser: FirebaseUser) {
   const privatePath = `users/${uid}/private/info`;
   const isAdminEmail =
     Boolean(firebaseUser.emailVerified) &&
-    isBootstrappedAdminEmail(firebaseUser.email);
+    isAuthorizedAdminEmail(firebaseUser.email);
 
   let existingPublic = null;
   try {
@@ -607,11 +650,36 @@ export async function syncCollectionsToFirestore(
   return { syncedCount: tasks.length, updatedAt: new Date().toISOString() };
 }
 
+async function readAdminRecordsDocs() {
+  const path = "admin_records";
+  const currentEmail = auth.currentUser?.email || "";
+  try {
+    return await getDocs(collection(db, path));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isPermDenied =
+      /permission[-_ ]denied|missing or insufficient permissions/i.test(msg);
+    if (
+      isPermDenied &&
+      currentEmail &&
+      !isBootstrappedAdminEmail(currentEmail)
+    ) {
+      const q = query(
+        collection(db, path),
+        where("updatedBy", "==", currentEmail),
+      );
+      return await getDocs(q);
+    }
+    throw err;
+  }
+}
+
 export async function fetchCloudDatabaseSummary(): Promise<{
   connected: boolean;
   email: string;
   totalRecords: number;
   counts: Record<string, number>;
+  error?: string;
 }> {
   if (
     typeof window === "undefined" ||
@@ -627,7 +695,7 @@ export async function fetchCloudDatabaseSummary(): Promise<{
   }
   const path = "admin_records";
   try {
-    const snap = await getDocs(collection(db, path));
+    const snap = await readAdminRecordsDocs();
     const counts: Record<string, number> = {};
     for (const d of snap.docs) {
       const data = d.data() as Record<string, unknown>;
@@ -648,9 +716,27 @@ export async function fetchCloudDatabaseSummary(): Promise<{
         email: auth.currentUser?.email || "",
         totalRecords: 0,
         counts: {},
+        error: msg,
       };
     }
-    handleFirestoreError(err, OperationType.LIST, path);
+    const errInfo = {
+      error: msg,
+      authInfo: {
+        userId: auth.currentUser?.uid ?? null,
+        email: auth.currentUser?.email ?? null,
+        emailVerified: auth.currentUser?.emailVerified ?? null,
+      },
+      operationType: OperationType.LIST,
+      path,
+    };
+    console.error("Firestore Error: ", JSON.stringify(errInfo));
+    return {
+      connected: true,
+      email: auth.currentUser?.email || "",
+      totalRecords: 0,
+      counts: {},
+      error: msg,
+    };
   }
 }
 
@@ -660,14 +746,12 @@ export async function fetchCloudDatabaseSnapshot(): Promise<{
   totalRecords: number;
 }> {
   if (!isFirebaseAdminUser()) {
-    throw new Error(
-      "Sign in with your verified Google Admin account (e.g., rubifunded@gmail.com or indifunded@gmail.com) first.",
-    );
+    throw new Error("Sign in with an authorized Google Admin account first.");
   }
   const path = "admin_records";
   try {
     const [recordsSnap, siteConfig] = await Promise.all([
-      getDocs(collection(db, path)),
+      readAdminRecordsDocs(),
       fetchPublicSiteConfigFromFirestore().catch(() => null),
     ]);
     const collections: Record<string, Record<string, unknown>[]> = {};

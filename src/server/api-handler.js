@@ -150,6 +150,8 @@ const runtimeState =
     },
     authTokenCache: new Map(),
     supabaseProbeInFlight: null,
+    recentApiErrors: [],
+    lastStorageMode: "unknown",
   });
 
 function getDbCache() {
@@ -1425,9 +1427,58 @@ export function couponUsable(c) {
 const sendingWelcomeFor = new Set();
 const recentWelcomeAttempt = new Map();
 
+function sanitizeErrorText(raw) {
+  return String(raw || "Unknown error")
+    .replace(
+      /(postgres(?:ql)?|redis|mongodb(?:\+srv)?):\/\/[^\s"']+/gi,
+      "$1://[REDACTED]",
+    )
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
+    .replace(
+      /([?&](?:key|token|secret|password|apikey)=)[^&\s"']+/gi,
+      "$1[REDACTED]",
+    )
+    .slice(0, 600);
+}
+
+function recordApiError(
+  err,
+  request,
+  routePath,
+  storageMode = runtimeState.lastStorageMode,
+) {
+  const id = `ERR-${randomBytes(4).toString("hex").toUpperCase()}`;
+  const entry = {
+    id,
+    timestamp: now(),
+    method: request?.method ? String(request.method).toUpperCase() : "GET",
+    path: str(routePath || "/"),
+    storage_mode: str(storageMode || "unknown"),
+    error_name: str(err?.name || "Error"),
+    message: sanitizeErrorText(
+      err instanceof Error ? err.message : String(err),
+    ),
+    code: err?.code ? str(err.code) : undefined,
+  };
+  if (!Array.isArray(runtimeState.recentApiErrors)) {
+    runtimeState.recentApiErrors = [];
+  }
+  runtimeState.recentApiErrors.unshift(entry);
+  if (runtimeState.recentApiErrors.length > 30) {
+    runtimeState.recentApiErrors.length = 30;
+  }
+  console.error(
+    "[api-error]",
+    JSON.stringify(entry),
+    err instanceof Error && err.stack ? err.stack : "",
+  );
+  return entry;
+}
+
 export async function handleApi(request, splat) {
+  const cleanPath = "/" + (splat || "").replace(/^\/+|\/+$/g, "");
   try {
-    return await route(request, "/" + (splat || "").replace(/^\/+|\/+$/g, ""));
+    return await route(request, cleanPath);
   } catch (e) {
     if (
       e instanceof HttpError ||
@@ -1437,8 +1488,16 @@ export async function handleApi(request, splat) {
     ) {
       return json({ detail: e.detail, ...(e.extra || {}) }, e.status);
     }
-    console.error("API error", e);
-    return json({ detail: "Internal server error" }, 500);
+    const logged = recordApiError(e, request, cleanPath);
+    return json(
+      {
+        detail: "Internal server error",
+        error_id: logged.id,
+        path: logged.path,
+        timestamp: logged.timestamp,
+      },
+      500,
+    );
   }
 }
 
@@ -1539,6 +1598,7 @@ async function route(request, path) {
       db = withDbReadCache(persistentContentStore(db), "netlify");
     }
   }
+  runtimeState.lastStorageMode = storageMode;
   const method = request.method.toUpperCase();
   const url = new URL(request.url);
   const seg = path.split("/").filter(Boolean);
@@ -1803,6 +1863,34 @@ async function route(request, path) {
     const u = await currentUser();
     if (u.role !== "admin") fail(403, "Admin access required");
     return u;
+  };
+  const getAdminGoogleAccessSettings = async () => {
+    let saved = null;
+    try {
+      saved = await db.get("settings", "admin_access");
+    } catch {
+      saved = null;
+    }
+    const envExtras = env("ADMIN_GOOGLE_EMAILS")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const savedEmails = Array.isArray(saved?.allowed_emails)
+      ? saved.allowed_emails
+          .map((s) => str(s).trim().toLowerCase())
+          .filter(Boolean)
+      : [];
+    const allowed_emails = [...new Set([...envExtras, ...savedEmails])];
+    const allow_any_google_admin =
+      Boolean(saved?.allow_any_google_admin) ||
+      env("ALLOW_ANY_GOOGLE_ADMIN") === "true";
+    return {
+      id: "admin_access",
+      allowed_emails,
+      allow_any_google_admin,
+      updated_at: saved?.updated_at || null,
+      updated_by: saved?.updated_by || null,
+    };
   };
 
   let p;
@@ -2357,15 +2445,13 @@ async function route(request, path) {
     const email = str(fbUser.email).trim().toLowerCase();
     const displayName =
       str(fbUser.displayName).trim() || email.split("@")[0] || "Trader";
-    const extraGoogleAdmins = env("ADMIN_GOOGLE_EMAILS")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
+    const googleAccess = await getAdminGoogleAccessSettings();
     const isAdminEmail =
       email === "growthloopp@gmail.com" ||
       email === "indifunded@gmail.com" ||
       email === "rubifunded@gmail.com" ||
-      extraGoogleAdmins.includes(email) ||
+      googleAccess.allowed_emails.includes(email) ||
+      googleAccess.allow_any_google_admin ||
       isAdminIdentifier(email);
 
     if (isAdminEmail) {
@@ -7707,11 +7793,22 @@ async function route(request, path) {
         ) {
           throw err;
         }
-        console.warn(
-          `[admin/stats] Failed reading collection ${col}:`,
-          err?.message || err,
-        );
+        recordApiError(err, request, `/admin/stats[${col}]`, storageMode);
         return [];
+      }
+    };
+    const safeGetSetting = async (docId) => {
+      try {
+        const doc = await db.get("settings", docId);
+        return doc && typeof doc === "object" ? doc : null;
+      } catch (err) {
+        recordApiError(
+          err,
+          request,
+          `/admin/stats[settings:${docId}]`,
+          storageMode,
+        );
+        return null;
       }
     };
     const [
@@ -7729,8 +7826,10 @@ async function route(request, path) {
       leaderboard,
       stories,
       referrals,
-    ] = await Promise.all(
-      [
+      siteDoc,
+      fpDoc,
+    ] = await Promise.all([
+      ...[
         "plans",
         "blogs",
         "leads",
@@ -7746,7 +7845,14 @@ async function route(request, path) {
         "stories",
         "referrals",
       ].map((c) => safeAll(c)),
-    );
+      safeGetSetting("site"),
+      safeGetSetting("funding_products"),
+    ]);
+    const fundingProductsCount = Array.isArray(fpDoc?.products)
+      ? fpDoc.products.length
+      : Array.isArray(DEFAULT_FUNDING_PRODUCTS?.products)
+        ? DEFAULT_FUNDING_PRODUCTS.products.length
+        : 0;
     return json({
       plans: plans.length,
       blogs: blogs.length,
@@ -7783,8 +7889,103 @@ async function route(request, path) {
       leaderboard: leaderboard.length,
       stories: stories.length,
       referrals: referrals.length,
+      funding_products: fundingProductsCount,
+      site_configured: Boolean(siteDoc || DEFAULT_SETTINGS),
       storage_mode: storageMode,
       db_persistent: storageMode === "supabase" || storageMode === "postgres",
+    });
+  }
+
+  if (is("GET", "/admin/diagnostics/errors")) {
+    await currentAdmin();
+    return json({
+      storage_mode: storageMode,
+      db_persistent: storageMode === "supabase" || storageMode === "postgres",
+      recent_errors: Array.isArray(runtimeState.recentApiErrors)
+        ? runtimeState.recentApiErrors
+        : [],
+    });
+  }
+  if (is("DELETE", "/admin/diagnostics/errors")) {
+    await currentAdmin();
+    runtimeState.recentApiErrors = [];
+    return json({ ok: true });
+  }
+
+  if (is("GET", "/admin/google-access")) {
+    await currentAdmin();
+    const cfg = await getAdminGoogleAccessSettings();
+    return json({
+      ...cfg,
+      bootstrapped_emails: [
+        "growthloopp@gmail.com",
+        "indifunded@gmail.com",
+        "rubifunded@gmail.com",
+      ],
+    });
+  }
+
+  if (is("PUT", "/admin/google-access")) {
+    const adm = await currentAdmin();
+    const b = await body();
+    const prev = await getAdminGoogleAccessSettings();
+    const incomingEmails = Array.isArray(b.allowed_emails)
+      ? b.allowed_emails
+          .map((e) => str(e).trim().toLowerCase())
+          .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+          .slice(0, 50)
+      : prev.allowed_emails;
+    const nextCfg = {
+      id: "admin_access",
+      allowed_emails: [...new Set(incomingEmails)],
+      allow_any_google_admin:
+        b.allow_any_google_admin !== undefined
+          ? Boolean(b.allow_any_google_admin)
+          : prev.allow_any_google_admin,
+      updated_at: now(),
+      updated_by: str(adm?.email || "admin"),
+    };
+    await db.put("settings", nextCfg);
+    clearServerDbCache("settings");
+    return json({
+      ...nextCfg,
+      bootstrapped_emails: [
+        "growthloopp@gmail.com",
+        "indifunded@gmail.com",
+        "rubifunded@gmail.com",
+      ],
+    });
+  }
+
+  if (is("POST", "/admin/google-access/authorize")) {
+    const adm = await currentAdmin();
+    const b = await body();
+    const targetEmail = str(b.email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      fail(400, "Valid Google email address is required");
+    }
+    const prev = await getAdminGoogleAccessSettings();
+    const updatedEmails = [
+      ...new Set([...prev.allowed_emails, targetEmail]),
+    ].slice(0, 50);
+    const nextCfg = {
+      id: "admin_access",
+      allowed_emails: updatedEmails,
+      allow_any_google_admin: prev.allow_any_google_admin,
+      updated_at: now(),
+      updated_by: str(adm?.email || "admin"),
+    };
+    await db.put("settings", nextCfg);
+    clearServerDbCache("settings");
+    return json({
+      ok: true,
+      email: targetEmail,
+      ...nextCfg,
+      bootstrapped_emails: [
+        "growthloopp@gmail.com",
+        "indifunded@gmail.com",
+        "rubifunded@gmail.com",
+      ],
     });
   }
 
@@ -7824,10 +8025,12 @@ async function route(request, path) {
     }
     const siteDoc = await db.get("settings", "site");
     const fpDoc = await db.get("settings", "funding_products");
+    const adminAccessDoc = await db.get("settings", "admin_access");
     const emailCfg = await db.get("settings", "email_config");
     const settingsDocs = [];
     if (siteDoc) settingsDocs.push(siteDoc);
     if (fpDoc) settingsDocs.push(fpDoc);
+    if (adminAccessDoc) settingsDocs.push(adminAccessDoc);
     if (emailCfg) {
       const { smtp_password: _sp, ...safeEmailCfg } = emailCfg;
       settingsDocs.push(safeEmailCfg);
@@ -7867,7 +8070,11 @@ async function route(request, path) {
               smtp_password: existingEmail.smtp_password || "",
             });
             restoredCount += 1;
-          } else if (docId === "site" || docId === "funding_products") {
+          } else if (
+            docId === "site" ||
+            docId === "funding_products" ||
+            docId === "admin_access"
+          ) {
             const {
               email_config: _ec,
               smtp_password: _sp,
