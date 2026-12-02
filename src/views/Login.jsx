@@ -17,19 +17,27 @@ export default function Login() {
   const { user, login, loginWithGoogle, signup } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
-  const initialMode = new URLSearchParams(loc.search).get("mode") === "signup" ? "signup" : "login";
-  const [mode, setMode] = useState(initialMode);
+  const urlMode = new URLSearchParams(loc.search).get("mode") === "signup" ? "signup" : "login";
+  const [mode, setMode] = useState(urlMode);
   const [form, setForm] = useState({ email: "", password: "", name: "", phone: "" });
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState("");
   const [showPw, setShowPw] = useState(false);
   useEffect(() => {
+    setMode(urlMode);
+  }, [urlMode]);
+  useEffect(() => {
     setError("");
   }, [mode]);
 
   const rawNext = new URLSearchParams(loc.search).get("next") || "";
-  const safeNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
+  const safeNext =
+    rawNext.startsWith("/") &&
+    !rawNext.startsWith("//") &&
+    !/^\/(?:login|forgot-password|reset-password)(?:\/|$|\?)/i.test(rawNext)
+      ? rawNext
+      : "";
 
   if (user) {
     const dest =
@@ -55,21 +63,27 @@ export default function Login() {
     e.preventDefault();
     if (busy || googleBusy) return;
     setError("");
+    const cleanEmail = form.email.trim().toLowerCase();
     if (isSignup) {
       if (!form.name.trim()) return setError("Please enter your full name.");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return setError("Please enter a valid email address.");
+      }
       if (!pwOk)
         return setError(
           "Please choose a stronger password — see the checklist below the password box.",
         );
+    } else if (!cleanEmail || !form.password) {
+      return setError("Please enter your email or username and password.");
     }
     setBusy(true);
     try {
       if (isSignup) {
-        const me = await signup({ ...form, email: form.email.trim().toLowerCase() });
+        const me = await signup({ ...form, name: form.name.trim(), phone: form.phone.trim(), email: cleanEmail });
         toast.success(`Welcome to IndiFunded, ${(me?.name || form.name).split(" ")[0]}!`);
         nav(safeNext && !safeNext.startsWith("/admin") ? safeNext : "/app");
       } else {
-        const res = await login(form.email, form.password);
+        const res = await login(cleanEmail, form.password);
         toast.success(`Welcome back${res?.name ? ", " + res.name.split(" ")[0] : ""}`);
         if (res?.role === "admin") {
           nav(safeNext.startsWith("/admin") ? safeNext : "/admin");
@@ -78,12 +92,10 @@ export default function Login() {
         }
       }
     } catch (err) {
-      setError(
-        friendlyAuthError(
-          err.response?.data?.detail ? formatApiError(err.response.data.detail) : err.message,
-          isSignup,
-        ),
-      );
+      const rawMsg = err?.response?.data?.detail
+        ? formatApiError(err.response.data.detail)
+        : err?.message || "";
+      setError(friendlyAuthError(rawMsg, isSignup));
     } finally {
       setBusy(false);
     }
@@ -140,7 +152,7 @@ export default function Login() {
           </div>
         )}
 
-        <form method="post" action="#" onSubmit={submit} className="space-y-4" noValidate={false}>
+        <form onSubmit={submit} className="space-y-4">
           {isSignup && (
             <>
               <div>
@@ -289,7 +301,9 @@ export default function Login() {
                 nav(safeNext && !safeNext.startsWith("/admin") ? safeNext : "/app");
               }
             } catch (err) {
-              const msg = formatApiError(err?.response?.data?.detail) || err?.message || "";
+              const msg = err?.response?.data?.detail
+                ? formatApiError(err.response.data.detail)
+                : err?.message || "";
               if (!/popup-closed-by-user|cancelled-popup-request/i.test(msg)) {
                 setError(friendlyAuthError(msg, false));
               }

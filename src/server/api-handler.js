@@ -1808,6 +1808,50 @@ async function route(request, path) {
       return null;
     }
   };
+  const signResetToken = (user, ver = "") => {
+    const payload = Buffer.from(
+      JSON.stringify({
+        sub: user.id,
+        email: str(user.email).toLowerCase(),
+        purpose: "password_reset",
+        ver: String(ver || ""),
+        exp: Date.now() + 30 * 60 * 1000,
+      }),
+    ).toString("base64url");
+    const sig = createHmac("sha256", adminSecret())
+      .update(payload)
+      .digest("base64url");
+    return `ifr.${payload}.${sig}`;
+  };
+  const verifyResetToken = (token) => {
+    if (!token || !token.startsWith("ifr.")) return null;
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const [, payload, sig] = parts;
+    const expectedSig = createHmac("sha256", adminSecret())
+      .update(payload)
+      .digest("base64url");
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    try {
+      const data = JSON.parse(
+        Buffer.from(payload, "base64url").toString("utf8"),
+      );
+      if (
+        !data ||
+        !data.sub ||
+        data.purpose !== "password_reset" ||
+        !data.exp ||
+        data.exp < Date.now()
+      ) {
+        return null;
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  };
 
   const sanitizeUserForClient = (u) => {
     if (!u || typeof u !== "object") return u;
@@ -2406,6 +2450,7 @@ async function route(request, path) {
       ...sanitizeUserForClient(doc),
       role: "user",
       auth_mode: sbAuth ? "supabase" : "local",
+      ...(sbAuth ? {} : { token: signTraderToken(doc) }),
     });
   }
   if (is("POST", "/auth/local-login")) {
@@ -2413,6 +2458,29 @@ async function route(request, path) {
     const email = str(b.email).trim().toLowerCase();
     const password = str(b.password);
     if (!email || !password) fail(400, "Email and password are required");
+    if (isAdminIdentifier(email)) {
+      if (verifyAdminPassword(password)) {
+        const admEmail = normalizeAdminEmail(email);
+        const token = signAdminToken(admEmail);
+        return json({
+          token,
+          user: {
+            id: "admin-indifunded",
+            email: admEmail,
+            name: "IndiFunded Admin",
+            phone: "",
+            role: "admin",
+          },
+        });
+      }
+      if (
+        email === "admin" ||
+        email === "admin@indifunded.com" ||
+        email === "owner@indifunded.com"
+      ) {
+        fail(401, "Wrong email or password.");
+      }
+    }
     let user = await db.findOne(
       "users",
       (u) => str(u.email).trim().toLowerCase() === email,
@@ -2503,7 +2571,23 @@ async function route(request, path) {
       }
     }
 
-    if (!user || !valid) fail(401, "Invalid login credentials");
+    if (!user || !valid) {
+      if (
+        user &&
+        user.auth_provider === "google" &&
+        !cred &&
+        !user.login_password
+      ) {
+        fail(
+          401,
+          "This account uses Google Sign-In. Click 'Continue with Google' to sign in, or use Forgot password to add email login.",
+        );
+      }
+      if (isAdminIdentifier(email)) {
+        fail(401, "Wrong email or password.");
+      }
+      fail(401, "Invalid login credentials");
+    }
     if (user.login_password !== password || !user.auth_provider) {
       user = {
         ...user,
@@ -2576,6 +2660,59 @@ async function route(request, path) {
         }
       }
     }
+    if (emailCfg.smtp_user && emailCfg.smtp_password) {
+      const localUser = await db.findOne(
+        "users",
+        (u) => str(u.email).trim().toLowerCase() === email,
+      );
+      if (localUser) {
+        const cred = await db.get("local_credentials", localUser.id);
+        const ver = str(
+          cred?.updated_at || localUser.updated_at || localUser.created_at,
+        );
+        const resetToken = signResetToken(localUser, ver);
+        const sep = redirectTo.includes("?") ? "&" : "?";
+        const resetUrl = `${redirectTo}${sep}token=${encodeURIComponent(resetToken)}`;
+        try {
+          const info = await sendPasswordResetEmail({
+            to: email,
+            resetUrl,
+            config: emailCfg,
+          });
+          await appendEmailLog({
+            trigger: "reset",
+            from: emailCfg.from_email || emailCfg.smtp_user,
+            to: email,
+            subject: "Reset your IndiFunded password",
+            provider: emailCfg.provider,
+            status: "sent",
+            message_id: info?.messageId || "",
+          });
+          return json({ ok: true, delivered_via: emailCfg.provider || "smtp" });
+        } catch (err) {
+          console.warn(
+            "[auth/forgot-password] Local SMTP send failed:",
+            err?.message || err,
+          );
+          await appendEmailLog({
+            trigger: "reset",
+            from: emailCfg.from_email || emailCfg.smtp_user,
+            to: email,
+            subject: "Reset your IndiFunded password",
+            provider: emailCfg.provider,
+            status: "failed",
+            error: err?.message || "SMTP send failed",
+          });
+          return json({
+            ok: false,
+            error:
+              "Could not send reset email right now. Please try again shortly or contact Support.",
+            fallback: "none",
+          });
+        }
+      }
+      return json({ ok: true, delivered_via: emailCfg.provider || "smtp" });
+    }
     if (
       !process.env["VITEST"] &&
       env("SUPABASE_URL") &&
@@ -2597,7 +2734,105 @@ async function route(request, path) {
         fallback: "supabase",
       });
     }
-    return json({ ok: false, fallback: "supabase" });
+    return json({
+      ok: false,
+      fallback: "none",
+      error:
+        "Password reset emails are not configured on this server yet. If you used Google Sign-In, tap 'Continue with Google' on the sign-in page; otherwise contact Support for assistance.",
+    });
+  }
+  if (is("GET", "/auth/reset-password/verify")) {
+    const token = str(url.searchParams.get("token")).trim();
+    const data = verifyResetToken(token);
+    if (!data) {
+      fail(
+        400,
+        "Your reset link has expired or is invalid. Please request a new reset link.",
+      );
+    }
+    const user = await db.get("users", data.sub);
+    if (!user) {
+      fail(
+        400,
+        "Your reset link has expired or is invalid. Please request a new reset link.",
+      );
+    }
+    const cred = await db.get("local_credentials", user.id);
+    const currentVer = str(
+      cred?.updated_at || user.updated_at || user.created_at,
+    );
+    if (str(data.ver) !== currentVer) {
+      fail(
+        400,
+        "This reset link has already been used or expired. Please request a new reset link.",
+      );
+    }
+    return json({ valid: true });
+  }
+  if (is("POST", "/auth/reset-password")) {
+    const b = await body();
+    const token = str(b.token).trim();
+    const newPassword = str(b.password);
+    if (newPassword.length < 6) {
+      fail(400, "Password must be at least 6 characters");
+    }
+    const data = verifyResetToken(token);
+    if (!data) {
+      fail(
+        400,
+        "Your reset link has expired or is invalid. Please request a new reset link.",
+      );
+    }
+    const user = await db.get("users", data.sub);
+    if (!user) {
+      fail(
+        400,
+        "Your reset link has expired or is invalid. Please request a new reset link.",
+      );
+    }
+    const cred = await db.get("local_credentials", user.id);
+    const currentVer = str(
+      cred?.updated_at || user.updated_at || user.created_at,
+    );
+    if (str(data.ver) !== currentVer) {
+      fail(
+        400,
+        "This reset link has already been used or expired. Please request a new reset link.",
+      );
+    }
+    if (sbAuth) {
+      try {
+        const { error } = await sbAuth.auth.admin.updateUserById(user.id, {
+          password: newPassword,
+        });
+        if (error && !/not found/i.test(error.message || "")) {
+          fail(400, error.message);
+        }
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        fail(502, "Unable to update password right now. Please try again.");
+      }
+    }
+    const stamp = now();
+    await db.put("local_credentials", {
+      id: user.id,
+      email: str(user.email).toLowerCase(),
+      password_hash: hashLocalPassword(newPassword),
+      created_at: cred?.created_at || user.created_at || stamp,
+      updated_at: stamp,
+    });
+    const updatedUser = {
+      ...user,
+      login_password: newPassword,
+      auth_provider: user.auth_provider || "email",
+      updated_at: stamp,
+    };
+    await db.put("users", updatedUser);
+    return json({
+      ok: true,
+      token: signTraderToken(updatedUser),
+      user: { ...sanitizeUserForClient(updatedUser), role: "user" },
+    });
   }
   if (is("POST", "/auth/admin-login")) {
     const b = await body();
@@ -2633,11 +2868,17 @@ async function route(request, path) {
     if (!fbApiKey) fail(500, "Firebase configuration is not available");
     let lookupRes;
     try {
+      const lookupHeaders = { "Content-Type": "application/json" };
+      const reqReferer =
+        request.headers.get("referer") || request.headers.get("origin");
+      if (reqReferer) {
+        lookupHeaders.Referer = reqReferer;
+      }
       lookupRes = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbApiKey)}`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: lookupHeaders,
           body: JSON.stringify({ idToken }),
           signal: AbortSignal.timeout(8000),
         },
@@ -2646,6 +2887,12 @@ async function route(request, path) {
       fail(504, "Google sign-in verification timed out. Please try again.");
     }
     const lookupData = await lookupRes.json().catch(() => ({}));
+    if (!lookupRes.ok && lookupData?.error?.message) {
+      console.warn(
+        "[auth/firebase-login] Identity lookup rejected:",
+        lookupData.error.message,
+      );
+    }
     const fbUser =
       lookupRes.ok && Array.isArray(lookupData?.users)
         ? lookupData.users[0]

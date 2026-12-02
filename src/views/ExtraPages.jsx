@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "@/lib/router-compat";
-import { api } from "../lib/api";
+import { Link, useLocation, useNavigate, useSearchParams } from "@/lib/router-compat";
+import { api, formatApiError, setLocalSession } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import { useSettings } from "../context/SettingsContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -825,18 +826,23 @@ export function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    const targetEmail = email.trim();
+    setErrorMsg("");
+    const targetEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-      toast.error("Please enter a valid email address");
+      const msg = "Please enter a valid email address";
+      setErrorMsg(msg);
+      toast.error(msg);
       return;
     }
     setBusy(true);
     const redirectTo = `${window.location.origin}/reset-password`;
     try {
       let serverError = "";
+      let fallbackMode = "";
       try {
         const res = await api.post("/auth/forgot-password", {
           email: targetEmail,
@@ -849,16 +855,28 @@ export function ForgotPassword() {
         if (res?.data?.error) {
           serverError = String(res.data.error);
         }
-      } catch {
-        // Fall back to standard Supabase reset flow below
+        fallbackMode = String(res?.data?.fallback || "");
+      } catch (err) {
+        serverError = formatApiError(err?.response?.data?.detail, "");
       }
-      const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
-        redirectTo,
-      });
-      if (error) {
-        return toast.error(serverError || error.message);
+      if (fallbackMode === "supabase") {
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          targetEmail,
+          {
+            redirectTo,
+          },
+        );
+        if (!error) {
+          setSent(true);
+          return;
+        }
+        serverError = serverError || error.message;
       }
-      setSent(true);
+      const finalMsg =
+        serverError ||
+        "Could not send reset email right now. Please try again or contact Support.";
+      setErrorMsg(finalMsg);
+      toast.error(finalMsg);
     } finally {
       setBusy(false);
     }
@@ -870,11 +888,28 @@ export function ForgotPassword() {
       sub="We'll email you a link to choose a new password."
     >
       {sent ? (
-        <div className="glass-card p-5 max-w-md">
-          Check your inbox for the reset link.
+        <div className="glass-card p-6 max-w-md space-y-4">
+          <div className="text-sm text-[var(--text)]">
+            If an account exists for <span className="font-semibold">{email.trim().toLowerCase()}</span>, we sent a password reset link. Check your inbox and spam folder.
+          </div>
+          <Link
+            to="/login"
+            className="btn-amber rounded-full px-5 py-2.5 text-sm inline-flex items-center justify-center"
+          >
+            Back to sign in
+          </Link>
         </div>
       ) : (
         <form onSubmit={submit} className="glass-card p-6 max-w-md space-y-4">
+          {errorMsg && (
+            <div
+              role="alert"
+              data-testid="forgot-error"
+              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
+            >
+              {errorMsg}
+            </div>
+          )}
           <div>
             <label
               htmlFor="fp-email"
@@ -888,7 +923,10 @@ export function ForgotPassword() {
               required
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errorMsg) setErrorMsg("");
+              }}
               placeholder="you@example.com"
               className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 text-sm"
             />
@@ -900,12 +938,14 @@ export function ForgotPassword() {
           >
             {busy ? "Sending link…" : "Send reset link"}
           </button>
-          <Link
-            to="/login"
-            className="block text-center text-sm text-[var(--muted)] hover:text-[var(--text)]"
-          >
-            Back to sign in
-          </Link>
+          <div className="flex items-center justify-between text-xs text-[var(--muted)] pt-1">
+            <Link to="/login" className="hover:text-[var(--text)]">
+              Back to sign in
+            </Link>
+            <Link to="/contact" className="hover:text-[var(--text)]">
+              Need help? Contact Support
+            </Link>
+          </div>
         </form>
       )}
     </Shell>
@@ -920,10 +960,55 @@ export function ResetPassword() {
     noindex: true,
   });
   const nav = useNavigate();
+  const loc = useLocation();
+  const { user, refresh } = useAuth();
+  const resetToken = new URLSearchParams(loc.search || "").get("token") || "";
+  const hasSupabaseRecovery = (() => {
+    if (typeof window === "undefined") return false;
+    const combined = `${loc.search || ""}${window.location?.hash || ""}`;
+    return /(?:access_token|refresh_token|code|type=recovery)=/i.test(combined);
+  })();
   const [pw, setPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tokenState, setTokenState] = useState(() =>
+    resetToken ? "checking" : hasSupabaseRecovery || user ? "valid" : "missing",
+  );
+  const [tokenError, setTokenError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    if (!resetToken) {
+      setTokenState(hasSupabaseRecovery || user ? "valid" : "missing");
+      setTokenError("");
+      return () => {
+        alive = false;
+      };
+    }
+    setTokenState("checking");
+    api
+      .get("/auth/reset-password/verify", { params: { token: resetToken } })
+      .then(() => {
+        if (!alive) return;
+        setTokenState("valid");
+        setTokenError("");
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setTokenState("invalid");
+        setTokenError(
+          formatApiError(
+            err?.response?.data?.detail,
+            "Your reset link has expired or is invalid. Please request a new reset link.",
+          ),
+        );
+      });
+    return () => {
+      alive = false;
+    };
+  }, [resetToken, hasSupabaseRecovery, user]);
+
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
@@ -931,6 +1016,30 @@ export function ResetPassword() {
     if (pw !== confirmPw) return toast.error("Passwords do not match");
     setBusy(true);
     try {
+      if (resetToken) {
+        const res = await api.post("/auth/reset-password", {
+          token: resetToken,
+          password: pw,
+        });
+        if (res?.data?.token) {
+          setLocalSession({
+            access_token: res.data.token,
+            user: res.data.user,
+          });
+          await refresh().catch(() => {});
+        }
+        toast.success("Password updated");
+        nav(res?.data?.token ? "/app" : "/login", { replace: true });
+        return;
+      }
+      if (user && !hasSupabaseRecovery) {
+        await api.post("/me/password", { password: pw });
+        supabase.auth.updateUser({ password: pw }).catch(() => {});
+        await refresh().catch(() => {});
+        toast.success("Password updated");
+        nav("/app", { replace: true });
+        return;
+      }
       const { error } = await supabase.auth.updateUser({ password: pw });
       if (error) {
         const msg = /session missing|invalid.*token|expired/i.test(error.message)
@@ -939,70 +1048,105 @@ export function ResetPassword() {
         return toast.error(msg);
       }
       api.post("/auth/record-credentials", { password: pw }).catch(() => {});
+      await refresh().catch(() => {});
       toast.success("Password updated");
-      nav("/app");
+      nav("/app", { replace: true });
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Could not update password. Please request a new link.",
+        ),
+      );
     } finally {
       setBusy(false);
     }
   };
   return (
     <Shell chip="Account" title="Choose a new password">
-      <form onSubmit={submit} className="glass-card p-6 max-w-md space-y-4">
-        <div>
-          <label
-            htmlFor="rp-pw"
-            className="block text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono mb-2"
-          >
-            New password (min 8 characters)
-          </label>
-          <div className="relative">
+      {tokenState === "checking" ? (
+        <div className="glass-card p-6 max-w-md text-sm text-[var(--muted)]">
+          Verifying your reset link…
+        </div>
+      ) : tokenState === "invalid" || tokenState === "missing" ? (
+        <div className="glass-card p-6 max-w-md space-y-4">
+          <div className="text-sm text-[var(--text)]" data-testid="reset-invalid">
+            {tokenError ||
+              "Your reset link is missing or has expired. Please request a new password reset link."}
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              to="/forgot-password"
+              className="btn-amber rounded-full px-5 py-2.5 text-sm inline-flex items-center justify-center"
+            >
+              Request new reset link
+            </Link>
+            <Link
+              to="/login"
+              className="btn-ghost rounded-full px-5 py-2.5 text-sm inline-flex items-center justify-center"
+            >
+              Back to sign in
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="glass-card p-6 max-w-md space-y-4">
+          <div>
+            <label
+              htmlFor="rp-pw"
+              className="block text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono mb-2"
+            >
+              New password (min 8 characters)
+            </label>
+            <div className="relative">
+              <input
+                id="rp-pw"
+                type={showPw ? "text" : "password"}
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={pw}
+                onChange={(e) => setPw(e.target.value)}
+                placeholder="New password"
+                className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 pr-16 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
+              >
+                {showPw ? "Hide" : "Show"}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label
+              htmlFor="rp-confirm"
+              className="block text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono mb-2"
+            >
+              Confirm password
+            </label>
             <input
-              id="rp-pw"
+              id="rp-confirm"
               type={showPw ? "text" : "password"}
               required
               minLength={8}
               autoComplete="new-password"
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
-              placeholder="New password"
-              className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 pr-16 text-sm"
+              value={confirmPw}
+              onChange={(e) => setConfirmPw(e.target.value)}
+              placeholder="Re-enter password"
+              className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 text-sm"
             />
-            <button
-              type="button"
-              onClick={() => setShowPw((v) => !v)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] hover:text-[var(--text)]"
-            >
-              {showPw ? "Hide" : "Show"}
-            </button>
           </div>
-        </div>
-        <div>
-          <label
-            htmlFor="rp-confirm"
-            className="block text-xs uppercase tracking-wider text-[var(--muted-2)] font-mono mb-2"
+          <button
+            type="submit"
+            disabled={busy}
+            className="btn-amber rounded-full px-6 py-3 w-full disabled:opacity-60"
           >
-            Confirm password
-          </label>
-          <input
-            id="rp-confirm"
-            type={showPw ? "text" : "password"}
-            required
-            minLength={8}
-            autoComplete="new-password"
-            value={confirmPw}
-            onChange={(e) => setConfirmPw(e.target.value)}
-            placeholder="Re-enter password"
-            className="w-full rounded-lg bg-transparent border border-[var(--border-hi)] px-4 py-3 text-sm"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={busy}
-          className="btn-amber rounded-full px-6 py-3 w-full disabled:opacity-60"
-        >
-          {busy ? "Updating…" : "Update password"}
-        </button>
-      </form>
+            {busy ? "Updating…" : "Update password"}
+          </button>
+        </form>
+      )}
     </Shell>
   );
 }

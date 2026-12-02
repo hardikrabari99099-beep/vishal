@@ -1,7 +1,13 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
   getAuth,
+  inMemoryPersistence,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -67,9 +73,28 @@ function createFirestoreDb() {
   return getFirestore(app, firebaseConfig.firestoreDatabaseId);
 }
 
+function createFirebaseAuth() {
+  if (typeof window === "undefined" || isVitestEnv()) {
+    return getAuth(app);
+  }
+  try {
+    return initializeAuth(app, {
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+        inMemoryPersistence,
+      ],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
 // CRITICAL: Always bind the provisioned named Firestore database from firebase-applet-config.json
 export const db = createFirestoreDb();
-export const auth = getAuth(app);
+export const auth = createFirebaseAuth();
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 

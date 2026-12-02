@@ -15,6 +15,7 @@ import {
 import { forceReleaseDomOverlayLocks as releaseDomOverlayLocks } from "../lib/dom-locks";
 
 const FB_SIGNED_IN_HINT_KEY = "if_fb_signed_in_hint";
+let memFbSignedInHint = false;
 let firebaseModPromise = null;
 let supabaseClientPromise = null;
 
@@ -61,6 +62,7 @@ function hasSupabaseSessionHint() {
 }
 
 function hasFirebaseHintOrAuthRoute() {
+  if (memFbSignedInHint) return true;
   if (typeof window === "undefined") return false;
   try {
     const p = window.location?.pathname || "";
@@ -186,15 +188,28 @@ export const AuthProvider = ({ children }) => {
     setSigningOut(false);
   };
 
-  const loadMe = async () => {
+  const loadMe = async (options = {}) => {
+    const reqEpoch = authEpochRef.current;
     try {
       const { data } = await api.get("/auth/me", { timeout: 25000 });
+      if (authEpochRef.current !== reqEpoch || signingOutRef.current) {
+        return null;
+      }
       setUser(data);
       return data;
     } catch (error) {
+      if (authEpochRef.current !== reqEpoch || signingOutRef.current) {
+        return null;
+      }
       if (error?.response?.status === 401 || error?.response?.status === 403) {
-        clearAdminToken();
-        clearStoredSupabaseSession();
+        if (options?.scope === "admin") {
+          clearAdminToken();
+        } else if (options?.scope === "local") {
+          clearStoredSupabaseSession();
+        } else {
+          clearAdminToken();
+          clearStoredSupabaseSession();
+        }
         setUser(null);
       }
       return null;
@@ -216,12 +231,37 @@ export const AuthProvider = ({ children }) => {
           console.warn("[auth] Firestore profile sync deferred:", err);
         });
       const idToken = await withAuthTimeout(fbUser.getIdToken(), 15000);
-      const res = await api.post(
-        "/auth/firebase-login",
-        { idToken },
-        { timeout: 25000 },
-      );
+      let res;
+      try {
+        res = await api.post(
+          "/auth/firebase-login",
+          { idToken },
+          { timeout: 25000 },
+        );
+      } catch (firstErr) {
+        if (
+          firstErr?.response?.status === 401 &&
+          typeof fbUser.getIdToken === "function"
+        ) {
+          const freshToken = await withAuthTimeout(
+            fbUser.getIdToken(true),
+            15000,
+          ).catch(() => "");
+          if (freshToken && freshToken !== idToken) {
+            res = await api.post(
+              "/auth/firebase-login",
+              { idToken: freshToken },
+              { timeout: 25000 },
+            );
+          } else {
+            throw firstErr;
+          }
+        } else {
+          throw firstErr;
+        }
+      }
       if (signingOutRef.current) return null;
+      memFbSignedInHint = true;
       try {
         window.localStorage.setItem(FB_SIGNED_IN_HINT_KEY, "1");
       } catch {
@@ -286,7 +326,7 @@ export const AuthProvider = ({ children }) => {
     (async () => {
       try {
         if (getAdminToken()) {
-          const me = await loadMe();
+          const me = await loadMe({ scope: "admin" });
           if (me) {
             if (alive && authEpochRef.current === mountEpoch) setLoading(false);
             return;
@@ -294,7 +334,7 @@ export const AuthProvider = ({ children }) => {
         }
         const localSession = getLocalSession();
         if (localSession?.access_token) {
-          const me = await loadMe();
+          const me = await loadMe({ scope: "local" });
           if (me) {
             if (alive && authEpochRef.current === mountEpoch) setLoading(false);
             return;
@@ -380,40 +420,71 @@ export const AuthProvider = ({ children }) => {
     authEpochRef.current += 1;
     resetLogoutFlags();
     const cleanEmail = email.trim().toLowerCase();
-    try {
-      const res = await api.post(
-        "/auth/admin-login",
-        { email: cleanEmail, password },
-        { timeout: 25000 },
-      );
-      if (res.data?.token) {
-        clearLocalSession();
-        setAdminToken(res.data.token);
-        if (res.data?.user) {
-          setUser(res.data.user);
+    const looksBuiltInAdmin =
+      !cleanEmail.includes("@") ||
+      cleanEmail === "admin@indifunded.com" ||
+      cleanEmail === "owner@indifunded.com";
+
+    if (looksBuiltInAdmin) {
+      try {
+        const res = await api.post(
+          "/auth/admin-login",
+          { email: cleanEmail, password },
+          { timeout: 25000 },
+        );
+        if (res.data?.token) {
+          clearLocalSession();
+          setAdminToken(res.data.token);
+          if (res.data?.user) {
+            setUser(res.data.user);
+            setLoading(false);
+            return res.data.user;
+          }
+          const me = await loadMe();
+          if (!me) {
+            throw new Error(
+              "Unable to load your account. Please try signing in again.",
+            );
+          }
           setLoading(false);
-          return res.data.user;
+          return me;
         }
-        const me = await loadMe();
-        if (!me) {
-          throw new Error(
-            "Unable to load your account. Please try signing in again.",
-          );
+      } catch (admErr) {
+        if (admErr?.response?.status === 401) {
+          const err = new Error("Wrong email or password.");
+          err.response = { data: { detail: "Wrong email or password." } };
+          throw err;
         }
-        setLoading(false);
-        return me;
+        if (admErr?.response?.status !== 404) throw admErr;
       }
-    } catch (admErr) {
-      if (admErr?.response?.status === 401) {
-        const err = new Error("Wrong email or password.");
-        err.response = { data: { detail: "Wrong email or password." } };
-        throw err;
-      }
-      if (admErr?.response?.status !== 404) throw admErr;
     }
 
     clearAdminToken();
     const supabaseConfigured = hasSupabaseClientConfigured();
+
+    const applyLocalLoginResponse = async (localRes) => {
+      const token = localRes?.data?.token;
+      if (!token) return null;
+      const respUser = localRes.data.user || null;
+      if (respUser?.role === "admin" || String(token).startsWith("ifa.")) {
+        clearLocalSession();
+        setAdminToken(token);
+      } else {
+        clearAdminToken();
+        setLocalSession({
+          access_token: token,
+          user: respUser,
+        });
+      }
+      const signedInUser = respUser || (await loadMe());
+      if (!signedInUser) return null;
+      setUser(signedInUser);
+      setLoading(false);
+      if (signedInUser.role !== "admin") {
+        api.post("/auth/record-credentials", { password }).catch(() => {});
+      }
+      return signedInUser;
+    };
 
     if (supabaseConfigured) {
       let sbData = null;
@@ -458,27 +529,16 @@ export const AuthProvider = ({ children }) => {
           { email: cleanEmail, password },
           { timeout: 25000 },
         );
-        if (localRes.data?.token) {
-          clearSupabaseAccessToken();
-          setLocalSession({
-            access_token: localRes.data.token,
-            user: localRes.data.user,
-          });
-          if (localRes.data?.user) {
-            setUser(localRes.data.user);
-            setLoading(false);
-            if (localRes.data.user.role !== "admin") {
-              api.post("/auth/record-credentials", { password }).catch(() => {});
-            }
-            return localRes.data.user;
-          }
-          const me = await loadMe();
-          if (me) {
-            setLoading(false);
-            return me;
-          }
+        clearSupabaseAccessToken();
+        const fallbackUser = await applyLocalLoginResponse(localRes);
+        if (fallbackUser) return fallbackUser;
+      } catch (localFallbackErr) {
+        const localDetail = localFallbackErr?.response?.data?.detail;
+        if (localDetail && /Google Sign-In/i.test(String(localDetail))) {
+          const err = new Error(String(localDetail));
+          err.response = { data: { detail: String(localDetail) } };
+          throw err;
         }
-      } catch {
         // throw original Supabase error formatting below
       }
 
@@ -515,26 +575,11 @@ export const AuthProvider = ({ children }) => {
       throw err;
     }
 
-    if (!localRes?.data?.token) {
-      throw new Error(
-        "Unable to load your account. Please try signing in again.",
-      );
-    }
-
-    setLocalSession({
-      access_token: localRes.data.token,
-      user: localRes.data.user,
-    });
-    const signedInUser = localRes.data.user || (await loadMe());
+    const signedInUser = await applyLocalLoginResponse(localRes);
     if (!signedInUser) {
       throw new Error(
         "Unable to load your account. Please try signing in again.",
       );
-    }
-    setUser(signedInUser);
-    setLoading(false);
-    if (signedInUser.role !== "admin") {
-      api.post("/auth/record-credentials", { password }).catch(() => {});
     }
     return signedInUser;
   };
@@ -554,6 +599,7 @@ export const AuthProvider = ({ children }) => {
     const { data } = await api.post("/auth/signup", payload, {
       timeout: 25000,
     });
+    const { token: signupToken, ...userProfile } = data || {};
     let signedInUser = null;
     if (data?.auth_mode !== "local" && hasSupabaseClientConfigured()) {
       try {
@@ -575,6 +621,13 @@ export const AuthProvider = ({ children }) => {
         signedInUser = null;
       }
     }
+    if (!signedInUser && signupToken) {
+      setLocalSession({
+        access_token: signupToken,
+        user: userProfile,
+      });
+      signedInUser = userProfile;
+    }
     if (!signedInUser) {
       const localRes = await api.post(
         "/auth/local-login",
@@ -593,7 +646,7 @@ export const AuthProvider = ({ children }) => {
       }
     }
     if (!signedInUser) throw new Error("Unable to sign in to the new account.");
-    const merged = { ...signedInUser, ...data };
+    const merged = { ...signedInUser, ...userProfile };
     setUser(merged);
     setLoading(false);
     return merged;
@@ -603,6 +656,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     authEpochRef.current += 1;
+    memFbSignedInHint = false;
     if (logoutTimerRef.current) {
       clearTimeout(logoutTimerRef.current);
       logoutTimerRef.current = null;
