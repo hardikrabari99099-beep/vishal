@@ -3,6 +3,7 @@ import { Footer } from "./Footer";
 import AnnouncementBar from "./AnnouncementBar";
 import ScrollProgress from "./ScrollProgress";
 import PageBg3D from "./PageBg3D";
+import SupportChatWidget from "./SupportChatWidget";
 import { Outlet, useLocation } from "@/lib/router-compat";
 import { useSettings } from "../context/SettingsContext";
 import { getRouteTransitionClass } from "./MotionSystem";
@@ -31,6 +32,7 @@ export default function Layout() {
         <Outlet />
       </main>
       <Footer />
+      <SupportChatWidget />
     </div>
   );
 }

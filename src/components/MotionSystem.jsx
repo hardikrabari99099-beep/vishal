@@ -72,25 +72,8 @@ export function PreloaderOverlay() {
 }
 
 /**
- * Coordinates crisp route transitions, guaranteed content reveal sweeps,
- * and desktop parallax scrolling, cursor glow, and 3D tilt.
+ * Coordinates crisp desktop hover glow/tilt and instant route reset without hiding content.
  */
-function isElementHydratedForMutation(el) {
-  if (!el || typeof el !== "object") return false;
-  try {
-    const keys = Object.keys(el);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      if (k.startsWith("__reactFiber$") || k.startsWith("__reactProps$")) {
-        return true;
-      }
-    }
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 export function MotionOrchestrator() {
   const loc = useLocation();
   const isRoutePending = typeof useRouterLoading === "function" ? useRouterLoading() : false;
@@ -116,97 +99,57 @@ export function MotionOrchestrator() {
     root.classList.toggle("fx-kinetic", Boolean(fxCfg.kinetic_motion));
   }, [fxCfg.cursor_glow, fxCfg.tilt_3d, fxCfg.kinetic_motion]);
 
-  // Global [data-reveal] IntersectionObserver + bounded sweeps (zero document.body MutationObserver)
+  // Ensure reveal-ready never hides content and only mark React-hydrated reveal nodes as visible
+  // so unhydrated <Lazy> / <Suspense> SSR HTML is never mutated mid-hydration.
   useEffect(() => {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-
-    if (hasLimitedMotion()) return;
-    const revealEl = (el) => {
-      if (el && isElementHydratedForMutation(el) && !el.classList.contains("is-visible")) {
-        el.classList.add("is-visible");
-      }
-    };
-
-    const hasIO = typeof IntersectionObserver !== "undefined";
-    const observed = new WeakSet();
-    let retryTimer = null;
-    let fallbackTimer = null;
-    let retryCount = 0;
-
-    const io = hasIO
-      ? new IntersectionObserver(
-          (entries) => {
-            if (typeof document === "undefined") return;
-            for (const entry of entries) {
-              if (entry.isIntersecting && isElementHydratedForMutation(entry.target)) {
-                revealEl(entry.target);
-                io.unobserve(entry.target);
-              }
-            }
-          },
-          { threshold: 0.01, rootMargin: "120px 0px 120px 0px" },
-        )
-      : null;
-
-    const sweepReveals = () => {
-      if (typeof document === "undefined" || typeof window === "undefined") return;
-      const nodes = document.querySelectorAll("[data-reveal]:not(.is-visible)");
-      if (!nodes.length) return;
-      const hydratedNodes = [];
-      let hasUnhydrated = false;
-      nodes.forEach((el) => {
-        if (isElementHydratedForMutation(el)) hydratedNodes.push(el);
-        else hasUnhydrated = true;
-      });
-      if (hydratedNodes.length) {
-        if (!io) {
-          hydratedNodes.forEach(revealEl);
-        } else {
-          const vh = window.innerHeight || 800;
-          hydratedNodes.forEach((el) => {
-            const rect = el.getBoundingClientRect();
-            if (rect.top < vh + 180 && rect.bottom > -60) {
-              revealEl(el);
-            } else if (!observed.has(el)) {
-              observed.add(el);
-              io.observe(el);
-            }
-          });
+    if (typeof document === "undefined" || isRoutePending) return undefined;
+    document.documentElement.classList.remove("reveal-ready");
+    const isReactHydrated = (el) => {
+      if (!(el instanceof Element)) return false;
+      const keys = Object.keys(el);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (k.startsWith("__reactFiber$") || k.startsWith("__reactProps$")) {
+          return true;
         }
       }
-      if (hasUnhydrated && retryCount < 4) {
-        retryCount += 1;
-        if (retryTimer) clearTimeout(retryTimer);
-        retryTimer = setTimeout(() => {
-          retryTimer = null;
-          sweepReveals();
-        }, 45);
+      return false;
+    };
+    const markHydratedVisible = (root = document) => {
+      if (
+        root instanceof Element &&
+        (root.hasAttribute("data-reveal") || root.hasAttribute("data-stagger")) &&
+        isReactHydrated(root)
+      ) {
+        root.classList.add("is-visible");
       }
+      root
+        .querySelectorAll?.("[data-reveal]:not(.is-visible), [data-stagger]:not(.is-visible)")
+        .forEach((el) => {
+          if (isReactHydrated(el)) {
+            el.classList.add("is-visible");
+          }
+        });
     };
-
-    sweepReveals();
-
-    // Single bounded fallback guarantee per route so above/below-the-fold sections never stay hidden
-    fallbackTimer = setTimeout(() => {
-      fallbackTimer = null;
-      if (typeof document === "undefined") return;
-      document.querySelectorAll("[data-reveal]:not(.is-visible)").forEach(revealEl);
-    }, 160);
-
-    const onHydrated = () => {
-      sweepReveals();
-    };
-    window.addEventListener("if:route-hydrated", onHydrated);
-    window.addEventListener("if:reveal-scan", onHydrated);
-
+    let observer = null;
+    const timer = setTimeout(() => {
+      markHydratedVisible(document);
+      if (typeof MutationObserver !== "undefined" && document.body) {
+        observer = new MutationObserver((mutations) => {
+          for (const m of mutations) {
+            m.addedNodes.forEach((node) => {
+              if (node instanceof Element) markHydratedVisible(node);
+            });
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      }
+    }, 0);
     return () => {
-      window.removeEventListener("if:route-hydrated", onHydrated);
-      window.removeEventListener("if:reveal-scan", onHydrated);
-      if (io) io.disconnect();
-      if (retryTimer) clearTimeout(retryTimer);
-      if (fallbackTimer) clearTimeout(fallbackTimer);
+      clearTimeout(timer);
+      observer?.disconnect();
     };
-  }, [loc.pathname]);
+  }, [loc.pathname, isRoutePending]);
 
   // Recover any orphaned Radix/drawer scroll or pointer locks on browser back/forward
   useEffect(() => {
@@ -238,51 +181,12 @@ export function MotionOrchestrator() {
         // ignore in non-browser tests
       }
     }
-    const timer = setTimeout(() => setNavState("idle"), 160);
+    const timer = setTimeout(() => setNavState("idle"), 140);
     return () => {
       clearTimeout(timer);
       clearTimeout(lockSweepTimer);
     };
   }, [loc.pathname, loc.hash]);
-
-  // Lightweight rAF Parallax Scrolling driver for [data-parallax] elements
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-    if (!fxCfg.kinetic_motion) return;
-    if (hasLimitedMotion()) return;
-
-    let raf = 0;
-    const updateParallax = () => {
-      raf = 0;
-      if (typeof document === "undefined" || typeof window === "undefined") return;
-      const nodes = document.querySelectorAll("[data-parallax]");
-      if (!nodes.length) return;
-      const vh = window.innerHeight || 800;
-      for (const el of nodes) {
-        if (!isElementHydratedForMutation(el)) continue;
-        const speed = Number(el.getAttribute("data-parallax")) || 0.12;
-        const rect = el.getBoundingClientRect();
-        const centerOffset = rect.top + rect.height * 0.5 - vh * 0.5;
-        const shift = Math.max(-56, Math.min(56, -centerOffset * speed));
-        el.style.setProperty("--parallax-y", `${shift.toFixed(2)}px`);
-      }
-    };
-
-    const schedule = () => {
-      if (!raf) raf = window.requestAnimationFrame(updateParallax);
-    };
-
-    schedule();
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule, { passive: true });
-    window.addEventListener("if:route-hydrated", schedule);
-    return () => {
-      if (raf) window.cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("if:route-hydrated", schedule);
-    };
-  }, [loc.pathname, fxCfg.kinetic_motion]);
 
   // Desktop delegated rAF cursor glow + 3D tilt controller (skips during live ticks, active scroll, charts & terminal)
   useEffect(() => {
@@ -399,10 +303,6 @@ export function MotionOrchestrator() {
   return (
     <>
       <div className={`route-loading-bar ${isBarActive ? "is-loading" : ""}`} aria-hidden="true" />
-      <div
-        className={`route-wipe-veil ${navState === "active" ? "is-wiping" : ""}`}
-        aria-hidden="true"
-      />
       {fxCfg.cursor_glow && (
         <div className="if-cursor-halo" data-testid="interactive-cursor-glow" aria-hidden="true" />
       )}

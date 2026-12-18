@@ -128,6 +128,9 @@ export default function TraderLeague() {
         () => {
           toast.message("Payment cancelled");
         },
+        (errMsg) => {
+          toast.error(errMsg || "Payment failed. Please try again.");
+        },
       );
     } catch (err) {
       toast.error(

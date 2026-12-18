@@ -1,6 +1,6 @@
 {
   "name": "Remix Remix Newww",
-  "description": "Imported from GitHub",
+  "description": "IndiFunded — Indian proprietary trading challenges, funded accounts, and live paper trading terminal.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

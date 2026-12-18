@@ -24,12 +24,10 @@ import {
   VideoOff,
   Loader2,
 } from "lucide-react";
-import {
-  TrustStats,
-  CompanyDetails,
-  PayoutProofs,
-  SuccessStories,
-} from "../components/TrustSection";
+import { SuccessStories } from "../components/TrustSection";
+import CompanyVerificationCard from "../components/CompanyVerificationCard";
+import AgreementPreview from "../components/AgreementPreview";
+import PayoutSpeedTracker from "../components/PayoutSpeedTracker";
 import { findPayoutProof, findCredential, formatAmount } from "../lib/trust";
 import { getReviewMedia } from "../lib/review-media";
 import { buildVerificationUrl, parseQrVerificationInput } from "../lib/qr-url";
@@ -115,13 +113,14 @@ export function TrustCenter() {
       title={t.heading || "Trust & Transparency"}
       sub={t.subtitle}
     >
-      <TrustStats stats={t.stats} />
-      <div className="mt-8">
-        <CompanyDetails
-          company={t.company}
-          team={t.support_team}
-          labels={labels}
-        />
+      <div className="mt-4">
+        <CompanyVerificationCard />
+      </div>
+      <div className="mt-10">
+        <PayoutSpeedTracker />
+      </div>
+      <div className="mt-10">
+        <AgreementPreview />
       </div>
       <div className="flex flex-wrap gap-3 mt-8 text-sm">
         <Link
@@ -137,14 +136,6 @@ export function TrustCenter() {
           {labels.payout_records_cta || "Payout records"}
         </Link>
       </div>
-      {(t.payout_proofs || []).length > 0 && (
-        <>
-          <h2 className="font-display text-3xl mt-14 mb-6">
-            {labels.page_proofs_heading || "Payout proofs"}
-          </h2>
-          <PayoutProofs proofs={t.payout_proofs} labels={labels} />
-        </>
-      )}
       {t.stories_enabled !== false &&
         settings.home_sections?.success_stories !== false &&
         (t.stories || []).length > 0 && (

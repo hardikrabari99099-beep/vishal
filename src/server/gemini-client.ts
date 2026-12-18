@@ -165,7 +165,9 @@ export async function callGeminiGenerateContent(options: {
   let lastMessage = "AI service did not respond.";
 
   for (let i = 0; i < attempts.length; i++) {
-    const { model, waitMs } = attempts[i];
+    const attempt = attempts[i];
+    if (!attempt) continue;
+    const { model, waitMs } = attempt;
     if (waitMs > 0) {
       const jitter = Math.floor(Math.random() * 200);
       await new Promise((r) => setTimeout(r, waitMs + jitter));
@@ -266,6 +268,6 @@ export function parseImageDataUrl(dataUrl: string): {
   const m = String(dataUrl || "").match(
     /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/,
   );
-  if (!m) return null;
+  if (!m || !m[1] || !m[2]) return null;
   return { mimeType: m[1], data: m[2].replace(/\s+/g, "") };
 }

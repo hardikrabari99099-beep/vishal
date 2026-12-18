@@ -488,7 +488,7 @@ export function MonthlyLeaderboard({ initialRows } = {}) {
             results are published.
           </div>
         )}
-        <ol className="board-list">
+        <ol data-reveal data-stagger className="board-list">
           {isLoading
             ? Array.from({ length: 3 }, (_, i) => (
                 <li

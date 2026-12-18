@@ -2181,7 +2181,9 @@ async function route(request, path) {
     let cleanup = () => {};
     const stream = new ReadableStream({
       start(controller) {
+        let closed = false;
         const send = (chunk) => {
+          if (closed) return;
           try {
             controller.enqueue(encoder.encode(chunk));
           } catch {
@@ -2200,17 +2202,23 @@ async function route(request, path) {
         }, 25000);
         pingId.unref?.();
         cleanup = () => {
+          if (closed) return;
+          closed = true;
           clearInterval(pingId);
           syncSubscribers.delete(onSync);
         };
-        request.signal?.addEventListener?.("abort", () => {
-          cleanup();
-          try {
-            controller.close();
-          } catch {
-            /* already closed */
-          }
-        });
+        request.signal?.addEventListener?.(
+          "abort",
+          () => {
+            cleanup();
+            try {
+              controller.close();
+            } catch {
+              /* already closed */
+            }
+          },
+          { once: true },
+        );
       },
       cancel() {
         cleanup();
@@ -4292,6 +4300,361 @@ async function route(request, path) {
     };
     await db.put("support_tickets", ticket);
     return json(ticket);
+  }
+  // AI Support Chat + Human Handoff ("Talk to a person" / "Request a call") -> emails hardikrabari99099@gmail.com
+  if (is("POST", "/support-chat/message")) {
+    const ip =
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip")?.trim() ||
+      "local";
+    const rateMap =
+      globalThis.__indifundedSupportChatRate ||
+      (globalThis.__indifundedSupportChatRate = new Map());
+    const nowMs = Date.now();
+    const recent = (rateMap.get(`msg:${ip}`) || []).filter(
+      (ts) => nowMs - ts < 60_000,
+    );
+    if (recent.length >= 25) {
+      fail(429, "Too many chat messages. Please wait a moment and try again.");
+    }
+    recent.push(nowMs);
+    rateMap.set(`msg:${ip}`, recent);
+
+    const b = await body();
+    const email = requireEmail(b.email, "email");
+    const name = str(b.name).trim().slice(0, 100);
+    const message = str(b.message).trim().slice(0, 1500);
+    const mode = b.mode === "team" ? "team" : "ai";
+    const requestType = b.request_type === "call" ? "call" : "person";
+    const pageUrl = str(b.page_url).trim().slice(0, 300);
+    const incomingTicketId = str(b.ticket_id).trim().slice(0, 40);
+    if (!message) {
+      fail(400, "Please type a message first.");
+    }
+
+    const rawHistory = Array.isArray(b.history) ? b.history : [];
+    const cleanHistory = rawHistory
+      .filter((m) => m && typeof m.text === "string" && m.text.trim())
+      .slice(-20)
+      .map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        text: str(m.text).trim().slice(0, 1500),
+        time: str(m.time).trim().slice(0, 24),
+      }));
+
+    if (mode === "team") {
+      const storedEmailCfg = await db.get("settings", "email_config");
+      const notifyTo = (
+        str(storedEmailCfg?.support_notify_email) ||
+        env("SUPPORT_NOTIFY_EMAIL") ||
+        "hardikrabari99099@gmail.com"
+      )
+        .trim()
+        .toLowerCase();
+      let ticket = incomingTicketId
+        ? await db.get("support_tickets", incomingTicketId)
+        : null;
+      if (ticket && str(ticket.user_email).toLowerCase() !== email) {
+        ticket = null;
+      }
+      const nextTranscript = [
+        ...(Array.isArray(ticket?.chat_transcript)
+          ? ticket.chat_transcript
+          : cleanHistory),
+        {
+          role: "user",
+          text: message,
+          time: new Date().toLocaleTimeString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        },
+      ].slice(-40);
+      if (ticket) {
+        ticket = {
+          ...ticket,
+          message: `${ticket.message}\n\n[Follow-up]: ${message}`.slice(
+            0,
+            6000,
+          ),
+          chat_transcript: nextTranscript,
+          updated_at: now(),
+        };
+      } else {
+        const maybeUser = await currentUser().catch(() => null);
+        ticket = {
+          id: `TK-${Date.now().toString().slice(-6)}`,
+          user_id: maybeUser?.id || null,
+          user_email: email,
+          user_name: name || email.split("@")[0],
+          user_phone: str(b.phone).trim().slice(0, 30),
+          source:
+            requestType === "call" ? "live_chat_call" : "live_chat_person",
+          category:
+            requestType === "call" ? "Call Request" : "Live Chat Handoff",
+          subject:
+            requestType === "call"
+              ? "Callback requested via Chat with us"
+              : "Talk to a person requested via Chat with us",
+          message: message,
+          chat_transcript: nextTranscript,
+          admin_note: "",
+          status: "Pending",
+          date: now().slice(0, 10),
+          created_at: now(),
+        };
+      }
+      await db.put("support_tickets", ticket);
+
+      const { sendSupportHandoffEmail } = await import("./mailer");
+      const mailRes = await sendSupportHandoffEmail({
+        to: notifyTo,
+        customerEmail: email,
+        customerName: name || ticket.user_name,
+        customerPhone: str(b.phone || ticket.user_phone).trim(),
+        requestType: "followup",
+        ticketId: ticket.id,
+        messages: nextTranscript,
+        followUpMessage: message,
+        pageUrl,
+        config: storedEmailCfg,
+        origin: url.origin,
+      });
+      await appendEmailLog({
+        trigger: "support_chat_followup",
+        to: notifyTo,
+        subject: mailRes.subject || `Follow-up from ${email}`,
+        status: mailRes.sent ? "sent" : "failed",
+        error: mailRes.reason || "",
+        message_id: mailRes.messageId || "",
+        accepted: mailRes.accepted || [],
+        provider: mailRes.provider || "gmail",
+        from: mailRes.from || "",
+      });
+
+      return json({
+        ok: true,
+        mode: "team",
+        ticket_id: ticket.id,
+      });
+    }
+
+    // AI assistant mode using Gemini Interactions API (server-side)
+    const [siteDoc, plansList] = await Promise.all([
+      db.get("settings", "site").catch(() => null),
+      db.all("plans").catch(() => []),
+    ]);
+    const mergedSettings = deepMerge(DEFAULT_SETTINGS, siteDoc || {});
+    const plans =
+      Array.isArray(plansList) && plansList.length > 0
+        ? plansList
+        : DEFAULT_PLANS;
+    const plansSummary = plans
+      .slice(0, 12)
+      .map((pl) => {
+        const size = Number(pl.account_size || 0).toLocaleString("en-IN");
+        const fee = Number(pl.fee || 0).toLocaleString("en-IN");
+        return `- ${pl.name || pl.id} (${pl.type || "challenge"}): Account ₹${size}, Fee ₹${fee}, Profit Target ${pl.profit_target_pct ?? pl.profit_target ?? 8}%, Daily DD ${pl.daily_dd_pct ?? pl.daily_dd ?? 4}%, Max DD ${pl.max_dd_pct ?? pl.max_dd ?? 8}%, Profit Split ${pl.profit_split_pct ?? pl.profit_split ?? 80}%`;
+      })
+      .join("\n");
+    const faqItems = Array.isArray(mergedSettings?.faqs?.items)
+      ? mergedSettings.faqs.items
+      : [];
+    const faqSummary = faqItems
+      .slice(0, 10)
+      .map((f) => `Q: ${str(f.q)}\nA: ${str(f.a)}`)
+      .join("\n");
+
+    const { generateSupportChatReply } = await import("./support-chat");
+    try {
+      const result = await generateSupportChatReply({
+        message,
+        history: cleanHistory,
+        visitorName: name,
+        context: {
+          brandName: str(mergedSettings?.brand?.name || "IndiFunded"),
+          tagline: str(mergedSettings?.brand?.tagline || ""),
+          contactEmail: str(
+            mergedSettings?.contact?.email || "support@indifunded.com",
+          ),
+          contactPhone: str(
+            mergedSettings?.contact?.phone || "+91 78019 20564",
+          ),
+          companyName: str(
+            mergedSettings?.contact?.company || "BRVS Education Pvt Ltd",
+          ),
+          officeAddress: str(
+            mergedSettings?.contact?.address || "Surat, Gujarat, India",
+          ),
+          plansSummary,
+          faqSummary,
+        },
+      });
+      return json({
+        ok: true,
+        mode: "ai",
+        reply: result.reply,
+        model: result.model,
+      });
+    } catch (err) {
+      const status = typeof err?.status === "number" ? err.status : 502;
+      fail(
+        status,
+        err?.message ||
+          "AI assistant is temporarily unavailable. Click 'Talk to a person' below to reach our team.",
+      );
+    }
+  }
+  if (is("POST", "/support-chat/handoff")) {
+    const ip =
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip")?.trim() ||
+      "local";
+    const rateMap =
+      globalThis.__indifundedSupportChatRate ||
+      (globalThis.__indifundedSupportChatRate = new Map());
+    const nowMs = Date.now();
+    const recent = (rateMap.get(`handoff:${ip}`) || []).filter(
+      (ts) => nowMs - ts < 600_000,
+    );
+    if (recent.length >= 10) {
+      fail(
+        429,
+        "You already sent a support request recently. Our team will get back to you shortly.",
+      );
+    }
+    recent.push(nowMs);
+    rateMap.set(`handoff:${ip}`, recent);
+
+    const b = await body();
+    const email = requireEmail(b.email, "email");
+    const name = str(b.name).trim().slice(0, 100);
+    const phone = str(b.phone).trim().slice(0, 30);
+    const requestType = b.type === "call" ? "call" : "person";
+    const pageUrl = str(b.page_url).trim().slice(0, 300);
+    const incomingTicketId = str(b.ticket_id).trim().slice(0, 40);
+    const rawMessages = Array.isArray(b.messages) ? b.messages : [];
+    const cleanMessages = rawMessages
+      .filter((m) => m && typeof m.text === "string" && m.text.trim())
+      .slice(-30)
+      .map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        text: str(m.text).trim().slice(0, 1500),
+        time: str(m.time).trim().slice(0, 24),
+      }));
+
+    const storedEmailCfg = await db.get("settings", "email_config");
+    const notifyTo = (
+      str(storedEmailCfg?.support_notify_email) ||
+      env("SUPPORT_NOTIFY_EMAIL") ||
+      "hardikrabari99099@gmail.com"
+    )
+      .trim()
+      .toLowerCase();
+
+    const transcriptText =
+      cleanMessages.length > 0
+        ? cleanMessages
+            .map(
+              (m) =>
+                `${m.role === "assistant" ? "AI" : name || "Visitor"}: ${m.text}`,
+            )
+            .join("\n")
+        : "Visitor clicked Talk to a person immediately.";
+
+    const maybeUser = await currentUser().catch(() => null);
+    let existingTicket = incomingTicketId
+      ? await db.get("support_tickets", incomingTicketId)
+      : null;
+    if (
+      existingTicket &&
+      str(existingTicket.user_email).toLowerCase() !== email
+    ) {
+      existingTicket = null;
+    }
+
+    const ticket = existingTicket
+      ? {
+          ...existingTicket,
+          user_name: name || existingTicket.user_name,
+          user_phone: phone || existingTicket.user_phone || "",
+          source:
+            requestType === "call" ? "live_chat_call" : "live_chat_person",
+          category:
+            requestType === "call" ? "Call Request" : "Live Chat Handoff",
+          subject:
+            requestType === "call"
+              ? "Callback requested via Chat with us"
+              : "Talk to a person requested via Chat with us",
+          message: transcriptText.slice(0, 4000),
+          chat_transcript: cleanMessages,
+          updated_at: now(),
+        }
+      : {
+          id: `TK-${Date.now().toString().slice(-6)}`,
+          user_id: maybeUser?.id || null,
+          user_email: email,
+          user_name: name || email.split("@")[0],
+          user_phone: phone,
+          source:
+            requestType === "call" ? "live_chat_call" : "live_chat_person",
+          category:
+            requestType === "call" ? "Call Request" : "Live Chat Handoff",
+          subject:
+            requestType === "call"
+              ? "Callback requested via Chat with us"
+              : "Talk to a person requested via Chat with us",
+          message: transcriptText.slice(0, 4000),
+          chat_transcript: cleanMessages,
+          admin_note: "",
+          status: "Pending",
+          date: now().slice(0, 10),
+          created_at: now(),
+        };
+
+    await db.put("support_tickets", ticket);
+
+    const { sendSupportHandoffEmail } = await import("./mailer");
+    const mailRes = await sendSupportHandoffEmail({
+      to: notifyTo,
+      customerEmail: email,
+      customerName: name || ticket.user_name,
+      customerPhone: phone,
+      requestType,
+      ticketId: ticket.id,
+      messages: cleanMessages,
+      pageUrl,
+      config: storedEmailCfg,
+      origin: url.origin,
+    });
+
+    await appendEmailLog({
+      trigger:
+        requestType === "call"
+          ? "support_call_request"
+          : "support_talk_to_person",
+      to: notifyTo,
+      subject: mailRes.subject || ticket.subject,
+      status: mailRes.sent ? "sent" : "failed",
+      error: mailRes.reason || "",
+      message_id: mailRes.messageId || "",
+      accepted: mailRes.accepted || [],
+      provider: mailRes.provider || "gmail",
+      from: mailRes.from || "",
+    });
+
+    const replyMessage =
+      requestType === "call"
+        ? "I've passed this to our support team. A person will reply here and follow up with you by email, usually within one business day. You asked for a call, so someone from the team will get in touch to arrange it."
+        : "I've passed this to our support team. A person will reply here and follow up with you by email, usually within one business day.";
+
+    return json({
+      ok: true,
+      ticket_id: ticket.id,
+      request_type: requestType,
+      reply_message: replyMessage,
+    });
   }
   if (is("GET", "/admin/tickets")) {
     await currentAdmin();
@@ -7059,7 +7422,7 @@ async function route(request, path) {
   };
   if (is("GET", "/settings")) {
     const doc = await db.get("settings", "site");
-    return publicJson(request, stripSecrets(doc), {
+    return json(stripSecrets(doc), 200, {
       "x-settings-saved": doc ? "true" : "false",
     });
   }
@@ -7069,9 +7432,20 @@ async function route(request, path) {
     delete b._id;
     delete b.email_config;
     delete b.smtp_password;
+    if (b.contact && typeof b.contact === "object" && "upi_id" in b.contact) {
+      b.contact = {
+        ...b.contact,
+        upi_id: str(b.contact.upi_id).trim(),
+      };
+    }
     const old = (await db.get("settings", "site")) || {};
-    const next = { ...old, ...b, id: "site" };
+    const next = {
+      ...mergeSettings(old, b),
+      id: "site",
+      updated_at: now(),
+    };
     await db.put("settings", next);
+    clearServerDbCache("settings");
     if (b.evaluation_risk && typeof b.evaluation_risk === "object") {
       const er = { ...DEFAULT_SETTINGS.evaluation_risk, ...b.evaluation_risk };
       const allAccts = await db.all("trader_accounts");
@@ -7092,7 +7466,7 @@ async function route(request, path) {
       }
     }
     bumpSync("settings");
-    return json(stripSecrets(next));
+    return json(stripSecrets(next), 200, { "x-settings-saved": "true" });
   }
   if (is("DELETE", "/settings")) {
     await currentAdmin();
@@ -7580,8 +7954,18 @@ async function route(request, path) {
   if (is("POST", "/orders/upi")) {
     const b = await body();
     const cust = orderCustomer(b);
-    const utr = str(b.utr).trim();
-    if (!utr) fail(422, "UTR is required");
+    const utr = str(b.utr).trim().toUpperCase().replace(/\s+/g, "");
+    if (
+      !utr ||
+      utr.length < 6 ||
+      utr.length > 40 ||
+      !/^[A-Z0-9_-]+$/.test(utr)
+    ) {
+      fail(
+        422,
+        "Please enter a valid 6–40 character UPI UTR / reference number",
+      );
+    }
     const site = await db.get("settings", "site");
     const upiId = str(site?.contact?.upi_id).trim() || "indifunded@upi";
     const existingOrderId = str(b.order_id).trim();
@@ -7595,7 +7979,7 @@ async function route(request, path) {
         const updatedOrder = {
           ...existingOrder,
           payment_method: "upi",
-          upi_id: existingOrder.upi_id || upiId,
+          upi_id: upiId || existingOrder.upi_id,
           utr,
           status: "pending_verification",
           updated_at: now(),
@@ -7883,7 +8267,8 @@ async function route(request, path) {
     }
     const site = await db.get("settings", "site");
     const { upiLink } = await buildUpiQrPayload({
-      upiId: order.upi_id || site?.contact?.upi_id || "indifunded@upi",
+      upiId:
+        str(site?.contact?.upi_id).trim() || order.upi_id || "indifunded@upi",
       brandName: site?.brand?.name || "IndiFunded",
       amount: order.amount,
       note: `IndiFunded ${order.plan_name || "Challenge"}`,

@@ -30,6 +30,10 @@ import {
   TrendingUp,
 } from "lucide-react";
 import PayoutRequest from "./PayoutRequest";
+import DrawdownSimulator from "../components/DrawdownSimulator";
+import AgreementPreview from "../components/AgreementPreview";
+import CompanyVerificationCard from "../components/CompanyVerificationCard";
+import PayoutSpeedTracker from "../components/PayoutSpeedTracker";
 
 const iconLibrary = {
   Scale: <Scale />,
@@ -71,6 +75,9 @@ export function About() {
             <p className="text-sm text-[var(--muted)] mt-3 leading-relaxed">{x.d}</p>
           </div>
         ))}
+      </div>
+      <div className="mt-14">
+        <CompanyVerificationCard />
       </div>
       <div className="glass-card p-10 md:p-14 mt-16 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div>
@@ -364,6 +371,18 @@ export function Rules() {
           className="px-4 py-2 rounded-full text-xs font-mono uppercase tracking-wider border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
         >
           Instant / 1-Step
+        </a>
+        <a
+          href="#drawdown-simulator"
+          className="px-4 py-2 rounded-full text-xs font-mono uppercase tracking-wider border border-[var(--accent)] bg-[var(--bg-1)] text-[var(--accent)] hover:bg-[var(--bg-2)] transition-colors"
+        >
+          Drawdown Simulator
+        </a>
+        <a
+          href="#agreement-preview"
+          className="px-4 py-2 rounded-full text-xs font-mono uppercase tracking-wider border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent)] transition-colors"
+        >
+          Agreement &amp; SLA
         </a>
       </div>
 
@@ -729,6 +748,11 @@ export function Rules() {
         </div>
       )}
 
+      <div className="mt-14 space-y-10 scroll-mt-24">
+        <DrawdownSimulator />
+        <AgreementPreview />
+      </div>
+
       <div className="mt-12 pt-8 border-t border-[var(--border)] flex flex-wrap items-center gap-3 text-xs font-mono">
         <Link
           to="/challenges"
@@ -797,6 +821,14 @@ export function Payouts() {
           )}
         </div>
       )}
+
+      <section className="container-xl pb-12">
+        <PayoutSpeedTracker />
+      </section>
+
+      <section className="container-xl pb-12">
+        <AgreementPreview />
+      </section>
 
       <section className="container-xl pb-20">
         <div className="glass-card p-6 md:p-10 space-y-6">
@@ -993,6 +1025,9 @@ function formatBlogDate(raw) {
   });
 }
 
+/**
+ * @param {{ initialBlogs?: any[] | undefined }} [props]
+ */
 export function Blog({ initialBlogs } = {}) {
   const { syncVersion } = useSettings();
   const [blogs, setBlogs] = useState(() =>
@@ -1065,6 +1100,9 @@ export function Blog({ initialBlogs } = {}) {
   );
 }
 
+/**
+ * @param {{ initialBlog?: any | undefined }} [props]
+ */
 export function BlogDetail({ initialBlog } = {}) {
   const { syncVersion } = useSettings();
   const { slug } = useParams();

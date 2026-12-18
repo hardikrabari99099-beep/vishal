@@ -39,6 +39,8 @@ import {
   ChevronDown,
   Smartphone,
 } from "lucide-react";
+import DrawdownSimulator from "../components/DrawdownSimulator";
+import AgreementPreview from "../components/AgreementPreview";
 
 export default function Challenges() {
   const [plans, setPlans] = useState(DEFAULT_PLANS);
@@ -71,6 +73,7 @@ export default function Challenges() {
   const [showUpiApps, setShowUpiApps] = useState(false);
   const [utr, setUtr] = useState("");
   const [submittingUtr, setSubmittingUtr] = useState(false);
+  const [rzpBusy, setRzpBusy] = useState(false);
   const pollRef = useRef(null);
   const [searchParams] = useSearchParams();
   useReveal([plans, fundingCfg, programFilter, subType]);
@@ -294,11 +297,72 @@ export default function Challenges() {
     }
   };
 
+  const openRazorpayGateway = async () => {
+    if (rzpBusy) return;
+    setRzpBusy(true);
+    try {
+      const co =
+        qr?.razorpay_order_id && qr?.key_id
+          ? {
+              order_id: qr.order_id,
+              razorpay_order_id: qr.razorpay_order_id,
+              key_id: qr.key_id,
+              amount_paise: qr.amount_paise,
+              customer: qr.customer,
+              description: qr.description,
+            }
+          : (
+              await api.post("/orders/razorpay/checkout-order", {
+                ...buildOrderPayload(),
+                order_id: qr?.order_id,
+              })
+            ).data;
+
+      await openUpiCheckout(
+        co,
+        async (rsp) => {
+          try {
+            await api.post("/orders/razorpay/verify", {
+              razorpay_order_id: rsp.razorpay_order_id,
+              razorpay_payment_id: rsp.razorpay_payment_id,
+              razorpay_signature: rsp.razorpay_signature,
+            });
+            clearInterval(pollRef.current);
+            setStep(3);
+            toast.success("Payment successful!");
+          } catch (e) {
+            toast.error(
+              formatApiError(e.response?.data?.detail) ||
+                "Payment could not be verified. Contact support with your payment ID.",
+            );
+          } finally {
+            setRzpBusy(false);
+          }
+        },
+        () => {
+          setRzpBusy(false);
+          toast.message("Payment checkout closed. You can retry or scan the QR.");
+        },
+        (errMsg) => {
+          setRzpBusy(false);
+          toast.error(errMsg || "Payment failed. Please retry or use UPI QR.");
+        },
+      );
+    } catch (e) {
+      setRzpBusy(false);
+      toast.error(
+        formatApiError(e?.response?.data?.detail) ||
+          e?.message ||
+          "Could not start Razorpay checkout. Please scan the UPI QR below.",
+      );
+    }
+  };
+
   const submitUtrPayment = async (e) => {
     e?.preventDefault?.();
-    const cleanUtr = utr.trim();
-    if (cleanUtr.length < 6) {
-      toast.error("Please enter a valid UPI UTR / transaction reference");
+    const cleanUtr = utr.trim().toUpperCase().replace(/\s+/g, "");
+    if (cleanUtr.length < 6 || cleanUtr.length > 40 || !/^[A-Z0-9_-]+$/.test(cleanUtr)) {
+      toast.error("Please enter a valid 6–40 character UPI UTR / reference number");
       return;
     }
     try {
@@ -326,20 +390,27 @@ export default function Challenges() {
     }
   };
 
+  const qrOrderId = qr?.order_id || "";
+  const qrPaymentMode = qr?.payment_mode || "";
+  const qrRazorpayOrderId = qr?.razorpay_order_id || "";
+
   useEffect(() => {
-    if (step !== 2 || !qr?.order_id) return undefined;
+    const shouldPoll =
+      step === 2 &&
+      Boolean(qrOrderId) &&
+      (qrPaymentMode === "razorpay_qr" || Boolean(qrRazorpayOrderId));
+    if (!shouldPoll) return undefined;
     pollRef.current = setInterval(async () => {
       if (typeof document !== "undefined" && document.hidden) return;
       try {
-        const { data } = await api.get(
-          `/orders/razorpay/status/${qr.order_id}`,
-        );
+        const { data } = await api.get(`/orders/razorpay/status/${qrOrderId}`);
         if (data.paid) {
           clearInterval(pollRef.current);
           setStep(3);
-        } else if (data.upi_link && data.upi_link !== qr.upi_link) {
+          toast.success("Payment confirmed!");
+        } else if (data.upi_link) {
           setQr((prev) =>
-            prev
+            prev && prev.upi_link !== data.upi_link
               ? {
                   ...prev,
                   upi_link: data.upi_link,
@@ -353,7 +424,7 @@ export default function Challenges() {
       }
     }, 5000);
     return () => clearInterval(pollRef.current);
-  }, [step, qr]);
+  }, [step, qrOrderId, qrPaymentMode, qrRazorpayOrderId]);
 
   useEffect(() => {
     if (!buying && pollRef.current) clearInterval(pollRef.current);
@@ -965,6 +1036,12 @@ export default function Challenges() {
         </div>
       </section>
 
+      {/* INTERACTIVE DRAWDOWN & PAYOUT SIMULATOR + AGREEMENT PREVIEW */}
+      <section className="container-xl mt-16 space-y-10">
+        <DrawdownSimulator />
+        <AgreementPreview />
+      </section>
+
       {/* CHECKOUT DIALOG */}
       <Dialog open={!!buying} onOpenChange={(o) => !o && setBuying(null)}>
         <DialogContent
@@ -1156,34 +1233,67 @@ export default function Challenges() {
           {step === 2 && (
             <div className="space-y-5">
               <div
-                className="rounded-2xl overflow-hidden border border-[var(--border-hi)] bg-[var(--bg-1)] p-6"
+                className="rounded-2xl overflow-hidden border border-[var(--border-hi)] bg-[var(--bg-1)] p-5 sm:p-6"
                 data-testid="razorpay-qr-box"
               >
                 <div className="text-center text-xs uppercase tracking-widest font-mono text-[var(--muted-2)] mb-4">
-                  Scan &amp; pay with any UPI app
+                  {qr?.razorpay_configured
+                    ? "Pay instantly via Razorpay or scan UPI QR"
+                    : "Scan & pay with any UPI app"}
                 </div>
 
-                <div className="bg-white rounded-xl p-4 w-full max-w-[18rem] sm:max-w-[22rem] mx-auto">
+                {/* Primary Razorpay Gateway button when configured */}
+                {qr?.razorpay_configured && (
+                  <div className="mb-4">
+                    <button
+                      type="button"
+                      disabled={rzpBusy}
+                      onClick={openRazorpayGateway}
+                      className="btn-amber w-full rounded-full px-6 py-3.5 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                      data-testid="pay-with-razorpay-upi"
+                    >
+                      {rzpBusy ? (
+                        <>
+                          <Loader2 className="animate-spin" size={16} />
+                          Opening Razorpay Checkout…
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck size={16} />
+                          Pay Online via Razorpay (UPI / Card / NetBanking)
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                <div className="bg-white rounded-xl p-4 w-full max-w-[17rem] sm:max-w-[20rem] mx-auto">
                   {(() => {
                     const proxySrc =
                       qr?.qr_proxy_url ||
                       (qr?.order_id
                         ? `/api/orders/razorpay/qr-image/${qr.order_id}`
                         : "");
+                    const isRemoteRzpPage =
+                      typeof qr?.qr_image === "string" &&
+                      qr.qr_image.startsWith("https://");
+                    const primarySrc =
+                      qr?.qr_data_url ||
+                      (isRemoteRzpPage && proxySrc ? proxySrc : qr?.qr_image) ||
+                      proxySrc ||
+                      "";
                     const activeQrSrc = qrImgProxyTried
-                      ? proxySrc
-                      : qr?.qr_data_url || qr?.qr_image || "";
+                      ? proxySrc || qr?.qr_image || ""
+                      : primarySrc;
                     const externalQrUrl =
                       qr?.qr_external_url ||
-                      (typeof qr?.qr_image === "string" &&
-                      qr.qr_image.startsWith("https://")
-                        ? qr.qr_image
-                        : "");
+                      (isRemoteRzpPage ? qr.qr_image : "");
+
                     if (activeQrSrc && !qrImgFailed) {
                       return (
                         <img
                           src={activeQrSrc}
-                          alt="Razorpay UPI QR"
+                          alt="UPI Payment QR Code"
                           onError={() => {
                             if (
                               !qrImgProxyTried &&
@@ -1195,32 +1305,44 @@ export default function Challenges() {
                               setQrImgFailed(true);
                             }
                           }}
-                          className="w-full max-w-[16rem] sm:max-w-[20rem] aspect-square object-contain mx-auto"
+                          className="w-full max-w-[15rem] sm:max-w-[18rem] aspect-square object-contain mx-auto"
                           data-testid="razorpay-qr-img"
                         />
                       );
                     }
                     return (
-                      <div className="w-full max-w-[16rem] sm:max-w-[20rem] aspect-square mx-auto grid place-items-center text-center px-6 text-slate-700">
+                      <div className="w-full max-w-[15rem] sm:max-w-[18rem] aspect-square mx-auto grid place-items-center text-center px-5 text-slate-700">
                         {qrImgFailed ? (
                           <div className="space-y-3 text-xs">
                             <div className="font-semibold text-slate-900">
                               QR image could not be loaded
                             </div>
                             <div>
-                              Use &ldquo;Pay with your UPI app&rdquo; below to
-                              complete payment securely.
+                              Use the Razorpay button above, copy the UPI ID
+                              below, or retry loading the QR.
                             </div>
-                            {externalQrUrl && (
-                              <a
-                                href={externalQrUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-block rounded-full bg-slate-900 text-white px-4 py-2 font-semibold hover:bg-slate-800"
+                            <div className="flex flex-wrap justify-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQrImgFailed(false);
+                                  setQrImgProxyTried(true);
+                                }}
+                                className="rounded-full bg-slate-900 text-white px-4 py-2 font-semibold hover:bg-slate-800 cursor-pointer"
                               >
-                                Open Razorpay QR Page
-                              </a>
-                            )}
+                                Retry QR
+                              </button>
+                              {externalQrUrl && (
+                                <a
+                                  href={externalQrUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-block rounded-full border border-slate-300 text-slate-900 px-4 py-2 font-semibold hover:bg-slate-100"
+                                >
+                                  Open Razorpay QR
+                                </a>
+                              )}
+                            </div>
                           </div>
                         ) : (
                           <Loader2
@@ -1233,11 +1355,11 @@ export default function Challenges() {
                   })()}
                 </div>
 
-                <div className="bg-[var(--bg-2)] rounded-xl px-5 py-5 text-center mt-4">
+                <div className="bg-[var(--bg-2)] rounded-xl px-5 py-4 text-center mt-4">
                   <div className="text-[10px] uppercase tracking-wider text-[var(--muted-2)] font-mono mb-1">
-                    Amount to Pay
+                    Exact Amount to Pay
                   </div>
-                  <div className="font-display text-3xl text-[var(--accent)]">
+                  <div className="font-display text-3xl text-[var(--accent)] font-mono tabular-nums">
                     {formatINR(
                       qr?.amount ??
                         (couponInfo
@@ -1252,9 +1374,11 @@ export default function Challenges() {
                     </div>
                   )}
                   {qr?.upi_id && (
-                    <div className="mt-3 flex items-center justify-center gap-2 text-xs font-mono text-[var(--muted)]">
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-[var(--muted)]">
                       <span>UPI ID:</span>
-                      <span className="text-[var(--text)]">{qr.upi_id}</span>
+                      <span className="text-[var(--text)] select-all">
+                        {qr.upi_id}
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
@@ -1263,16 +1387,22 @@ export default function Challenges() {
                             .catch(() => {});
                           toast.success("UPI ID copied");
                         }}
-                        className="text-[var(--accent)] hover:opacity-80 inline-flex items-center gap-1"
+                        className="text-[var(--accent)] hover:opacity-80 inline-flex items-center gap-1 cursor-pointer"
                         aria-label="Copy UPI ID"
                       >
                         <Copy size={12} /> Copy
                       </button>
                     </div>
                   )}
+                  {qr?.order_id && (
+                    <div className="mt-1.5 text-[10px] font-mono text-[var(--muted-2)]">
+                      Order Ref: {qr.order_id.slice(0, 8).toUpperCase()}
+                    </div>
+                  )}
                 </div>
 
-                {(qr?.payment_mode !== "upi_qr" || qr?.razorpay_order_id) && (
+                {(qr?.payment_mode === "razorpay_qr" ||
+                  Boolean(qr?.razorpay_order_id)) && (
                   <div
                     className="mt-4 flex items-center justify-center gap-2 text-[12px] text-[var(--muted)]"
                     data-testid="razorpay-waiting"
@@ -1311,11 +1441,15 @@ export default function Challenges() {
                           type="button"
                           onClick={() => setShowUpiApps((v) => !v)}
                           aria-expanded={showUpiApps}
-                          className="btn-amber w-full rounded-full px-6 py-3.5 text-sm font-semibold inline-flex items-center justify-center gap-2"
+                          className={`${
+                            qr?.razorpay_configured
+                              ? "btn-ghost border border-[var(--border-hi)] hover:border-[var(--accent)]"
+                              : "btn-amber"
+                          } w-full rounded-full px-6 py-3 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer`}
                           data-testid="pay-with-upi"
                         >
                           <Smartphone size={16} />
-                          <span>Continue with UPI</span>
+                          <span>Open UPI App on Mobile</span>
                           <ChevronDown
                             size={16}
                             className={`transition-transform ${showUpiApps ? "rotate-180" : ""}`}
@@ -1329,7 +1463,7 @@ export default function Challenges() {
                           >
                             <div className="flex items-center justify-between text-xs">
                               <span className="font-medium text-[var(--text)]">
-                                Select UPI app to pay directly
+                                Select UPI app (Mobile)
                               </span>
                               <span className="font-mono font-semibold text-[var(--accent)]">
                                 {formatINR(payableAmount)}
@@ -1364,78 +1498,10 @@ export default function Challenges() {
                               </div>
                             )}
 
-                            {(qr?.razorpay_configured ||
-                              qr?.payment_mode !== "upi_qr") && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  try {
-                                    const co =
-                                      qr?.razorpay_order_id && qr?.key_id
-                                        ? {
-                                            order_id: qr.order_id,
-                                            razorpay_order_id:
-                                              qr.razorpay_order_id,
-                                            key_id: qr.key_id,
-                                            amount_paise: qr.amount_paise,
-                                            customer: qr.customer,
-                                            description: qr.description,
-                                          }
-                                        : (
-                                            await api.post(
-                                              "/orders/razorpay/checkout-order",
-                                              {
-                                                ...buildOrderPayload(),
-                                                order_id: qr?.order_id,
-                                              },
-                                            )
-                                          ).data;
-                                    await openUpiCheckout(co, async (rsp) => {
-                                      try {
-                                        await api.post(
-                                          "/orders/razorpay/verify",
-                                          {
-                                            razorpay_order_id:
-                                              rsp.razorpay_order_id,
-                                            razorpay_payment_id:
-                                              rsp.razorpay_payment_id,
-                                            razorpay_signature:
-                                              rsp.razorpay_signature,
-                                          },
-                                        );
-                                        clearInterval(pollRef.current);
-                                        setStep(3);
-                                        toast.success("Payment successful!");
-                                      } catch (e) {
-                                        toast.error(
-                                          formatApiError(
-                                            e.response?.data?.detail,
-                                          ) ||
-                                            "Payment could not be verified. Contact support.",
-                                        );
-                                      }
-                                    });
-                                  } catch (e) {
-                                    toast.error(
-                                      formatApiError(
-                                        e.response?.data?.detail,
-                                      ) ||
-                                        "Could not start UPI payment. Please try again.",
-                                    );
-                                  }
-                                }}
-                                className="btn-ghost w-full rounded-xl px-4 py-2.5 text-xs font-medium inline-flex items-center justify-center gap-2 border border-[var(--border-hi)] hover:border-[var(--accent)]"
-                                data-testid="pay-with-razorpay-upi"
-                              >
-                                <ShieldCheck size={14} /> Open Razorpay UPI
-                                Checkout
-                              </button>
-                            )}
-
-                            <div className="text-[11px] text-[var(--muted-2)] text-center">
-                              Tap any UPI app on mobile to open direct payment
-                              for {formatINR(payableAmount)}. On desktop, scan
-                              the Razorpay QR above.
+                            <div className="text-[11px] text-[var(--muted-2)] text-center leading-relaxed">
+                              Direct UPI app links work on mobile phones with
+                              GPay/PhonePe/Paytm installed. On desktop, scan the
+                              QR above or copy the UPI ID.
                             </div>
                           </div>
                         )}
@@ -1449,15 +1515,15 @@ export default function Challenges() {
                     onSubmit={submitUtrPayment}
                     className="mt-5 pt-4 border-t border-[var(--border)] space-y-3"
                   >
-                    <Label htmlFor="upi-utr-input" className="text-xs text-[var(--muted)]">
-                      After paying via UPI app or QR, enter your 12-digit UPI
-                      UTR / Reference Number
+                    <Label htmlFor="upi-utr-input" className="text-xs text-[var(--text)]">
+                      Completed UPI payment? Enter your 12-digit UTR / Reference
+                      Number
                     </Label>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <Input
                         id="upi-utr-input"
                         value={utr}
-                        onChange={(e) => setUtr(e.target.value)}
+                        onChange={(e) => setUtr(e.target.value.toUpperCase())}
                         placeholder="e.g. 412345678901"
                         className="bg-[var(--bg-2)] border-[var(--border-hi)] font-mono flex-1"
                         data-testid="upi-utr-input"
@@ -1465,10 +1531,10 @@ export default function Challenges() {
                       <button
                         type="submit"
                         disabled={submittingUtr}
-                        className="btn-amber rounded-full px-5 py-2.5 text-xs font-semibold whitespace-nowrap disabled:opacity-60"
+                        className="btn-amber rounded-full px-5 py-2.5 text-xs font-semibold whitespace-nowrap disabled:opacity-60 cursor-pointer"
                         data-testid="upi-utr-submit"
                       >
-                        {submittingUtr ? "Submitting…" : "I Have Paid"}
+                        {submittingUtr ? "Submitting…" : "Confirm Payment"}
                       </button>
                     </div>
                   </form>
@@ -1481,19 +1547,21 @@ export default function Challenges() {
                   />
                   <span>
                     {qr?.payment_mode === "upi_qr"
-                      ? "Scan the UPI QR above using GPay / PhonePe / Paytm, then submit your UTR reference to verify and activate your account."
-                      : "Open GPay / PhonePe / Paytm, scan this QR and pay securely via Razorpay. Keep this window open — your account activates automatically on success."}
+                      ? "Scan the UPI QR above with GPay, PhonePe, or Paytm, then enter your 12-digit UTR reference to verify and activate your account."
+                      : "Pay securely via Razorpay Checkout or scan the QR above. Keep this window open — your account activates automatically upon confirmation."}
                   </span>
                 </div>
               </div>
 
               <div className="flex gap-3">
                 <button
+                  type="button"
                   onClick={() => {
                     clearInterval(pollRef.current);
+                    setRzpBusy(false);
                     setStep(1);
                   }}
-                  className="btn-ghost rounded-full px-5 py-3 text-sm flex-1"
+                  className="btn-ghost rounded-full px-5 py-3 text-sm flex-1 cursor-pointer"
                   data-testid="checkout-back-btn"
                 >
                   Back

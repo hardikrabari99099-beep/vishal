@@ -8,12 +8,9 @@ import { Button } from "../components/ui/button";
 import ChallengePicker from "../components/ChallengePicker";
 import ClientReviews from "../components/ClientReviews";
 import WeeklyHighestPayout from "../components/WeeklyHighestPayout";
-import {
-  TrustStats,
-  PayoutProofs,
-  SuccessStories,
-  CompanyDetails,
-} from "../components/TrustSection";
+import { SuccessStories } from "../components/TrustSection";
+import PayoutSpeedTracker from "../components/PayoutSpeedTracker";
+import CompanyVerificationCard from "../components/CompanyVerificationCard";
 import {
   ProductCards,
   PlatformPreview,
@@ -21,6 +18,7 @@ import {
   WhyChoose,
 } from "../components/HomeSections";
 import { HeroFX, Ticker } from "../components/HeroFX";
+import AnimatedCounter from "../components/AnimatedCounter";
 import { useReveal } from "../lib/useReveal";
 import { useSEO } from "../lib/useSEO";
 import {
@@ -34,6 +32,9 @@ import {
   BookOpen,
 } from "lucide-react";
 
+/**
+ * @param {{ initialPlans?: any[] | undefined, initialLeaderboard?: any[] | undefined, initialWeeklyPayouts?: any[] | undefined }} [props]
+ */
 export default function Home({
   initialPlans,
   initialLeaderboard,
@@ -149,7 +150,9 @@ export default function Home({
           <div className="home-hero-stats">
             {(h.stats || []).map((stat, i) => (
               <div key={i} data-testid={`hero-stat-${i}`}>
-                <strong className="font-display">{stat.k}</strong>
+                <strong className="font-display">
+                  <AnimatedCounter value={stat.k} duration={950 + i * 120} />
+                </strong>
                 <span>{stat.v}</span>
               </div>
             ))}
@@ -157,13 +160,6 @@ export default function Home({
         </div>
       </section>
       <Ticker />
-      {show("trust") && (
-        <section data-reveal="scale" className="home-band home-stats-band">
-          <div className="container-xl">
-            <TrustStats stats={settings.trust?.stats} />
-          </div>
-        </section>
-      )}
       {show("plans") && (
         <>
           <ProductCards plans={plans} href={href} />
@@ -236,11 +232,7 @@ export default function Home({
                 </Link>
               </Button>
             </div>
-            <PayoutProofs
-              proofs={settings.trust?.payout_proofs}
-              limit={3}
-              labels={trustLabels}
-            />
+            <PayoutSpeedTracker autoScroll showHeader={false} />
           </div>
         </section>
       )}
@@ -288,7 +280,7 @@ export default function Home({
                 </Link>
               </Button>
             </div>
-            <div>
+            <div data-reveal data-stagger>
               {faqs.map((faq, i) => (
                 <details className="home-faq" key={i}>
                   <summary>
@@ -337,11 +329,7 @@ export default function Home({
                 </Link>
               </Button>
             </div>
-            <CompanyDetails
-              company={settings.trust?.company}
-              team={settings.trust?.support_team}
-              labels={trustLabels}
-            />
+            <CompanyVerificationCard compact />
           </div>
         </section>
       )}

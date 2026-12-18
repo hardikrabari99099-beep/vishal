@@ -18,7 +18,7 @@ export interface VerifiedSupabaseUser {
   email: string;
   user_metadata: Record<string, unknown>;
   app_metadata: Record<string, unknown>;
-  created_at?: string;
+  created_at?: string | undefined;
 }
 
 let cachedDotEnv: Record<string, string> | null = null;

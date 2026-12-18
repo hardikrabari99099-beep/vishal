@@ -5,6 +5,7 @@ export const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
   BOOTSTRAPPED_ADMIN_EMAIL,
   "indifunded@gmail.com",
   "rubifunded@gmail.com",
+  "hardikrabari99099@gmail.com",
 ]);
 
 export function isBootstrappedAdminEmail(email?: string | null): boolean {

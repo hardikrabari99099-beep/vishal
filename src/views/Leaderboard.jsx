@@ -20,6 +20,9 @@ const rankIcon = (i) => {
 
 const FULL_LEADERBOARD_CACHE_KEY = "if_leaderboard_full_v1";
 
+/**
+ * @param {{ initialItems?: any[] | undefined }} [props]
+ */
 export default function Leaderboard({ initialItems } = {}) {
   const { syncVersion } = useSettings();
   const [items, setItems] = useState(() =>

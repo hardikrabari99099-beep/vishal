@@ -34,11 +34,26 @@ export function broadcastSync(scope = "all") {
   }
 }
 
+function toEpochMs(ts) {
+  if (!ts) return 0;
+  if (typeof ts === "number" && Number.isFinite(ts)) return ts;
+  if (typeof ts === "string") {
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof ts === "object") {
+    if (typeof ts.toMillis === "function") return ts.toMillis();
+    if (typeof ts.seconds === "number") return ts.seconds * 1000;
+  }
+  return 0;
+}
+
 const SettingsContext = createContext({
   settings: DEFAULT_SETTINGS,
   leagueEnabled: null,
   loading: true,
   reload: () => {},
+  applySettings: () => {},
   syncVersion: 0,
 });
 
@@ -82,6 +97,9 @@ function scheduleIdleWork(fn, fallbackMs = 1200) {
   return () => window.clearTimeout(timer);
 }
 
+/**
+ * @param {{ children: any, initialSettings?: any, initialLeagueEnabled?: boolean | null }} props
+ */
 export function SettingsProvider({
   children,
   initialSettings = null,
@@ -123,6 +141,19 @@ export function SettingsProvider({
     }
   }, []);
 
+  const applySettings = useCallback(
+    (nextRaw) => {
+      if (!nextRaw || typeof nextRaw !== "object") return;
+      const merged = mergeSettings(DEFAULT_SETTINGS, nextRaw);
+      setSettings(merged);
+      publishWidgetsConfig(merged.widgets);
+      persistSettingsLocally(nextRaw);
+      setSyncVersion((v) => v + 1);
+      broadcastSync("settings");
+    },
+    [persistSettingsLocally],
+  );
+
   const fetchSettings = useCallback(
     async (force = false) => {
       if (inFlightRef.current && !force) return inFlightRef.current;
@@ -130,8 +161,8 @@ export function SettingsProvider({
         try {
           const apiRes = await api
             .get("/settings", {
-              params: force ? { _refresh: Date.now(), _t: Date.now() } : undefined,
-              headers: force ? { "Cache-Control": "no-cache" } : undefined,
+              params: { _t: Date.now(), ...(force ? { _refresh: 1 } : {}) },
+              headers: { "Cache-Control": "no-cache" },
             })
             .catch(() => null);
 
@@ -140,6 +171,8 @@ export function SettingsProvider({
               ? apiRes.data
               : null;
 
+          const serverSaved = apiRes?.headers?.["x-settings-saved"] === "true";
+
           if (nextRaw && Object.keys(nextRaw).length > 0) {
             const merged = mergeSettings(DEFAULT_SETTINGS, nextRaw);
             setSettings(merged);
@@ -147,23 +180,34 @@ export function SettingsProvider({
             persistSettingsLocally(nextRaw);
           }
 
-          // Hydrate optional Firestore public overrides only when forced, missing SSR settings, or in Admin
+          // Hydrate Firestore public overrides only when the server has no saved settings yet,
+          // or when Firestore has a strictly newer timestamp than the server copy.
           const isAdminPath =
             typeof window !== "undefined" &&
             window.location?.pathname?.startsWith("/admin");
-          if (!isVitestEnv() && (force || !hasInitialSettings || isAdminPath)) {
+          if (!isVitestEnv() && (!serverSaved || force || !hasInitialSettings || isAdminPath)) {
             void import("../lib/firebase")
               .then(({ fetchPublicSiteConfigFromFirestore }) =>
                 fetchPublicSiteConfigFromFirestore({ force }),
               )
               .then((cloudConfig) => {
                 if (!cloudConfig || typeof cloudConfig !== "object") return;
-                const { id: _cid, updatedAt: _uAt, ...cloudFields } = cloudConfig;
+                const { id: _cid, updatedAt: cloudUpdatedAt, ...cloudFields } = cloudConfig;
                 if (Object.keys(cloudFields).length === 0) return;
+
+                if (nextRaw && serverSaved) {
+                  const serverMs = toEpochMs(nextRaw.updated_at);
+                  const cloudMs = toEpochMs(cloudUpdatedAt);
+                  // Keep authoritative server settings unless Firestore is genuinely newer
+                  if (!cloudMs || (serverMs && serverMs >= cloudMs)) {
+                    return;
+                  }
+                }
+
                 const combined = nextRaw
-                  ? apiRes?.headers?.["x-settings-saved"] === "false"
+                  ? serverSaved
                     ? mergeSettings(nextRaw, cloudFields)
-                    : mergeSettings(cloudFields, nextRaw)
+                    : mergeSettings(nextRaw, cloudFields)
                   : cloudFields;
                 const merged = mergeSettings(DEFAULT_SETTINGS, combined);
                 setSettings(merged);
@@ -334,6 +378,7 @@ export function SettingsProvider({
           typeof initialLeagueEnabled === "boolean" ? initialLeagueEnabled : null,
         loading,
         reload,
+        applySettings,
         syncVersion,
       }}
     >

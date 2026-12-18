@@ -49,8 +49,22 @@ import {
 
 const inputCls = "bg-[var(--bg-1)] border-[var(--border-hi)] mt-2";
 
+function toEpochMs(ts) {
+  if (!ts) return 0;
+  if (typeof ts === "number" && Number.isFinite(ts)) return ts;
+  if (typeof ts === "string") {
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof ts === "object") {
+    if (typeof ts.toMillis === "function") return ts.toMillis();
+    if (typeof ts.seconds === "number") return ts.seconds * 1000;
+  }
+  return 0;
+}
+
 export default function AdminSettings() {
-  const { settings, reload } = useSettings();
+  const { settings, reload, applySettings } = useSettings();
   const { loginWithGoogle } = useAuth();
   const [s, setS] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -60,16 +74,30 @@ export default function AdminSettings() {
   useEffect(() => {
     let mounted = true;
     Promise.all([
-      api.get("/settings", { params: { _refresh: Date.now() } }).catch(() => null),
+      api
+        .get("/settings", {
+          params: { _refresh: Date.now() },
+          headers: { "Cache-Control": "no-cache" },
+        })
+        .catch(() => null),
       fetchPublicSiteConfigFromFirestore({ force: true }).catch(() => null),
     ]).then(([response, cloudConfig]) => {
       if (!mounted) return;
+      const serverSaved = response?.headers?.["x-settings-saved"] === "true";
       let combined = response?.data || settings || {};
       if (cloudConfig && typeof cloudConfig === "object") {
-        const { id: _cid, updatedAt: _uAt, ...cloudFields } = cloudConfig;
-        combined = response?.headers?.["x-settings-saved"] === "false"
-          ? mergeSettings(combined, cloudFields)
-          : mergeSettings(cloudFields, combined);
+        const { id: _cid, updatedAt: cloudUpdatedAt, ...cloudFields } = cloudConfig;
+        if (Object.keys(cloudFields).length > 0) {
+          if (!serverSaved) {
+            combined = mergeSettings(combined, cloudFields);
+          } else {
+            const serverMs = toEpochMs(combined.updated_at);
+            const cloudMs = toEpochMs(cloudUpdatedAt);
+            if (cloudMs && (!serverMs || cloudMs > serverMs)) {
+              combined = mergeSettings(combined, cloudFields);
+            }
+          }
+        }
       }
       setS(deepClone(mergeSettings(DEFAULT_SETTINGS, combined)));
     });
@@ -92,15 +120,26 @@ export default function AdminSettings() {
     }
     setSaving(true);
     try {
-      const response = await api.put("/settings", s);
-      const savedData = response.data || s;
-      if (isFirebaseAdminUser()) {
-        await savePublicSiteConfigToFirestore(savedData);
-        setCloudReady(true);
+      const payload = deepClone(s);
+      if (payload.contact && typeof payload.contact === "object" && "upi_id" in payload.contact) {
+        payload.contact.upi_id = String(payload.contact.upi_id || "").trim();
       }
+      const response = await api.put("/settings", payload);
+      const savedData = response.data || payload;
+      let syncedToCloud = false;
+      if (isFirebaseAdminUser()) {
+        try {
+          await savePublicSiteConfigToFirestore(savedData);
+          setCloudReady(true);
+          syncedToCloud = true;
+        } catch {
+          // Server save succeeded; keep going even if optional cloud backup fails
+        }
+      }
+      applySettings?.(savedData);
       setS(deepClone(mergeSettings(DEFAULT_SETTINGS, savedData)));
       toast.success(
-        isFirebaseAdminUser()
+        syncedToCloud
           ? "Settings saved to Cloud Firestore & synced live"
           : "Settings saved & synced live",
       );

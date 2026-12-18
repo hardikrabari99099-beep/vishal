@@ -29,12 +29,12 @@ export default function ScrollProgress() {
 
   return (
     <div
-      className="fixed top-0 left-0 right-0 h-[2px] z-[60] pointer-events-none overflow-hidden"
+      className="fixed top-0 left-0 right-0 h-[2.5px] z-[60] pointer-events-none overflow-hidden"
       data-testid="scroll-progress"
     >
       <div
         ref={barRef}
-        className="h-full w-full origin-left bg-gradient-to-r from-[var(--accent)] via-[#6ee7b7] to-[var(--accent)]"
+        className="h-full w-full origin-left bg-gradient-to-r from-[var(--emerald)] via-[#6ee7b7] to-[var(--accent-hi)] shadow-[0_0_10px_rgba(16,185,129,0.55)]"
         style={{ transform: "scaleX(0)", willChange: "transform" }}
       />
     </div>

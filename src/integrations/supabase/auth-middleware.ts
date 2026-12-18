@@ -89,7 +89,7 @@ export const requireSupabaseAuth = createMiddleware({
     context: {
       supabase,
       userId: data.claims.sub,
-      claims: data.claims,
+      claims: data.claims as Record<string, unknown>,
     },
   });
 });

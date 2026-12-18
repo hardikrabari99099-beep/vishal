@@ -10,7 +10,7 @@ import Showcase3D from "../../components/Showcase3D";
 import { getRouteTransitionClass } from "../../components/MotionSystem";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
-import { api, formatINR, formatApiError } from "../../lib/api";
+import { api, formatINR } from "../../lib/api";
 import {
   LayoutDashboard,
   Wallet,
@@ -30,15 +30,13 @@ import {
   Monitor,
   ChevronDown,
   Plus,
-  MessageSquare,
-  Send,
   ExternalLink,
   Check,
   BookOpen,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import BrandLogo from "../../components/BrandLogo";
+import SupportChatWidget from "../../components/SupportChatWidget";
 import { usePreloadRoutes } from "../../lib/usePreloadRoutes";
 
 const DASHBOARD_PRELOAD_PATHS = [
@@ -121,17 +119,9 @@ export default function UserDashboardLayout() {
   const [acctMenuOpen, setAcctMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
 
   const [dashSummary, setDashSummary] = useState(null);
   const [notifs, setNotifs] = useState([]);
-  const [tickets, setTickets] = useState([]);
-  const [chatForm, setChatForm] = useState({
-    subject: "",
-    message: "",
-    category: "Account",
-  });
-  const [sendingChat, setSendingChat] = useState(false);
 
   const acctMenuRef = useRef(null);
   const notifMenuRef = useRef(null);
@@ -150,7 +140,6 @@ export default function UserDashboardLayout() {
     setAcctMenuOpen(false);
     setNotifOpen(false);
     setUserMenuOpen(false);
-    setChatOpen(false);
   }, [loc.pathname, loc.search]);
 
   useEffect(() => {
@@ -178,14 +167,6 @@ export default function UserDashboardLayout() {
   }, [loadHeaderData]);
 
   useEffect(() => {
-    if (!chatOpen || !user) return;
-    api
-      .get("/me/tickets")
-      .then((r) => setTickets(Array.isArray(r.data) ? r.data : []))
-      .catch(() => {});
-  }, [chatOpen, user]);
-
-  useEffect(() => {
     if (typeof document === "undefined") return;
     const onDocPointerDown = (e) => {
       if (acctMenuRef.current && !acctMenuRef.current.contains(e.target))
@@ -201,7 +182,6 @@ export default function UserDashboardLayout() {
         setAcctMenuOpen(false);
         setNotifOpen(false);
         setUserMenuOpen(false);
-        setChatOpen(false);
       }
     };
     document.addEventListener("pointerdown", onDocPointerDown);
@@ -298,32 +278,6 @@ export default function UserDashboardLayout() {
       setNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
     } catch {
       // ignore
-    }
-  };
-
-  const handleChatSubmit = async (e) => {
-    e.preventDefault();
-    if (
-      chatForm.subject.trim().length < 4 ||
-      chatForm.message.trim().length < 10
-    ) {
-      toast.error(
-        "Please add a subject (min 4 chars) and message (min 10 chars).",
-      );
-      return;
-    }
-    setSendingChat(true);
-    try {
-      const { data } = await api.post("/me/tickets", chatForm);
-      setTickets((prev) => [data, ...prev]);
-      setChatForm({ subject: "", message: "", category: "Account" });
-      toast.success(`Message sent (${data.id})`);
-    } catch (err) {
-      toast.error(
-        formatApiError(err?.response?.data?.detail, "Could not send message"),
-      );
-    } finally {
-      setSendingChat(false);
     }
   };
 
@@ -788,125 +742,8 @@ export default function UserDashboardLayout() {
         </main>
       </div>
 
-      {/* Floating Chat with us Widget */}
-      <div className="fixed bottom-5 right-5 z-40">
-        {chatOpen ? (
-          <div className="w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border-hi)] bg-[var(--bg-1)] shadow-2xl overflow-hidden">
-            <div className="px-4 py-3 bg-[var(--accent)] text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <MessageSquare size={15} />
-                <div>
-                  <div className="text-xs font-semibold">
-                    IndiFunded Trader Desk
-                  </div>
-                  <div className="text-[10px] opacity-85">
-                    Direct support ticket
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setChatOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/15"
-                aria-label="Close support chat"
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <div className="p-3.5 space-y-3 max-h-[380px] overflow-y-auto custom-scrollbar">
-              {tickets.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-                    Recent tickets
-                  </div>
-                  {tickets.slice(0, 3).map((t) => (
-                    <div
-                      key={t.id}
-                      className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-2)] text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-[var(--text)] truncate">
-                          {t.subject}
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--emerald)] shrink-0">
-                          {t.status}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[var(--muted)] mt-1 line-clamp-2">
-                        {t.message}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <form onSubmit={handleChatSubmit} className="space-y-2.5">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-                  Send a message
-                </div>
-                <select
-                  aria-label="Support category"
-                  className="input-dark !py-1.5 !text-xs"
-                  value={chatForm.category}
-                  onChange={(e) =>
-                    setChatForm((f) => ({ ...f, category: e.target.value }))
-                  }
-                >
-                  {["Account", "Trading", "Payouts", "KYC", "Other"].map(
-                    (c) => (
-                      <option key={c}>{c}</option>
-                    ),
-                  )}
-                </select>
-                <input
-                  type="text"
-                  aria-label="Support subject"
-                  placeholder="Subject (min 4 chars)"
-                  className="input-dark !py-1.5 !text-xs"
-                  value={chatForm.subject}
-                  onChange={(e) =>
-                    setChatForm((f) => ({ ...f, subject: e.target.value }))
-                  }
-                />
-                <textarea
-                  rows={3}
-                  aria-label="Support message"
-                  placeholder="How can our desk help you today?"
-                  className="input-dark !min-h-[70px] !py-1.5 !text-xs"
-                  value={chatForm.message}
-                  onChange={(e) =>
-                    setChatForm((f) => ({ ...f, message: e.target.value }))
-                  }
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <Link
-                    to="/app/support"
-                    onClick={() => setChatOpen(false)}
-                    className="text-[11px] text-[var(--muted)] hover:text-[var(--text)] underline"
-                  >
-                    All tickets
-                  </Link>
-                  <button
-                    type="submit"
-                    disabled={sendingChat}
-                    className="btn-amber rounded-xl px-3.5 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
-                  >
-                    <Send size={12} /> {sendingChat ? "Sending…" : "Send"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setChatOpen(true)}
-            className="btn-amber rounded-full px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-2 shadow-xl"
-          >
-            <MessageSquare size={14} /> Chat with us
-          </button>
-        )}
-      </div>
+      {/* Floating AI Chat with us Widget */}
+      {!isTerminalRoute && <SupportChatWidget />}
     </div>
   );
 }

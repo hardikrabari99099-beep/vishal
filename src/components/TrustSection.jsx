@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import { Link } from "@/lib/router-compat";
 import { useSettings } from "../context/SettingsContext";
 import { maskUtr, safeHttps, formatAmount, cleanCompanyId } from "../lib/trust";
@@ -23,53 +22,19 @@ import {
 
 const STAT_ICONS = [Wallet, BadgeCheck, UserCheck, Users];
 
-/** Counts up the numeric part of a value like "₹12,50,000" or "1,240+" once visible. */
+/** Renders formatted trust stat values immediately with zero flash or hydration drift. */
 function CountUp({ value }) {
-  const text = String(value ?? "");
-  const m = text.match(/[\d,]+(\.\d+)?/);
-  const target = m ? Number(m[0].replace(/,/g, "")) : NaN;
-  const [shown, setShown] = useState(isNaN(target) ? text : text.replace(m[0], "0"));
-  const ref = useRef(null);
-  useEffect(() => {
-    if (isNaN(target)) {
-      setShown(text);
-      return;
-    }
-    const el = ref.current;
-    if (!el) return;
-    let raf, start;
-    const run = () => {
-      const step = (t) => {
-        start ??= t;
-        const p = Math.min(1, (t - start) / 1200);
-        const cur = Math.round(target * (1 - Math.pow(1 - p, 3)));
-        setShown(text.replace(m[0], cur.toLocaleString("en-IN")));
-        if (p < 1) raf = requestAnimationFrame(step);
-      };
-      raf = requestAnimationFrame(step);
-    };
-    if (typeof IntersectionObserver === "undefined") {
-      setShown(text);
-      return undefined;
-    }
-    const io = new IntersectionObserver((e) => {
-      if (e[0].isIntersecting) {
-        run();
-        io.disconnect();
-      }
-    });
-    io.observe(el);
-    return () => {
-      io.disconnect();
-      if (raf) cancelAnimationFrame(raf);
-    };
-    // eslint-disable-next-line
-  }, [text]);
-  return <span ref={ref}>{shown}</span>;
+  return <span className="tabular-nums">{String(value ?? "")}</span>;
 }
 
 export function TrustStats({ stats }) {
-  const list = (stats || []).filter((s) => s && s.label);
+  const list = (stats || []).filter((s) => {
+    if (!s || !s.label) return false;
+    const raw = String(s.value ?? "").trim();
+    if (!raw) return false;
+    const numeric = Number(raw.replace(/[^0-9.]/g, ""));
+    return !Number.isFinite(numeric) || numeric > 0;
+  });
   if (!list.length) return null;
   return (
     <div className="trust-stats">
@@ -300,7 +265,6 @@ export default function TrustSection() {
             </Link>
           </div>
         </div>
-        <TrustStats stats={t.stats} />
         {(t.payout_proofs || []).some((p) => p?.enabled !== false && p?.payout_id) && (
           <>
             <h3 className="font-display text-2xl mt-12 mb-5">

@@ -462,7 +462,7 @@ function buildMessageId(senderAddr) {
   return `<${token}.${Date.now()}@${domain}>`;
 }
 
-function buildMailOptions({ cfg, to, subject, text, html }) {
+function buildMailOptions({ cfg, to, subject, text, html, replyToOverride }) {
   const recipient = String(to || "")
     .trim()
     .toLowerCase();
@@ -470,11 +470,19 @@ function buildMailOptions({ cfg, to, subject, text, html }) {
   const cleanSubject = String(subject || "")
     .replace(/[\r\n]+/g, " ")
     .trim();
+  const cleanReplyOverride = String(replyToOverride || "")
+    .replace(/[\r\n]+/g, "")
+    .trim()
+    .toLowerCase();
+  const effectiveReplyTo =
+    cleanReplyOverride && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanReplyOverride)
+      ? cleanReplyOverride
+      : sender.replyTo;
   return {
     sender,
     mailOptions: {
       from: sender.header,
-      ...(sender.replyTo ? { replyTo: sender.replyTo } : {}),
+      ...(effectiveReplyTo ? { replyTo: effectiveReplyTo } : {}),
       to: recipient,
       envelope: {
         from: sender.senderAddr,
@@ -1052,6 +1060,154 @@ export async function sendChallengePassedEmail({
       sent: false,
       reason: errMsg,
       from: resolveAlignedSender(cfg).senderAddr,
+      subject,
+      provider: cfg.provider,
+    };
+  }
+}
+
+export const DEFAULT_SUPPORT_NOTIFY_EMAIL = "hardikrabari99099@gmail.com";
+
+export async function sendSupportHandoffEmail({
+  to = DEFAULT_SUPPORT_NOTIFY_EMAIL,
+  customerEmail,
+  customerName,
+  customerPhone = "",
+  requestType = "person",
+  ticketId = "",
+  messages = [],
+  followUpMessage = "",
+  pageUrl = "",
+  config,
+  origin,
+}) {
+  const cfg = resolveEmailConfig(config);
+  const recipient = String(to || DEFAULT_SUPPORT_NOTIFY_EMAIL)
+    .trim()
+    .toLowerCase();
+  const cleanCustomerEmail = String(customerEmail || "")
+    .replace(/[\r\n]+/g, "")
+    .trim()
+    .toLowerCase();
+  const cleanCustomerName =
+    String(customerName || "")
+      .replace(/[\r\n]+/g, " ")
+      .trim() || "Website Visitor";
+  const cleanPhone = String(customerPhone || "")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+  const cleanPageUrl = String(pageUrl || "")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 300);
+
+  const isCall = requestType === "call";
+  const isFollowUp = requestType === "followup";
+  const actionLabel = isFollowUp
+    ? "New Follow-up Message"
+    : isCall
+      ? "Call Requested"
+      : "Talk to a Person Requested";
+
+  const subject = isFollowUp
+    ? `[IndiFunded Chat] Follow-up from ${cleanCustomerName} (${cleanCustomerEmail})`
+    : isCall
+      ? `[IndiFunded Chat] Call requested — ${cleanCustomerName} (${cleanCustomerEmail})`
+      : `[IndiFunded Chat] Talk to a person — ${cleanCustomerName} (${cleanCustomerEmail})`;
+
+  if (!cfg.smtp_user || !cfg.smtp_password || !recipient) {
+    return {
+      sent: false,
+      reason:
+        "Business Gmail / SMTP credentials are not configured yet (set GMAIL_USER & GMAIL_APP_PASSWORD or save them in Admin > Email).",
+      subject,
+      to: recipient,
+    };
+  }
+
+  const timeIst = new Date().toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+  const safeTranscript = (Array.isArray(messages) ? messages : [])
+    .filter((m) => m && typeof m.text === "string" && m.text.trim())
+    .slice(-25)
+    .map((m) => {
+      const who = m.role === "assistant" ? "AI Assistant" : cleanCustomerName;
+      const ts = m.time ? ` (${String(m.time).slice(0, 20)})` : "";
+      return `${who}${ts}: ${String(m.text).trim().slice(0, 1500)}`;
+    });
+
+  const bodyLines = [
+    `Action: ${actionLabel}`,
+    ticketId ? `Ticket ID: ${ticketId}` : "",
+    `Visitor Name: ${cleanCustomerName}`,
+    `Visitor Email: ${cleanCustomerEmail}`,
+    cleanPhone ? `Phone Number: ${cleanPhone}` : "",
+    cleanPageUrl ? `Page: ${cleanPageUrl}` : "",
+    `Time (IST): ${timeIst}`,
+    "",
+    ...(followUpMessage
+      ? [`Latest Message from Visitor:`, followUpMessage.trim(), ""]
+      : []),
+    ...(safeTranscript.length > 0
+      ? ["Chat Conversation:", ...safeTranscript]
+      : ["Chat Conversation: Visitor requested human support right away."]),
+    "",
+    `Reply directly to this email to respond to ${cleanCustomerEmail}.`,
+  ].filter((line) => line !== "");
+
+  const cleanOrigin =
+    origin && !isEphemeralOrigin(origin) ? origin.replace(/\/+$/, "") : "";
+  const ticketsUrl = cleanOrigin ? `${cleanOrigin}/admin/tickets` : "";
+
+  try {
+    const html = buildHtmlEmail({
+      title: subject,
+      preheader: `${actionLabel} by ${cleanCustomerName} (${cleanCustomerEmail})`,
+      bodyLines,
+      ctaLabel: ticketsUrl ? "Open Admin Tickets" : "",
+      ctaUrl: ticketsUrl,
+      footerNote:
+        "Live Support Chat handoff alert from IndiFunded. Reply directly to email the visitor.",
+    });
+    const text = ticketsUrl
+      ? `${bodyLines.join("\n")}\n\nAdmin Tickets: ${ticketsUrl}`
+      : bodyLines.join("\n");
+
+    const { sender, mailOptions } = buildMailOptions({
+      cfg,
+      to: recipient,
+      subject,
+      text,
+      html,
+      replyToOverride: cleanCustomerEmail,
+    });
+    const { info, portUsed } = await sendMailWithFallback(cfg, mailOptions);
+    const { accepted, rejected } = assertAcceptedRecipient(info, recipient);
+    return {
+      sent: true,
+      messageId: info.messageId,
+      accepted,
+      rejected,
+      response: info.response || "",
+      from: sender.senderAddr,
+      to: recipient,
+      replyTo: cleanCustomerEmail,
+      subject,
+      provider: cfg.provider,
+      portUsed,
+    };
+  } catch (err) {
+    const reason = formatSmtpError(err, cfg);
+    console.warn("[mailer] Support handoff email failed:", reason);
+    return {
+      sent: false,
+      reason,
+      from: resolveAlignedSender(cfg).senderAddr,
+      to: recipient,
       subject,
       provider: cfg.provider,
     };

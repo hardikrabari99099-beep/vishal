@@ -16,55 +16,129 @@ const candles = Array.from({ length: 22 }, (_, i) => {
   return { x: 20 + i * 27, y: base, h: 18 + ((i * 7) % 26), up };
 });
 
+const equityLinePath = `M20 ${candles[0].y} ${candles.map((c) => `L${c.x + 5} ${c.y}`).join(" ")}`;
+const apexCandle = candles[candles.length - 1];
+
+const HERO_SPARKS = [
+  { left: "12%", size: 4, dur: "7.2s", delay: "-1.1s", gold: false },
+  { left: "24%", size: 3, dur: "8.8s", delay: "-4.3s", gold: true },
+  { left: "36%", size: 5, dur: "6.6s", delay: "-2.4s", gold: false },
+  { left: "49%", size: 3, dur: "9.4s", delay: "-5.7s", gold: true },
+  { left: "61%", size: 4, dur: "7.8s", delay: "-0.8s", gold: false },
+  { left: "73%", size: 5, dur: "6.9s", delay: "-3.6s", gold: true },
+  { left: "84%", size: 3, dur: "8.2s", delay: "-6.1s", gold: false },
+  { left: "92%", size: 4, dur: "7.5s", delay: "-2.0s", gold: true },
+];
+
 export function HeroFX() {
+  const [heroRef, heroPaused] = useOffscreenPause();
   return (
-    <div className="hero-fx" aria-hidden="true">
-      <div className="hero-grid parallax-layer" data-parallax="0.06" />
-      <span className="hero-orb hero-orb-a parallax-layer" data-parallax="-0.14" />
-      <span className="hero-orb hero-orb-b parallax-layer" data-parallax="0.16" />
+    <div
+      ref={heroRef}
+      className={`hero-fx ${heroPaused ? "is-fx-paused" : ""}`}
+      aria-hidden="true"
+    >
+      <div className="hero-aurora" />
+      <div className="hero-scanline" />
+      <div className="hero-grid" />
+      <span className="hero-orb hero-orb-a" />
+      <span className="hero-orb hero-orb-b" />
+      <div className="hero-sparks">
+        {HERO_SPARKS.map((sp, idx) => (
+          <span
+            key={idx}
+            className={`hero-spark ${sp.gold ? "is-gold" : ""}`}
+            style={{
+              left: sp.left,
+              width: `${sp.size}px`,
+              height: `${sp.size}px`,
+              animationDuration: sp.dur,
+              animationDelay: sp.delay,
+            }}
+          />
+        ))}
+      </div>
       <svg
-        className="hero-chart parallax-layer"
-        data-parallax="0.08"
+        className="hero-chart"
         viewBox="0 0 620 200"
         preserveAspectRatio="none"
       >
         <defs>
           <linearGradient id="hfill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="currentColor" stopOpacity=".35" />
+            <stop offset="0" stopColor="currentColor" stopOpacity=".42" />
             <stop offset="1" stopColor="currentColor" stopOpacity="0" />
           </linearGradient>
+          <linearGradient id="hbeam" x1="0%" x2="100%" y1="0%" y2="0%">
+            <stop offset="0%" stopColor="#10b981" stopOpacity="0.15" />
+            <stop offset="50%" stopColor="#fde68a" stopOpacity="1" />
+            <stop offset="100%" stopColor="#6ee7b7" stopOpacity="0.25" />
+          </linearGradient>
+          <linearGradient id="hbeam2" x1="0%" x2="100%" y1="0%" y2="0%">
+            <stop offset="0%" stopColor="#10b981" stopOpacity="0.05" />
+            <stop offset="50%" stopColor="#34d399" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#fde68a" stopOpacity="0.2" />
+          </linearGradient>
         </defs>
-        {candles.map((c, i) => (
-          <g key={i} className="hero-candle" style={{ animationDelay: `${i * 70}ms` }}>
-            <line x1={c.x + 5} x2={c.x + 5} y1={c.y - 10} y2={c.y + c.h + 10} />
-            <rect x={c.x} y={c.y} width="10" height={c.h} rx="2" className={c.up ? "up" : "down"} />
-          </g>
-        ))}
+        {candles.map((c, i) => {
+          const isPulseCandle = c.up && i % 4 === 0;
+          return (
+            <g
+              key={i}
+              className={`hero-candle ${isPulseCandle ? "hero-candle-live" : ""}`}
+              style={isPulseCandle ? { animationDelay: `${(i * 0.35).toFixed(2)}s` } : undefined}
+            >
+              <line x1={c.x + 5} x2={c.x + 5} y1={c.y - 10} y2={c.y + c.h + 10} />
+              <rect x={c.x} y={c.y} width="10" height={c.h} rx="2" className={c.up ? "up" : "down"} />
+            </g>
+          );
+        })}
         <path
           className="hero-line-fill"
-          d={`M20 ${candles[0].y} ${candles.map((c) => `L${c.x + 5} ${c.y}`).join(" ")} L620 200 L20 200Z`}
+          d={`${equityLinePath} L620 200 L20 200Z`}
           fill="url(#hfill)"
         />
+        <path className="hero-line" d={equityLinePath} />
         <path
-          className="hero-line"
-          d={`M20 ${candles[0].y} ${candles.map((c) => `L${c.x + 5} ${c.y}`).join(" ")}`}
+          className="hero-line-beam"
+          d={equityLinePath}
+          stroke="url(#hbeam)"
+        />
+        <path
+          className="hero-line-beam hero-line-beam-2"
+          d={equityLinePath}
+          stroke="url(#hbeam2)"
+        />
+        <circle
+          className="hero-apex-ring"
+          cx={apexCandle.x + 5}
+          cy={apexCandle.y}
+          r="9"
+        />
+        <circle
+          className="hero-apex-dot"
+          cx={apexCandle.x + 5}
+          cy={apexCandle.y}
+          r="3.8"
         />
       </svg>
-      <div className="hero-float hero-float-1 parallax-layer" data-parallax="-0.12">
+      <div className="hero-float hero-float-1">
+        <span className="hero-float-dot" />
         <TrendingUp />{" "}
         <div>
           <strong>+8.4%</strong>
           <span>Phase target hit</span>
         </div>
       </div>
-      <div className="hero-float hero-float-2 parallax-layer" data-parallax="0.15">
+      <div className="hero-float hero-float-2">
+        <span className="hero-float-dot is-gold" />
         <BadgeIndianRupee />{" "}
         <div>
           <strong>Payout sent</strong>
           <span>Funded trader</span>
         </div>
       </div>
-      <div className="hero-float hero-float-3 parallax-layer" data-parallax="-0.18">
+      <div className="hero-float hero-float-3">
+        <span className="hero-float-dot" />
         <ShieldCheck />{" "}
         <div>
           <strong>Risk capped</strong>

@@ -6,10 +6,8 @@ export const LEGAL_NAME = "BRVS Education Pvt Ltd";
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/assets/aistudio/Teal_Gradient_F_Emblem_03195f4a.png`;
 
 export function normalizeSeoPath(path = "/"): string {
-  const raw = String(path || "/")
-    .split("?")[0]
-    .split("#")[0]
-    .trim();
+  const withoutQuery = String(path || "/").split("?")[0] ?? "";
+  const raw = (withoutQuery.split("#")[0] ?? "").trim();
   if (!raw || raw === "/") return "/";
   const withSlash = raw.startsWith("/") ? raw : `/${raw}`;
   return withSlash.replace(/\/+$/, "") || "/";
@@ -300,7 +298,7 @@ export interface RouteHeadOptions {
   description: string;
   path: string;
   type?: "website" | "article";
-  image?: string;
+  image?: string | undefined;
   noindex?: boolean;
   breadcrumbs?: Array<{ name: string; path: string }>;
   extraSchemas?: Array<Record<string, unknown>>;
