@@ -1876,6 +1876,12 @@ select {
 .home-band {
   padding: 88px 0;
   border-bottom: 1px solid var(--home-line);
+  contain: layout style;
+}
+.home-company-band,
+footer[data-testid="site-footer"] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 520px;
 }
 .home-section-heading {
   display: flex;

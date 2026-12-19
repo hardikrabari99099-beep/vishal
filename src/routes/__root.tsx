@@ -25,6 +25,9 @@ import {
 } from "../components/MotionSystem";
 import { FirestoreErrorBoundary } from "../components/FirestoreErrorBoundary";
 
+const GOOGLE_FONTS_URL =
+  "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -192,6 +195,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           href: "https://fonts.gstatic.com",
           crossOrigin: "anonymous",
         },
+        {
+          rel: "stylesheet",
+          href: GOOGLE_FONTS_URL,
+        },
       ],
     }),
     shellComponent: RootShell,
@@ -226,9 +233,6 @@ function ThemedToaster() {
   );
 }
 
-const GOOGLE_FONTS_URL =
-  "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
-
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const loaderData = Route.useLoaderData();
@@ -243,16 +247,6 @@ function RootComponent() {
       configureSupabasePublicGlobals(supabasePublic);
     }
   }, [supabasePublic]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (document.getElementById("if-google-fonts")) return;
-    const link = document.createElement("link");
-    link.id = "if-google-fonts";
-    link.rel = "stylesheet";
-    link.href = GOOGLE_FONTS_URL;
-    document.head.appendChild(link);
-  }, []);
 
   return (
     <FirestoreErrorBoundary>

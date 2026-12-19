@@ -1,17 +1,33 @@
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Header } from "./Header";
 import { Footer } from "./Footer";
 import AnnouncementBar from "./AnnouncementBar";
 import ScrollProgress from "./ScrollProgress";
 import PageBg3D from "./PageBg3D";
-import SupportChatWidget from "./SupportChatWidget";
 import { Outlet, useLocation } from "@/lib/router-compat";
 import { useSettings } from "../context/SettingsContext";
 import { getRouteTransitionClass } from "./MotionSystem";
+
+const SupportChatWidget = lazy(() => import("./SupportChatWidget"));
 
 export default function Layout() {
   const loc = useLocation();
   const { settings } = useSettings();
   const w = settings.widgets || {};
+  const [mountChat, setMountChat] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => setMountChat(true), {
+        timeout: 2200,
+      });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setMountChat(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col grain relative">
       <a
@@ -32,7 +48,11 @@ export default function Layout() {
         <Outlet />
       </main>
       <Footer />
-      <SupportChatWidget />
+      {mountChat && (
+        <Suspense fallback={null}>
+          <SupportChatWidget />
+        </Suspense>
+      )}
     </div>
   );
 }

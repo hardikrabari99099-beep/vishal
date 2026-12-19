@@ -185,7 +185,10 @@ export function SettingsProvider({
           const isAdminPath =
             typeof window !== "undefined" &&
             window.location?.pathname?.startsWith("/admin");
-          if (!isVitestEnv() && (!serverSaved || force || !hasInitialSettings || isAdminPath)) {
+          if (
+            !isVitestEnv() &&
+            (force || isAdminPath || (!hasInitialSettings && !serverSaved))
+          ) {
             void import("../lib/firebase")
               .then(({ fetchPublicSiteConfigFromFirestore }) =>
                 fetchPublicSiteConfigFromFirestore({ force }),
@@ -328,7 +331,7 @@ export function SettingsProvider({
         sseActiveRef.current = false;
         es = null;
       }
-    }, 1500);
+    }, 3500);
 
     let bc = null;
     if (typeof BroadcastChannel !== "undefined") {

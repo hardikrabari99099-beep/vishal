@@ -9,7 +9,10 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 export default defineConfig({
   // Use Nitro's node-server preset so `vite build` outputs `.output/server/index.mjs`
   // and `vite dev` runs directly on Node.js port 3000 without Netlify local DB emulation.
-  nitro: { preset: "node-server" },
+  nitro: {
+    preset: "node-server",
+    compressPublicAssets: { gzip: true, brotli: true },
+  },
   plugins: [],
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

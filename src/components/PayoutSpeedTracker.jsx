@@ -156,7 +156,7 @@ export default function PayoutSpeedTracker({
   useEffect(() => {
     let active = true;
     api
-      .get("/weekly-payouts")
+      .get("/weekly-highest-payouts")
       .then((res) => {
         if (!active) return;
         const rows = Array.isArray(res?.data) ? res.data : res?.data?.items || [];
