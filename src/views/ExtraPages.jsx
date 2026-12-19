@@ -24,7 +24,7 @@ import {
   VideoOff,
   Loader2,
 } from "lucide-react";
-import { SuccessStories } from "../components/TrustSection";
+import { PayoutProofs, SuccessStories } from "../components/TrustSection";
 import CompanyVerificationCard from "../components/CompanyVerificationCard";
 import AgreementPreview from "../components/AgreementPreview";
 import PayoutSpeedTracker from "../components/PayoutSpeedTracker";
