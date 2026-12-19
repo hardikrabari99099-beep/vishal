@@ -148,5 +148,36 @@ describe("Business Gmail & Mailer", () => {
         smtp_port: 587,
       }),
     ).toContain("587");
+    expect(
+      formatSmtpError(new Error("ETIMEDOUT"), {
+        provider: "gmail",
+        smtp_host: "smtp.gmail.com",
+        smtp_port: 465,
+      }),
+    ).toContain("Resend API");
+  });
+
+  it("supports Resend and Brevo HTTPS (port 443) providers without exposing API keys", () => {
+    const resendSafe = sanitizeEmailConfigForAdmin({
+      provider: "resend",
+      from_email: "support@indifunded.com",
+      smtp_password: "re_test_key_12345",
+    });
+    expect(resendSafe.smtp_host).toBe("api.resend.com");
+    expect(resendSafe.smtp_port).toBe(443);
+    expect(resendSafe.has_password).toBe(true);
+    expect(resendSafe.configured).toBe(true);
+    expect("smtp_password" in resendSafe).toBe(false);
+
+    const brevoSafe = sanitizeEmailConfigForAdmin({
+      provider: "brevo",
+      from_email: "support@indifunded.com",
+      smtp_password: "xkeysib-test-key-12345",
+    });
+    expect(brevoSafe.smtp_host).toBe("api.brevo.com");
+    expect(brevoSafe.smtp_port).toBe(443);
+    expect(brevoSafe.has_password).toBe(true);
+    expect(brevoSafe.configured).toBe(true);
+    expect("smtp_password" in brevoSafe).toBe(false);
   });
 });

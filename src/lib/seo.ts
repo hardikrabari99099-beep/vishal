@@ -1,9 +1,59 @@
 import { DEFAULT_SETTINGS } from "./default-settings";
 
-export const SITE_URL = "https://www.indifunded.com";
+export const SITE_URL = "https://indifunded.com";
 export const SITE_NAME = "IndiFunded";
 export const LEGAL_NAME = "BRVS Education Pvt Ltd";
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/assets/aistudio/Teal_Gradient_F_Emblem_03195f4a.png`;
+
+export const HOME_SEO_METADATA = {
+  title: "Indian Prop Trading Firm | NIFTY Funding – IndiFunded",
+  description:
+    "Explore IndiFunded's NIFTY and BANK NIFTY trading programs, Instant Funding, 1-Step and 2-Step challenges, trading rules and INR payout terms.",
+  path: "/",
+};
+
+export const HOME_SEO_FAQS: Array<{ q: string; a: string }> = [
+  {
+    q: "What is a prop trading firm in India?",
+    a: "A prop trading firm (proprietary trading firm) allocates trading capital to skilled traders who follow defined risk rules and share a percentage of net profits. IndiFunded, operated by BRVS Education Pvt Ltd in Surat, Gujarat, offers INR-denominated evaluation challenges and instant funding programs tailored to Indian stock market traders.",
+  },
+  {
+    q: "How does a funded trading account work in India?",
+    a: "Traders select an INR account size, pay a one-time fee via UPI with no recurring monthly subscription, and trade within published profit targets and drawdown limits. Once you pass an evaluation (or start directly on Instant Funding) and complete KYC verification, you become eligible for profit-share payouts in INR.",
+  },
+  {
+    q: "Can I trade NIFTY options through IndiFunded?",
+    a: "Yes. IndiFunded Classic Challenge evaluations focus specifically on NIFTY and BANK NIFTY intraday option buying, where targets are measured in net option premium points (550 to 1,000 points depending on plan). Funded Classic accounts and Track 02 accounts support eligible NSE/BSE instruments under the published risk rules.",
+  },
+  {
+    q: "What is Instant Funding?",
+    a: "Instant Funding (Track 02 · Program A) lets traders start on a funded account from ₹50,000 to ₹10,00,000 without completing an evaluation profit target. It applies a 3% daily loss limit, a 5% trailing drawdown (Intraday or End-of-Day), a 3% permanent profit buffer, and offers an 80% bi-weekly or 90% monthly profit split.",
+  },
+  {
+    q: "What is the difference between 1-Step and 2-Step challenges?",
+    a: "In proprietary trading, a 1-Step challenge requires passing a single evaluation phase, whereas a 2-Step challenge requires clearing two sequential profit-target phases. IndiFunded currently offers streamlined options—our 1-Step Challenge (10% profit target, minimum 3 trading days, no time limit, 80% profit split), Classic Challenges (70% split), and Instant Funding—rather than a 2-Step evaluation plan.",
+  },
+  {
+    q: "What are the trading rules for IndiFunded?",
+    a: "Rules vary by track and are published transparently on the Rules page before you pay. Classic Challenges trade NIFTY and BANK NIFTY intraday option buying with a 20% max drawdown once funded, Instant Funding enforces a 3% daily loss limit and 5% trailing drawdown, and 1-Step requires a 10% target with at least 3 active trading days and no maximum time limit.",
+  },
+  {
+    q: "How do IndiFunded payouts work?",
+    a: "Eligible traders submit a withdrawal request from their dashboard once profit and rule checks are met. IndiFunded targets payout processing within 24 hours of profit verification via verified Indian banking rails—UPI, IMPS, or NEFT—subject to the payout schedule of your chosen track.",
+  },
+  {
+    q: "What are the profit-sharing terms?",
+    a: "IndiFunded Classic Challenge traders keep 70% of net funded profits (30% goes to IndiFunded). On Track 02, 1-Step Funded accounts offer an 80% trader profit split, and Instant Funding offers an 80% bi-weekly or 90% monthly profit split with no hidden recurring fees.",
+  },
+  {
+    q: "How can I verify IndiFunded payout information?",
+    a: "Visitors can check published payout records in the Payout Speed Tracker on the homepage and Payouts page, or enter any Payout ID on the Verify Payout page (/verify-payout). For privacy, public payout proofs display only the last 4 characters of the bank UTR reference.",
+  },
+  {
+    q: "Is IndiFunded a stockbroker or a simulated trading platform?",
+    a: "IndiFunded is not a retail stockbroker, investment advisor, or portfolio manager. Evaluation accounts operate in a simulated trading environment inside the IndiFunded Web Terminal for skill assessment, while funded accounts are governed by profit-share agreements (and Classic rules also reference broker-supported execution on Zerodha, Angel One, Dhan, Upstox, or ATS).",
+  },
+];
 
 export function normalizeSeoPath(path = "/"): string {
   const withoutQuery = String(path || "/").split("?")[0] ?? "";

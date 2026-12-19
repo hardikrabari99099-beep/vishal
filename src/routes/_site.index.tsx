@@ -1,12 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import Home from "@/views/Home";
-import { DEFAULT_SETTINGS } from "@/lib/default-settings";
-import { buildFaqSchema, buildRouteHead, SITE_URL } from "@/lib/seo";
-
-const HOME_FAQS = (DEFAULT_SETTINGS.faq_groups || [])
-  .flatMap((group) => group.items || [])
-  .slice(0, 6);
+import {
+  HOME_SEO_FAQS,
+  HOME_SEO_METADATA,
+  SITE_URL,
+  buildFaqSchema,
+  buildOrganizationSchema,
+  buildRouteHead,
+  buildWebSiteSchema,
+} from "@/lib/seo";
 
 const fetchHomeInitialData = createServerFn({ method: "GET" }).handler(
   async () => {
@@ -59,12 +62,15 @@ export const Route = createFileRoute("/_site/")({
   loader: () => fetchHomeInitialData(),
   head: () =>
     buildRouteHead({
-      title: "IndiFunded | Prop Trading & Instant Funding Accounts India",
-      description:
-        "IndiFunded offers Indian stock market trading challenges, NIFTY & BANK NIFTY evaluations, Instant Funding, and 1-Step funded accounts up to ₹10,00,000 in INR.",
-      path: "/",
+      title: HOME_SEO_METADATA.title,
+      description: HOME_SEO_METADATA.description,
+      path: HOME_SEO_METADATA.path,
       breadcrumbs: [{ name: "Home", path: "/" }],
-      extraSchemas: HOME_FAQS.length ? [buildFaqSchema(HOME_FAQS)] : [],
+      extraSchemas: [
+        buildOrganizationSchema(),
+        buildWebSiteSchema(),
+        buildFaqSchema(HOME_SEO_FAQS),
+      ],
     }),
   component: HomeRoute,
 });

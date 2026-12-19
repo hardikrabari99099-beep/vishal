@@ -7,6 +7,7 @@ export const EMAIL_PROVIDERS = {
   gmail: {
     id: "gmail",
     label: "Business Gmail / Google Workspace",
+    transport: "smtp",
     smtp_host: "smtp.gmail.com",
     smtp_port: 465,
     smtp_secure: true,
@@ -14,18 +15,48 @@ export const EMAIL_PROVIDERS = {
   titan: {
     id: "titan",
     label: "Titan Business Email",
+    transport: "smtp",
     smtp_host: "smtp.titan.email",
     smtp_port: 465,
+    smtp_secure: true,
+  },
+  resend: {
+    id: "resend",
+    label: "Resend API (HTTPS 443)",
+    transport: "https",
+    smtp_host: "api.resend.com",
+    smtp_port: 443,
+    smtp_secure: true,
+  },
+  brevo: {
+    id: "brevo",
+    label: "Brevo API (HTTPS 443)",
+    transport: "https",
+    smtp_host: "api.brevo.com",
+    smtp_port: 443,
     smtp_secure: true,
   },
   custom: {
     id: "custom",
     label: "Custom SMTP",
+    transport: "smtp",
     smtp_host: "",
     smtp_port: 465,
     smtp_secure: true,
   },
 };
+
+export function isHttpsApiProvider(provider) {
+  return provider === "resend" || provider === "brevo";
+}
+
+export function hasEmailCredentials(cfg) {
+  if (!cfg || typeof cfg !== "object") return false;
+  if (isHttpsApiProvider(cfg.provider)) {
+    return Boolean((cfg.from_email || cfg.smtp_user) && cfg.smtp_password);
+  }
+  return Boolean(cfg.smtp_host && cfg.smtp_user && cfg.smtp_password);
+}
 
 export const DEFAULT_EMAIL_CONFIG = {
   id: "email_config",
@@ -111,6 +142,13 @@ export function resolveEmailConfig(stored) {
     process.env["SMTP_PORT"] || localEnv["SMTP_PORT"] || 0,
   );
 
+  const envResendKey = String(
+    process.env["RESEND_API_KEY"] || localEnv["RESEND_API_KEY"] || "",
+  ).trim();
+  const envBrevoKey = String(
+    process.env["BREVO_API_KEY"] || localEnv["BREVO_API_KEY"] || "",
+  ).trim();
+
   const envFallback =
     envUser || envPass || envHost
       ? {
@@ -157,10 +195,29 @@ export function resolveEmailConfig(stored) {
   merged.provider = EMAIL_PROVIDERS[merged.provider]
     ? merged.provider
     : "gmail";
+  if (!merged.smtp_password && !Boolean(stored?.password_cleared)) {
+    if (merged.provider === "resend" && envResendKey) {
+      merged.smtp_password = envResendKey;
+    } else if (merged.provider === "brevo" && envBrevoKey) {
+      merged.smtp_password = envBrevoKey;
+    }
+  }
   merged.smtp_password = normalizeSmtpPassword(
     merged.provider,
     merged.smtp_password,
   );
+  if (isHttpsApiProvider(merged.provider)) {
+    const preset = EMAIL_PROVIDERS[merged.provider];
+    merged.smtp_host = preset.smtp_host;
+    merged.smtp_port = 443;
+    merged.smtp_secure = true;
+    if (!merged.from_email && merged.smtp_user) {
+      merged.from_email = merged.smtp_user;
+    }
+    if (!merged.smtp_user && merged.from_email) {
+      merged.smtp_user = merged.from_email;
+    }
+  }
   if (!merged.from_email && merged.smtp_user)
     merged.from_email = merged.smtp_user;
   if (!merged.reply_to && merged.from_email)
@@ -175,9 +232,7 @@ export function sanitizeEmailConfigForAdmin(cfg) {
   return {
     ...safe,
     has_password: hasPassword,
-    configured: Boolean(
-      merged.smtp_host && merged.smtp_user && merged.smtp_password,
-    ),
+    configured: hasEmailCredentials(merged),
   };
 }
 
@@ -305,10 +360,11 @@ function buildTransportAttempts(cfg) {
 }
 
 function createTransporter(attempt, hasFallback = false) {
-  const connTimeout = hasFallback ? 4500 : 8000;
-  const greetTimeout = hasFallback ? 4000 : 7000;
-  const sockTimeout = hasFallback ? 7000 : 12000;
+  const connTimeout = hasFallback ? 8000 : 10000;
+  const greetTimeout = hasFallback ? 8000 : 10000;
+  const sockTimeout = hasFallback ? 12000 : 15000;
   return nodemailer.createTransport({
+    name: "indifunded.com",
     host: attempt.host,
     port: attempt.port,
     secure: attempt.secure,
@@ -358,7 +414,127 @@ function isRetryableSmtpError(err) {
   );
 }
 
+async function sendViaResendApi(cfg, mailOptions) {
+  const apiKey = String(cfg.smtp_password || "").trim();
+  const recipient = String(mailOptions.to || "")
+    .trim()
+    .toLowerCase();
+  if (!apiKey) {
+    throw new Error("Resend API key is required before sending.");
+  }
+  const fromEmail = String(cfg.from_email || cfg.smtp_user || "").trim();
+  if (!fromEmail) {
+    throw new Error("Verified sender email is required for Resend API.");
+  }
+  const payload = {
+    from: mailOptions.from,
+    to: [recipient],
+    subject: mailOptions.subject,
+    html: mailOptions.html,
+    text: mailOptions.text,
+    ...(mailOptions.replyTo ? { reply_to: mailOptions.replyTo } : {}),
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg =
+        data?.message ||
+        data?.error?.message ||
+        `Resend API error (${res.status})`;
+      throw new Error(msg);
+    }
+    return {
+      info: {
+        messageId: data?.id || buildMessageId(fromEmail),
+        accepted: [recipient],
+        rejected: [],
+        response: `Resend HTTPS 200`,
+      },
+      portUsed: 443,
+      fallbackUsed: false,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaBrevoApi(cfg, mailOptions) {
+  const apiKey = String(cfg.smtp_password || "").trim();
+  const recipient = String(mailOptions.to || "")
+    .trim()
+    .toLowerCase();
+  if (!apiKey) {
+    throw new Error("Brevo API key is required before sending.");
+  }
+  const sender = resolveAlignedSender(cfg);
+  if (!sender.senderAddr) {
+    throw new Error("Verified sender email is required for Brevo API.");
+  }
+  const payload = {
+    sender: {
+      name: sender.displayName || "IndiFunded",
+      email: sender.senderAddr,
+    },
+    to: [{ email: recipient }],
+    subject: mailOptions.subject,
+    htmlContent: mailOptions.html,
+    textContent: mailOptions.text,
+    ...(mailOptions.replyTo
+      ? { replyTo: { email: String(mailOptions.replyTo) } }
+      : {}),
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": apiKey,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg =
+        data?.message || data?.error || `Brevo API error (${res.status})`;
+      throw new Error(msg);
+    }
+    return {
+      info: {
+        messageId: data?.messageId || buildMessageId(sender.senderAddr),
+        accepted: [recipient],
+        rejected: [],
+        response: `Brevo HTTPS ${res.status}`,
+      },
+      portUsed: 443,
+      fallbackUsed: false,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function sendMailWithFallback(cfg, mailOptions) {
+  if (cfg.provider === "resend") {
+    return sendViaResendApi(cfg, mailOptions);
+  }
+  if (cfg.provider === "brevo") {
+    return sendViaBrevoApi(cfg, mailOptions);
+  }
   const attempts = buildTransportAttempts(cfg);
   const triedPorts = [];
   let lastErr = null;
@@ -519,8 +695,13 @@ export function formatSmtpError(err, cfg) {
   if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN/i.test(raw)) {
     return `Could not reach SMTP host (${cfg?.smtp_host || "unknown"}:${tried}). Check your SMTP host and port.`;
   }
-  if (/ETIMEDOUT|Greeting never received|timeout/i.test(raw)) {
-    return `SMTP server timed out (${cfg?.smtp_host || "smtp"}:${tried}). Ensure outbound SMTP (ports 465/587) is reachable from your host or switch to a custom SMTP provider.`;
+  if (
+    /ETIMEDOUT|Greeting never received|timeout|AbortError|aborted/i.test(raw)
+  ) {
+    if (isHttpsApiProvider(cfg?.provider)) {
+      return `HTTPS email API timed out (${cfg?.smtp_host || cfg?.provider}:443). Check outbound HTTPS access and API key validity.`;
+    }
+    return `SMTP server timed out (${cfg?.smtp_host || "smtp"}:${tried}). Many cloud hosts block outbound SMTP ports 465/587 — switch to Resend API or Brevo API (HTTPS port 443) in Admin > Email to bypass SMTP blocks.`;
   }
   return raw;
 }
@@ -585,12 +766,7 @@ export async function sendWelcomeEmail({ to, name, config, origin }) {
   const recipient = String(to || "")
     .trim()
     .toLowerCase();
-  if (
-    !cfg.welcome_enabled ||
-    !cfg.smtp_user ||
-    !cfg.smtp_password ||
-    !recipient
-  ) {
+  if (!cfg.welcome_enabled || !hasEmailCredentials(cfg) || !recipient) {
     return { sent: false, reason: "not_configured" };
   }
   const vars = formatVars({ to: recipient, name, origin });
@@ -651,12 +827,7 @@ export async function sendLoginWelcomeEmail({ to, name, config, origin }) {
   const recipient = String(to || "")
     .trim()
     .toLowerCase();
-  if (
-    !cfg.login_welcome_enabled ||
-    !cfg.smtp_user ||
-    !cfg.smtp_password ||
-    !recipient
-  ) {
+  if (!cfg.login_welcome_enabled || !hasEmailCredentials(cfg) || !recipient) {
     return { sent: false, reason: "disabled_or_not_configured" };
   }
   const vars = formatVars({ to: recipient, name, origin });
@@ -717,7 +888,7 @@ export async function sendPasswordResetEmail({ to, resetUrl, config }) {
   const recipient = String(to || "")
     .trim()
     .toLowerCase();
-  if (!cfg.smtp_user || !cfg.smtp_password || !recipient || !resetUrl) {
+  if (!hasEmailCredentials(cfg) || !recipient || !resetUrl) {
     return { sent: false, reason: "not_configured" };
   }
   const text = `Reset your IndiFunded password\n\nWe received a request to reset your password for ${recipient}.\nOpen this link to choose a new password:\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`;
@@ -839,11 +1010,10 @@ export async function sendDirectAdminEmail({
   const recipient = String(to || "")
     .trim()
     .toLowerCase();
-  if (!cfg.smtp_user || !cfg.smtp_password || !recipient) {
+  if (!hasEmailCredentials(cfg) || !recipient) {
     return {
       sent: false,
-      reason:
-        "Business Gmail / SMTP credentials must be configured before sending.",
+      reason: "Email provider credentials must be configured before sending.",
     };
   }
   const vars = formatVars({ to: recipient, name, origin });
@@ -920,7 +1090,7 @@ export async function sendAccountBreachEmail({
   const recipient = String(to || "")
     .trim()
     .toLowerCase();
-  if (!cfg.smtp_user || !cfg.smtp_password || !recipient) {
+  if (!hasEmailCredentials(cfg) || !recipient) {
     return { sent: false, reason: "not_configured" };
   }
   const vars = formatVars({ to: recipient, name, origin });
@@ -1002,7 +1172,7 @@ export async function sendChallengePassedEmail({
   const recipient = String(to || "")
     .trim()
     .toLowerCase();
-  if (!cfg.smtp_user || !cfg.smtp_password || !recipient) {
+  if (!hasEmailCredentials(cfg) || !recipient) {
     return { sent: false, reason: "not_configured" };
   }
   const vars = formatVars({ to: recipient, name, origin });
@@ -1115,11 +1285,11 @@ export async function sendSupportHandoffEmail({
       ? `[IndiFunded Chat] Call requested — ${cleanCustomerName} (${cleanCustomerEmail})`
       : `[IndiFunded Chat] Talk to a person — ${cleanCustomerName} (${cleanCustomerEmail})`;
 
-  if (!cfg.smtp_user || !cfg.smtp_password || !recipient) {
+  if (!hasEmailCredentials(cfg) || !recipient) {
     return {
       sent: false,
       reason:
-        "Business Gmail / SMTP credentials are not configured yet (set GMAIL_USER & GMAIL_APP_PASSWORD or save them in Admin > Email).",
+        "Email provider credentials are not configured yet (set GMAIL_USER & GMAIL_APP_PASSWORD, RESEND_API_KEY / BREVO_API_KEY, or save them in Admin > Email).",
       subject,
       to: recipient,
     };

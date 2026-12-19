@@ -44,10 +44,10 @@ export function ProductCards({ plans, href }) {
     {
       key: "indifunded-challenges",
       icon: Target,
-      name: "IndiFunded Challenges",
+      name: "Indian Prop Trading Challenges",
       tag: "Flagship · Track 01",
       live: true,
-      line: "Point-based evaluation with one-time fee and 70% profit split.",
+      line: "Classic NIFTY and BANK NIFTY option-buying evaluation with a one-time INR fee and 70% profit split.",
       to: "/challenges?program=classic",
       facts: std.length
         ? [
@@ -64,14 +64,14 @@ export function ProductCards({ plans, href }) {
     {
       key: "instant-one-step",
       icon: Zap,
-      name: "Instant / 1-Step",
+      name: "Instant Funding Account India & 1-Step Challenge",
       tag: "Track 02",
       live: true,
-      line: "Skip evaluation with Instant Funding or pass a single 10% 1-Step target.",
+      line: "Choose Instant Funding India to skip evaluations or take a 1-Step Funded Trading Challenge instead of a multi-phase 2-Step Funded Trading Challenge.",
       to: "/challenges?program=instant_one_step",
       facts: [
-        "Instant Funding: Zero evaluation · 80–90% split",
-        "1-Step Challenge: 10% target · No time limit",
+        "Instant Funding Account India: Zero evaluation · 80–90% split",
+        "1-Step Funded Trading Challenge: 10% target · No time limit",
         "Accounts ₹50,000 – ₹10,00,000",
       ],
     },
@@ -87,9 +87,27 @@ export function ProductCards({ plans, href }) {
           <div>
             <div className="home-eyebrow">Funding tracks</div>
             <h2 id="products-heading" className="font-display">
-              Two ways to get funded
+              Indian Prop Firm Funding Programs
             </h2>
-            <p>IndiFunded Challenges or Instant / 1-Step.</p>
+            <p>
+              Compare{" "}
+              <Link to="/challenges?program=classic" className="underline decoration-[var(--border-hi)] underline-offset-4 hover:text-[var(--text)]">
+                Indian Prop Trading Challenges
+              </Link>
+              ,{" "}
+              <Link to="/challenges?program=instant" className="underline decoration-[var(--border-hi)] underline-offset-4 hover:text-[var(--text)]">
+                Instant Funding
+              </Link>
+              , and our{" "}
+              <Link to="/challenges?program=one_step" className="underline decoration-[var(--border-hi)] underline-offset-4 hover:text-[var(--text)]">
+                1-Step Challenge
+              </Link>{" "}
+              — read full{" "}
+              <Link to="/rules" className="underline decoration-[var(--border-hi)] underline-offset-4 hover:text-[var(--text)]">
+                trading rules
+              </Link>{" "}
+              before you start.
+            </p>
           </div>
         </div>
         <div className="product-grid">
@@ -235,6 +253,17 @@ export function PlatformPreview() {
 
   const terminalHref = user ? "/app/terminal" : "/login?next=/app/terminal";
 
+  const platformHeading =
+    hc.platform_heading && hc.platform_heading !== "Live NSE & BSE execution desk"
+      ? hc.platform_heading
+      : "NIFTY & BANK NIFTY Trading Platform";
+  const platformSubtitle =
+    hc.platform_subtitle &&
+    hc.platform_subtitle !==
+      "NIFTY, BANK NIFTY, SENSEX, and top stocks with TradingView charts and live risk guardrails."
+      ? hc.platform_subtitle
+      : "Monitor NIFTY, BANK NIFTY, SENSEX, and FINNIFTY charts alongside simulated evaluation risk limits, drawdown metrics, and account progress inside your dashboard.";
+
   return (
     <section
       data-reveal="slide-right"
@@ -250,23 +279,22 @@ export function PlatformPreview() {
             id="platform-heading"
             className="font-display text-3xl md:text-5xl leading-tight mt-3"
           >
-            {hc.platform_heading || "Live NSE & BSE execution desk"}
+            {platformHeading}
           </h2>
           <p className="text-[var(--muted)] mt-4 max-w-md">
-            {hc.platform_subtitle ||
-              "NIFTY, BANK NIFTY, SENSEX, and top stocks with TradingView charts and live risk guardrails."}
+            {platformSubtitle}
           </p>
           <ul className="platform-points">
             <li>
-              <LineChart size={17} /> Live NSE & BSE TradingView charts (1m–1D)
+              <LineChart size={17} /> Built-in candlestick charts for NIFTY, BANK NIFTY, SENSEX &amp; FINNIFTY
             </li>
             <li>
-              <ShieldCheck size={17} /> {er.daily_loss_limit_pct ?? 5}% daily &{" "}
-              {er.max_loss_limit ?? 20}% max loss tracked live
+              <ShieldCheck size={17} /> {er.daily_loss_limit_pct ?? 5}% daily &amp;{" "}
+              {er.max_loss_limit ?? 20}% max loss risk tracking
             </li>
             <li>
               <Clock3 size={17} /> {er.profit_target_pct ?? 8}% target ·{" "}
-              {er.min_trading_days ?? 10}+ trading days
+              {er.min_trading_days ?? 10}+ trading days monitored in dashboard
             </li>
           </ul>
           <Button asChild variant="outline" className="mt-6">
@@ -556,33 +584,33 @@ const WHY_ICONS = {
 const DEFAULT_WHY_ITEMS = [
   {
     icon: "Scale",
-    t: "Clear, published rules",
-    d: "Every target, loss limit and trading-day rule is visible before you pay.",
-  },
-  {
-    icon: "Wallet",
-    t: "One-time challenge fee",
-    d: "No monthly subscriptions. Pay once for your evaluation.",
+    t: "Transparent Trading Rules",
+    d: "Every profit target, drawdown limit, and trading-day rule is published clearly before you choose a challenge.",
   },
   {
     icon: "Sparkles",
-    t: "Built for Indian markets",
-    d: "NIFTY, BANK NIFTY and INR accounts — no currency conversions.",
+    t: "Indian Stock Market Focus",
+    d: "Built around NIFTY, BANK NIFTY, and INR-denominated accounts with no foreign-currency conversion fees.",
+  },
+  {
+    icon: "Wallet",
+    t: "Multiple Funding Programs",
+    d: "Pick from Classic Challenges, 1-Step evaluations, or Instant Funding with a one-time INR fee and no subscription.",
+  },
+  {
+    icon: "Clock3",
+    t: "Clearly Defined Profit Sharing",
+    d: "Published profit splits of 70% on Classic Challenges and 80%–90% on Track 02 programs with no hidden recurring charges.",
   },
   {
     icon: "ShieldCheck",
-    t: "Verifiable payouts",
-    d: "Every published payout can be checked with its Payout ID.",
-  },
-  {
-    icon: "LineChart",
-    t: "Your progress, live",
-    d: "Dashboard tracking for P&L, drawdown and evaluation targets.",
+    t: "Payout Information and Verification",
+    d: "Check published INR payout records in our tracker or look up any Payout ID with last-4 UTR masking.",
   },
   {
     icon: "Headphones",
-    t: "Real support team",
-    d: "Talk to us on WhatsApp, email or phone when you need help.",
+    t: "Trader Support and Dashboard",
+    d: "Track account metrics, risk caps, and evaluation progress in one dashboard with support via WhatsApp, email, and phone.",
   },
 ];
 
@@ -590,6 +618,11 @@ const DEFAULT_WHY_ITEMS = [
 export function WhyChoose() {
   const { settings } = useSettings();
   const wc = settings.why_choose || {};
+  const isLegacyDefaultHeading =
+    !wc.heading || wc.heading === "Built for traders who take it seriously";
+  const heading = isLegacyDefaultHeading
+    ? "Why Choose IndiFunded – An Indian Prop Trading Platform?"
+    : wc.heading;
   const items = wc.items && wc.items.length ? wc.items : DEFAULT_WHY_ITEMS;
   return (
     <section
@@ -602,7 +635,7 @@ export function WhyChoose() {
           <div>
             <div className="home-eyebrow">{wc.eyebrow || "Why IndiFunded"}</div>
             <h2 id="why-heading" className="font-display">
-              {wc.heading || "Built for traders who take it seriously"}
+              {heading}
             </h2>
           </div>
         </div>

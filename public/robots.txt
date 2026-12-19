@@ -148,4 +148,4 @@ Disallow: /our-traders
 Disallow: /payout-request
 Disallow: /verify/
 
-Sitemap: https://www.indifunded.com/sitemap.xml
+Sitemap: https://indifunded.com/sitemap.xml

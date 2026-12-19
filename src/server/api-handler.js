@@ -7104,12 +7104,19 @@ async function route(request, path) {
           ? ""
           : str(old.reply_to).trim();
     const replyTo = rawReplyTo || fromEmail;
-    const resolvedHost =
-      str(b.smtp_host).trim() ||
-      (provider !== old.provider && preset.smtp_host ? preset.smtp_host : "") ||
-      old.smtp_host ||
-      preset.smtp_host ||
-      "smtp.gmail.com";
+    const isHttps = provider === "resend" || provider === "brevo";
+    const resolvedHost = isHttps
+      ? preset.smtp_host
+      : str(b.smtp_host).trim() ||
+        (provider !== old.provider && preset.smtp_host
+          ? preset.smtp_host
+          : "") ||
+        old.smtp_host ||
+        preset.smtp_host ||
+        "smtp.gmail.com";
+    const resolvedPort = isHttps ? 443 : port;
+    const resolvedSecure = isHttps ? true : smtpSecure;
+    const resolvedUser = isHttps ? smtpUser || fromEmail : smtpUser;
     return {
       provider,
       preset,
@@ -7117,16 +7124,16 @@ async function route(request, path) {
         ...old,
         provider,
         smtp_host: resolvedHost,
-        smtp_port: port,
-        smtp_secure: smtpSecure,
-        smtp_user: smtpUser,
+        smtp_port: resolvedPort,
+        smtp_secure: resolvedSecure,
+        smtp_user: resolvedUser,
         smtp_password: normalizeSmtpPassword(
           provider,
           str(b.smtp_password) || str(old.smtp_password),
         ),
         from_name: str(b.from_name).trim() || old.from_name || "IndiFunded",
-        from_email: fromEmail,
-        reply_to: replyTo,
+        from_email: fromEmail || resolvedUser,
+        reply_to: replyTo || fromEmail || resolvedUser,
         welcome_subject: str(b.welcome_subject).trim() || old.welcome_subject,
         welcome_body: str(b.welcome_body) || old.welcome_body,
         login_welcome_subject:
@@ -7148,6 +7155,7 @@ async function route(request, path) {
     const {
       DEFAULT_EMAIL_CONFIG,
       EMAIL_PROVIDERS,
+      isHttpsApiProvider,
       normalizeSmtpPassword,
       resolveEmailConfig,
       sanitizeEmailConfigForAdmin,
@@ -7157,8 +7165,10 @@ async function route(request, path) {
       ? str(b.provider)
       : old.provider || "gmail";
     const preset = EMAIL_PROVIDERS[provider] || EMAIL_PROVIDERS.gmail;
-    const port =
-      int(b.smtp_port, preset.smtp_port || 465) || preset.smtp_port || 465;
+    const isHttps = isHttpsApiProvider(provider);
+    const port = isHttps
+      ? 443
+      : int(b.smtp_port, preset.smtp_port || 465) || preset.smtp_port || 465;
     const rawPass = str(b.smtp_password);
     const nextPassword =
       rawPass !== ""
@@ -7166,10 +7176,13 @@ async function route(request, path) {
         : b.clear_password
           ? ""
           : normalizeSmtpPassword(provider, old.smtp_password);
-    const nextUser = str(b.smtp_user).trim();
-    const nextFromEmail = str(b.from_email).trim() || nextUser;
-    const smtpSecure =
-      port === 465
+    const nextFromEmail = str(b.from_email).trim() || str(b.smtp_user).trim();
+    const nextUser = isHttps
+      ? str(b.smtp_user).trim() || nextFromEmail
+      : str(b.smtp_user).trim();
+    const smtpSecure = isHttps
+      ? true
+      : port === 465
         ? true
         : port === 587
           ? false
@@ -7187,16 +7200,17 @@ async function route(request, path) {
       ...old,
       id: "email_config",
       provider,
-      smtp_host:
-        str(b.smtp_host).trim() || preset.smtp_host || "smtp.gmail.com",
+      smtp_host: isHttps
+        ? preset.smtp_host
+        : str(b.smtp_host).trim() || preset.smtp_host || "smtp.gmail.com",
       smtp_port: port,
       smtp_secure: smtpSecure,
       smtp_user: nextUser,
       smtp_password: nextPassword,
       password_cleared: passwordCleared,
       from_name: str(b.from_name).trim() || "IndiFunded",
-      from_email: nextFromEmail,
-      reply_to: str(b.reply_to).trim() || nextFromEmail,
+      from_email: nextFromEmail || nextUser,
+      reply_to: str(b.reply_to).trim() || nextFromEmail || nextUser,
       welcome_enabled: bool(b.welcome_enabled, true),
       welcome_subject:
         str(b.welcome_subject).trim() || DEFAULT_EMAIL_CONFIG.welcome_subject,
@@ -7286,6 +7300,7 @@ async function route(request, path) {
 
     const {
       EMAIL_PROVIDERS,
+      hasEmailCredentials,
       normalizeSmtpPassword,
       resolveEmailConfig,
       sendDirectAdminEmail,
@@ -7297,10 +7312,10 @@ async function route(request, path) {
       EMAIL_PROVIDERS,
       normalizeSmtpPassword,
     );
-    if (!draft.smtp_user || !draft.smtp_password) {
+    if (!hasEmailCredentials(draft)) {
       fail(
         400,
-        "Business Gmail / SMTP credentials are required. Enter and save your Gmail & App Password first.",
+        "Email provider credentials are required. Enter and save your SMTP App Password or Resend/Brevo API key first.",
       );
     }
 

@@ -54,7 +54,7 @@ export const DEFAULT_SETTINGS = {
     title_highlight: "Our Funds",
     title_after: "",
     subtitle:
-      "IndiFunded Challenges or Instant / 1-Step funding up to ₹10,00,000. Keep up to 90% of profits — zero loss liability.",
+      "Explore IndiFunded's trading challenges, Instant Funding, 1-Step and 2-Step programs designed for Indian stock market traders.",
     cta_primary: "Start Challenge",
     cta_secondary: "How It Works",
     assurances: ["Clear rules", "One-time fee", "Fast payouts"],
@@ -157,45 +157,45 @@ export const DEFAULT_SETTINGS = {
   },
   why_choose: {
     eyebrow: "Why IndiFunded",
-    heading: "Built for traders who take it seriously",
+    heading: "Why Choose IndiFunded – An Indian Prop Trading Platform?",
     items: [
       {
-        t: "Clear, published rules",
-        d: "Every target, loss limit and trading-day rule is visible before you pay.",
+        t: "Transparent Trading Rules",
+        d: "Every profit target, drawdown limit, and trading-day rule is published clearly before you choose a challenge.",
         icon: "Scale",
       },
       {
-        t: "One-time challenge fee",
-        d: "No monthly subscriptions. Pay once for your evaluation.",
-        icon: "Wallet",
-      },
-      {
-        t: "Built for Indian markets",
-        d: "NIFTY, BANK NIFTY and INR accounts — no currency conversions.",
+        t: "Indian Stock Market Focus",
+        d: "Built around NIFTY, BANK NIFTY, and INR-denominated accounts with no foreign-currency conversion fees.",
         icon: "Sparkles",
       },
       {
-        t: "Verifiable payouts",
-        d: "Every published payout can be checked with its Payout ID.",
+        t: "Multiple Funding Programs",
+        d: "Pick from Classic Challenges, 1-Step evaluations, or Instant Funding with a one-time INR fee and no subscription.",
+        icon: "Wallet",
+      },
+      {
+        t: "Clearly Defined Profit Sharing",
+        d: "Published profit splits of 70% on Classic Challenges and 80%–90% on Track 02 programs with no hidden recurring charges.",
+        icon: "Clock3",
+      },
+      {
+        t: "Payout Information and Verification",
+        d: "Check published INR payout records in our tracker or look up any Payout ID with last-4 UTR masking.",
         icon: "ShieldCheck",
       },
       {
-        t: "Your progress, live",
-        d: "Dashboard tracking for P&L, drawdown and evaluation targets.",
-        icon: "LineChart",
-      },
-      {
-        t: "Real support team",
-        d: "Talk to us on WhatsApp, email or phone when you need help.",
+        t: "Trader Support and Dashboard",
+        d: "Track account metrics, risk caps, and evaluation progress in one dashboard with support via WhatsApp, email, and phone.",
         icon: "Headphones",
       },
     ],
   },
   home_copy: {
     platform_eyebrow: "Trading platform",
-    platform_heading: "Live NSE & BSE execution desk",
+    platform_heading: "NIFTY & BANK NIFTY Trading Platform",
     platform_subtitle:
-      "NIFTY, BANK NIFTY, SENSEX, and top stocks with TradingView charts and live risk guardrails.",
+      "Monitor NIFTY, BANK NIFTY, SENSEX, and FINNIFTY charts alongside simulated evaluation risk limits, drawdown metrics, and account progress inside your dashboard.",
     platform_cta: "Explore platform",
     latest_payouts_eyebrow: "Latest payouts",
     latest_payouts_heading: "Paid, and verifiable",

@@ -27,21 +27,25 @@ export default function ChallengePicker({ plans, href }) {
     <section className="container-xl py-20 md:py-28" data-testid="challenge-picker">
       <div className="text-center max-w-2xl mx-auto">
         <div className="chip mb-3 mx-auto">Challenges</div>
-        <h2 className="font-display text-3xl sm:text-4xl md:text-5xl">Choose your challenge</h2>
+        <h2 className="font-display text-3xl sm:text-4xl md:text-5xl">
+          Choose Your Indian Funded Trading Account
+        </h2>
         <p className="text-[var(--muted)] mt-3">
-          IndiFunded Classic Challenges (70% split) or Instant / 1-Step (80–90% split) — clear
-          rules, one-time INR fee.
+          Compare each Funded Trading Account India option: pick a Classic NIFTY Funded Account
+          evaluation (70% split), a 1-Step Prop Firm Challenge India track (80% split), or Instant
+          Funding (80–90% split) — one-time INR fee, transparent rules.
         </p>
-        <div className="mt-4 inline-flex items-center gap-2 text-xs font-mono">
+        <div className="mt-4 inline-flex flex-wrap justify-center items-center gap-2 text-xs font-mono">
           <Link to="/challenges?program=classic" className="text-[var(--emerald)] hover:underline">
-            IndiFunded Challenges
+            Classic Challenges
           </Link>
           <span className="text-[var(--muted-2)]">·</span>
-          <Link
-            to="/challenges?program=instant_one_step"
-            className="text-[var(--accent)] hover:underline"
-          >
-            Instant / 1-Step →
+          <Link to="/challenges?program=instant" className="text-[var(--accent)] hover:underline">
+            Instant Funding
+          </Link>
+          <span className="text-[var(--muted-2)]">·</span>
+          <Link to="/challenges?program=one_step" className="text-[var(--accent)] hover:underline">
+            1-Step Challenge →
           </Link>
         </div>
       </div>

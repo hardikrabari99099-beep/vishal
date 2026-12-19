@@ -43,6 +43,24 @@ const PROVIDER_PRESETS = [
     smtp_secure: true,
   },
   {
+    id: "resend",
+    name: "Resend API (HTTPS 443)",
+    sub: "Recommended if ports 465/587 time out on your host",
+    smtp_host: "api.resend.com",
+    smtp_port: 443,
+    smtp_secure: true,
+    isHttps: true,
+  },
+  {
+    id: "brevo",
+    name: "Brevo API (HTTPS 443)",
+    sub: "Transactional email API over HTTPS port 443",
+    smtp_host: "api.brevo.com",
+    smtp_port: 443,
+    smtp_secure: true,
+    isHttps: true,
+  },
+  {
     id: "custom",
     name: "Custom SMTP",
     sub: "Zoho, AWS SES, SendGrid, or custom mail server",
@@ -189,12 +207,17 @@ export default function AdminEmail() {
 
   const sendTest = async () => {
     const recipient = testTo.trim();
+    const isHttps = cfg.provider === "resend" || cfg.provider === "brevo";
+    const hasSender = isHttps
+      ? Boolean(cfg.from_email?.trim() || cfg.smtp_user?.trim())
+      : Boolean(cfg.smtp_user?.trim());
     if (
-      !cfg.smtp_user?.trim() ||
+      !hasSender ||
       !(cfg.configured || cfg.has_password || passwordInput.trim())
     ) {
-      const msg =
-        "Enter your Business Gmail address and 16-character App Password in Section 1 first.";
+      const msg = isHttps
+        ? "Enter your verified sender email and API key in Section 1 first."
+        : "Enter your Business Gmail address and 16-character App Password in Section 1 first.";
       setTestResult({ ok: false, to: recipient, error: msg });
       toast.error(msg);
       return;
@@ -266,12 +289,17 @@ export default function AdminEmail() {
 
   const sendDirectMail = async (e) => {
     e?.preventDefault?.();
+    const isHttps = cfg.provider === "resend" || cfg.provider === "brevo";
+    const hasSender = isHttps
+      ? Boolean(cfg.from_email?.trim() || cfg.smtp_user?.trim())
+      : Boolean(cfg.smtp_user?.trim());
     if (
-      !cfg.smtp_user?.trim() ||
+      !hasSender ||
       !(cfg.configured || cfg.has_password || passwordInput.trim())
     ) {
-      const msg =
-        "Enter your Business Gmail address and 16-character App Password in Section 1 first.";
+      const msg = isHttps
+        ? "Enter your verified sender email and API key in Section 1 first."
+        : "Enter your Business Gmail address and 16-character App Password in Section 1 first.";
       setDirectResult({ ok: false, error: msg });
       toast.error(msg);
       return;
@@ -380,6 +408,7 @@ export default function AdminEmail() {
   };
 
   const isGmail = cfg.provider === "gmail";
+  const isHttpsApi = cfg.provider === "resend" || cfg.provider === "brevo";
   const isFreeGmailSender = /@gmail\.com$/i.test(
     String(cfg.smtp_user || "").trim(),
   );
@@ -392,10 +421,10 @@ export default function AdminEmail() {
       .split("@")[1]
       ?.toLowerCase() || "";
   const hasDomainMismatch = Boolean(
-    smtpDomain && fromDomain && smtpDomain !== fromDomain,
+    !isHttpsApi && smtpDomain && fromDomain && smtpDomain !== fromDomain,
   );
   const isConfigured = Boolean(
-    cfg.smtp_user &&
+    (isHttpsApi ? cfg.from_email || cfg.smtp_user : cfg.smtp_user) &&
     (cfg.configured || cfg.has_password || passwordInput.trim()),
   );
 
@@ -635,7 +664,7 @@ export default function AdminEmail() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
             {PROVIDER_PRESETS.map((p) => {
               const active = cfg.provider === p.id;
               return (
@@ -670,9 +699,11 @@ export default function AdminEmail() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <Label className="text-xs text-[var(--muted)]">
-                {isGmail
-                  ? "Business Gmail Address *"
-                  : "SMTP Username / Email *"}
+                {isHttpsApi
+                  ? "Verified Sender Email *"
+                  : isGmail
+                    ? "Business Gmail Address *"
+                    : "SMTP Username / Email *"}
               </Label>
               <Input
                 type="email"
@@ -692,7 +723,9 @@ export default function AdminEmail() {
                         : prev.reply_to,
                   }));
                 }}
-                placeholder="indifunded1@gmail.com"
+                placeholder={
+                  isHttpsApi ? "support@indifunded.com" : "indifunded1@gmail.com"
+                }
                 className={inputCls}
                 data-testid="email-smtp-user"
               />
@@ -701,9 +734,11 @@ export default function AdminEmail() {
             <div>
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-[var(--muted)]">
-                  {isGmail
-                    ? "Google App Password (16 chars) *"
-                    : "SMTP Password *"}
+                  {isHttpsApi
+                    ? `${cfg.provider === "resend" ? "Resend" : "Brevo"} API Key *`
+                    : isGmail
+                      ? "Google App Password (16 chars) *"
+                      : "SMTP Password *"}
                 </Label>
                 {cfg.has_password && (
                   <span className="text-[11px] font-mono text-[var(--accent)]">
@@ -725,10 +760,14 @@ export default function AdminEmail() {
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder={
                     cfg.has_password
-                      ? "Saved (enter new code only to replace)"
-                      : isGmail
-                        ? "xxxx xxxx xxxx xxxx"
-                        : "Enter SMTP password"
+                      ? "Saved (enter new key only to replace)"
+                      : isHttpsApi
+                        ? cfg.provider === "resend"
+                          ? "re_xxxxxxxxx"
+                          : "xkeysib-xxxxxxxxx"
+                        : isGmail
+                          ? "xxxx xxxx xxxx xxxx"
+                          : "Enter SMTP password"
                   }
                   className={`${inputCls} pr-10`}
                   data-testid="email-smtp-password"
@@ -795,76 +834,84 @@ export default function AdminEmail() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label className="text-xs text-[var(--muted)]">SMTP Host</Label>
-                <Input
-                  value={cfg.smtp_host || ""}
-                  onChange={(e) =>
-                    setCfg({ ...cfg, smtp_host: e.target.value })
-                  }
-                  placeholder="smtp.gmail.com"
-                  className={inputCls}
-                />
-              </div>
-              <div>
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs text-[var(--muted)]">Port</Label>
-                  <div className="flex gap-1">
-                    {[
-                      { p: 465, label: "465 SSL", sec: true },
-                      { p: 587, label: "587 TLS", sec: false },
-                    ].map((opt) => (
-                      <button
-                        type="button"
-                        key={opt.p}
-                        onClick={() =>
-                          setCfg({
-                            ...cfg,
-                            smtp_port: opt.p,
-                            smtp_secure: opt.sec,
-                          })
-                        }
-                        className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                          Number(cfg.smtp_port) === opt.p
-                            ? "border-[var(--accent)] text-[var(--accent)]"
-                            : "border-[var(--border)] text-[var(--muted)]"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <Input
-                  type="number"
-                  value={cfg.smtp_port ?? ""}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    if (raw === "") {
-                      setCfg({ ...cfg, smtp_port: "" });
-                      return;
+            {!isHttpsApi ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs text-[var(--muted)]">SMTP Host</Label>
+                  <Input
+                    value={cfg.smtp_host || ""}
+                    onChange={(e) =>
+                      setCfg({ ...cfg, smtp_host: e.target.value })
                     }
-                    const portNum = Number(raw);
-                    setCfg({
-                      ...cfg,
-                      smtp_port: portNum,
-                      smtp_secure:
-                        portNum === 465
-                          ? true
-                          : portNum === 587
-                            ? false
-                            : cfg.smtp_secure,
-                    });
-                  }}
-                  onBlur={() => {
-                    if (!cfg.smtp_port)
-                      setCfg({ ...cfg, smtp_port: 465, smtp_secure: true });
-                  }}
-                  className={inputCls}
-                />
+                    placeholder="smtp.gmail.com"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs text-[var(--muted)]">Port</Label>
+                    <div className="flex gap-1">
+                      {[
+                        { p: 465, label: "465 SSL", sec: true },
+                        { p: 587, label: "587 TLS", sec: false },
+                      ].map((opt) => (
+                        <button
+                          type="button"
+                          key={opt.p}
+                          onClick={() =>
+                            setCfg({
+                              ...cfg,
+                              smtp_port: opt.p,
+                              smtp_secure: opt.sec,
+                            })
+                          }
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                            Number(cfg.smtp_port) === opt.p
+                              ? "border-[var(--accent)] text-[var(--accent)]"
+                              : "border-[var(--border)] text-[var(--muted)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Input
+                    type="number"
+                    value={cfg.smtp_port ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === "") {
+                        setCfg({ ...cfg, smtp_port: "" });
+                        return;
+                      }
+                      const portNum = Number(raw);
+                      setCfg({
+                        ...cfg,
+                        smtp_port: portNum,
+                        smtp_secure:
+                          portNum === 465
+                            ? true
+                            : portNum === 587
+                              ? false
+                              : cfg.smtp_secure,
+                      });
+                    }}
+                    onBlur={() => {
+                      if (!cfg.smtp_port)
+                        setCfg({ ...cfg, smtp_port: 465, smtp_secure: true });
+                    }}
+                    className={inputCls}
+                  />
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] px-4 py-3 text-xs text-[var(--muted)] self-end">
+                Uses HTTPS port <span className="font-mono text-white">443</span>{" "}
+                ({cfg.smtp_host}) — bypasses cloud-host SMTP blocks on ports 465
+                &amp; 587.
+              </div>
+            )}
           </div>
         </div>
 
@@ -1205,8 +1252,18 @@ export default function AdminEmail() {
                 </div>
               </div>
             ) : (
-              <div>
-                <strong>Failed:</strong> {directResult.error}
+              <div className="space-y-1.5">
+                <div>
+                  <strong>Failed:</strong> {directResult.error}
+                </div>
+                {/timed out|465|587/i.test(String(directResult.error || "")) && (
+                  <p className="text-[11px] text-amber-200/90">
+                    Tip: Your hosting provider may block outbound SMTP ports 465
+                    &amp; 587. Switch to <strong>Resend API</strong> or{" "}
+                    <strong>Brevo API (HTTPS 443)</strong> in Section 1 above to
+                    deliver reliably over port 443.
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -1295,8 +1352,18 @@ export default function AdminEmail() {
                 </div>
               </div>
             ) : (
-              <div>
-                <strong>Failed:</strong> {testResult.error}
+              <div className="space-y-1.5">
+                <div>
+                  <strong>Failed:</strong> {testResult.error}
+                </div>
+                {/timed out|465|587/i.test(String(testResult.error || "")) && (
+                  <p className="text-[11px] text-amber-200/90">
+                    Tip: Your hosting provider may block outbound SMTP ports 465
+                    &amp; 587. Switch to <strong>Resend API</strong> or{" "}
+                    <strong>Brevo API (HTTPS 443)</strong> in Section 1 above to
+                    deliver reliably over port 443.
+                  </p>
+                )}
               </div>
             )}
           </div>
