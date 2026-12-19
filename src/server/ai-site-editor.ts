@@ -10,6 +10,7 @@ import {
   callOpenAiChat,
   readOpenAiApiKey,
 } from "./openai-client";
+import { utrLast4 } from "../lib/trust";
 
 export class AiEditorError extends Error {
   constructor(
@@ -26,6 +27,24 @@ export type CollectionAction = {
   data: Record<string, unknown>;
 };
 
+export type PayoutProofRecord = {
+  payout_id: string;
+  trader_name: string;
+  trader_id: string;
+  account_id: string;
+  account_size: string;
+  plan: string;
+  city: string;
+  amount: number;
+  method: string;
+  utr_last4: string;
+  request_date: string;
+  payment_date: string;
+  processing_hours: number;
+  enabled: boolean;
+  sample: false;
+};
+
 export type AiSiteEditPlan = {
   reply: string;
   summary_bullets: string[];
@@ -33,7 +52,262 @@ export type AiSiteEditPlan = {
   plan_actions: CollectionAction[];
   blog_actions: CollectionAction[];
   coupon_actions: CollectionAction[];
+  payout_proof_actions: CollectionAction[];
 };
+
+export const MAX_PAYOUT_PROOFS = 250;
+
+export function parseIndianAmount(raw: unknown): number {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.max(0, Math.round(raw * 100) / 100);
+  }
+  const s = String(raw ?? "")
+    .trim()
+    .replace(/[₹,\s]/g, "")
+    .toUpperCase();
+  if (!s) return 0;
+  const croreMatch = s.match(/^(-?\d+(?:\.\d+)?)CR(?:ORES?)?$/);
+  if (croreMatch) return Math.max(0, Math.round(Number(croreMatch[1]) * 1e7));
+  const lakhMatch = s.match(/^(-?\d+(?:\.\d+)?)L(?:AKHS?)?$/);
+  if (lakhMatch) return Math.max(0, Math.round(Number(lakhMatch[1]) * 1e5));
+  const kMatch = s.match(/^(-?\d+(?:\.\d+)?)K$/);
+  if (kMatch) return Math.max(0, Math.round(Number(kMatch[1]) * 1e3));
+  const numeric = Number(s.replace(/[^0-9.]/g, ""));
+  if (!Number.isFinite(numeric) || numeric < 0) return 0;
+  return Math.round(numeric * 100) / 100;
+}
+
+export function normalizePayoutRail(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  const up = s.toUpperCase();
+  if (!up) return "IMPS";
+  if (
+    up.includes("UPI") ||
+    up.includes("GPAY") ||
+    up.includes("PHONEPE") ||
+    up.includes("PAYTM")
+  ) {
+    return "UPI";
+  }
+  if (up.includes("RTGS")) return "NEFT";
+  if (up.includes("NEFT")) return "NEFT";
+  if (up.includes("IMPS")) return "IMPS";
+  if (up.includes("BANK")) return "Bank transfer";
+  return s.slice(0, 32);
+}
+
+export function normalizeAccountTier(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  const up = s.toUpperCase().replace(/\s+/g, "");
+  if (!up) return "₹5L";
+  if (/10L|10LAKH|1000000|10,00,000|1M/.test(up)) return "₹10L";
+  if (/5L|5LAKH|500000|5,00,000/.test(up)) return "₹5L";
+  if (/2\.?5L|250000|2,50,000/.test(up)) return "₹2.5L";
+  if (/1L|1LAKH|100000|1,00,000/.test(up)) return "₹1L";
+  return s.slice(0, 24);
+}
+
+function cleanText(raw: unknown, maxLen: number): string {
+  return String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function parseProcessingHours(
+  raw: unknown,
+  reqDate: string,
+  payDate: string,
+): number {
+  const direct = Number(String(raw ?? "").replace(/[^0-9.]/g, ""));
+  if (Number.isFinite(direct) && direct > 0 && direct <= 168) {
+    return Math.round(direct * 10) / 10;
+  }
+  if (reqDate && payDate) {
+    const a = Date.parse(reqDate);
+    const b = Date.parse(payDate);
+    if (Number.isFinite(a) && Number.isFinite(b) && b > a) {
+      const hrs = (b - a) / 3600000;
+      if (hrs > 0.1 && hrs <= 168) return Math.round(hrs * 10) / 10;
+    }
+  }
+  return 4.2;
+}
+
+export function sanitizePayoutProof(
+  raw: Record<string, unknown>,
+  fallbackId?: string,
+): PayoutProofRecord {
+  const rawId = cleanText(
+    raw["payout_id"] ?? raw["payoutId"] ?? raw["id"] ?? fallbackId ?? "",
+    48,
+  );
+  const payout_id =
+    rawId || `IF-PAY-${Date.now().toString(36).toUpperCase().slice(-5)}`;
+  const trader_name = cleanText(
+    raw["trader_name"] ??
+      raw["traderName"] ??
+      raw["name"] ??
+      raw["trader"] ??
+      "",
+    80,
+  );
+  const trader_id = cleanText(raw["trader_id"] ?? raw["traderId"] ?? "", 40);
+  const account_id = cleanText(raw["account_id"] ?? raw["accountId"] ?? "", 40);
+  const plan = cleanText(raw["plan"] ?? raw["program"] ?? "Funded Account", 60);
+  const account_size = normalizeAccountTier(
+    raw["account_size"] ??
+      raw["accountSize"] ??
+      raw["tier"] ??
+      account_id ??
+      plan,
+  );
+  const city = cleanText(raw["city"] ?? raw["location"] ?? "", 60);
+  const amount = parseIndianAmount(
+    raw["amount"] ?? raw["payout_amount"] ?? raw["payout"],
+  );
+  const method = normalizePayoutRail(
+    raw["method"] ?? raw["rail"] ?? raw["payment_method"],
+  );
+  // Privacy guard: ALWAYS store at most the last 4 alphanumeric characters of any UTR.
+  const utr_last4 = utrLast4(
+    raw["utr_last4"] ?? raw["utrLast4"] ?? raw["utr"] ?? raw["utr_ref"] ?? "",
+  );
+  const request_date = cleanText(
+    raw["request_date"] ?? raw["requestDate"] ?? "",
+    32,
+  );
+  const payment_date = cleanText(
+    raw["payment_date"] ??
+      raw["paymentDate"] ??
+      raw["date"] ??
+      raw["settled"] ??
+      "",
+    32,
+  );
+  const processing_hours = parseProcessingHours(
+    raw["processing_hours"] ?? raw["processingHours"] ?? raw["hours"],
+    request_date,
+    payment_date,
+  );
+
+  return {
+    payout_id,
+    trader_name,
+    trader_id,
+    account_id,
+    account_size,
+    plan,
+    city,
+    amount,
+    method,
+    utr_last4,
+    request_date,
+    payment_date,
+    processing_hours,
+    enabled: raw["enabled"] !== false,
+    sample: false,
+  };
+}
+
+export function sanitizePayoutProofArray(
+  arr: unknown[],
+  startIndex = 0,
+): PayoutProofRecord[] {
+  const seen = new Set<string>();
+  const out: PayoutProofRecord[] = [];
+  for (let i = 0; i < arr.length && out.length < MAX_PAYOUT_PROOFS; i++) {
+    const item = arr[i];
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    let fallbackId = `IF-PAY-${String(3001 + startIndex + i)}`;
+    while (seen.has(fallbackId.toLowerCase())) {
+      fallbackId = `IF-PAY-${String(3001 + startIndex + i + seen.size)}`;
+    }
+    const clean = sanitizePayoutProof(
+      item as Record<string, unknown>,
+      fallbackId,
+    );
+    const key = clean.payout_id.toLowerCase();
+    if (seen.has(key)) {
+      // Overwrite existing duplicate with latest sanitized entry
+      const existingIdx = out.findIndex(
+        (p) => p.payout_id.toLowerCase() === key,
+      );
+      if (existingIdx >= 0) out[existingIdx] = clean;
+    } else {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export function applyPayoutProofActions(
+  currentProofs: unknown,
+  actions: CollectionAction[],
+): { proofs: PayoutProofRecord[]; count: number } {
+  const existing = Array.isArray(currentProofs)
+    ? sanitizePayoutProofArray(currentProofs)
+    : [];
+  let list = [...existing];
+  let count = 0;
+
+  for (const act of actions || []) {
+    if (!act || typeof act !== "object") continue;
+    const d = act.data && typeof act.data === "object" ? act.data : {};
+    const targetId = cleanText(
+      act.id ?? d["payout_id"] ?? "",
+      48,
+    ).toLowerCase();
+
+    if (act.action === "delete" && targetId) {
+      const beforeLen = list.length;
+      list = list.filter((p) => p.payout_id.toLowerCase() !== targetId);
+      if (list.length < beforeLen) count++;
+    } else if (act.action === "update" && targetId) {
+      const idx = list.findIndex((p) => p.payout_id.toLowerCase() === targetId);
+      if (idx >= 0) {
+        const merged: Record<string, unknown> = {
+          ...list[idx],
+          ...d,
+          payout_id: list[idx].payout_id,
+        };
+        if (
+          "utr_last4" in d ||
+          "utrLast4" in d ||
+          "utr" in d ||
+          "utr_ref" in d
+        ) {
+          merged["utr_last4"] = utrLast4(
+            d["utr_last4"] ?? d["utrLast4"] ?? d["utr"] ?? d["utr_ref"],
+          );
+          delete merged["utr"];
+          delete merged["utr_ref"];
+        }
+        list[idx] = sanitizePayoutProof(merged);
+        count++;
+      }
+    } else if (act.action === "create") {
+      if (list.length >= MAX_PAYOUT_PROOFS) continue;
+      let seq = 3001 + list.length;
+      while (list.some((p) => p.payout_id.toLowerCase() === `if-pay-${seq}`)) {
+        seq++;
+      }
+      const created = sanitizePayoutProof(d, `IF-PAY-${seq}`);
+      const dupIdx = list.findIndex(
+        (p) => p.payout_id.toLowerCase() === created.payout_id.toLowerCase(),
+      );
+      if (dupIdx >= 0) {
+        list[dupIdx] = created;
+      } else {
+        list.unshift(created);
+      }
+      count++;
+    }
+  }
+
+  return { proofs: list.slice(0, MAX_PAYOUT_PROOFS), count };
+}
 
 const geminiActionItemSchema = (dataDescription: string): Schema => ({
   type: Type.OBJECT,
@@ -104,6 +378,14 @@ const geminiResponseSchema: Schema = {
         "Optional create/update/delete operations on discount coupon codes. Return [] if none.",
       items: geminiActionItemSchema(
         "JSON string with coupon fields (code, discount_percent, active, description, max_uses).",
+      ),
+    },
+    payout_proof_actions: {
+      type: Type.ARRAY,
+      description:
+        "Optional create/update/delete operations on public 'Paid, and verifiable' payout proofs (trust.payout_proofs). Use this whenever the admin adds single or bulk real payout data! Return [] if none.",
+      items: geminiActionItemSchema(
+        "JSON string with payout proof fields: payout_id (optional unique ID like IF-PAY-3001), trader_name, trader_id (optional), account_id (optional), account_size (₹1L|₹2.5L|₹5L|₹10L), plan (e.g. 1-Step Funded|Instant Funding|Classic Funded), city, amount (number in INR), method (UPI|IMPS|NEFT|Bank transfer), utr_last4 (ONLY last 4 alphanumeric characters), request_date (optional), payment_date, processing_hours (optional number), enabled (true).",
       ),
     },
   },
@@ -180,6 +462,14 @@ const openAiResponseSchema: Record<string, unknown> = {
         "Optional create/update/delete operations on discount coupon codes. Return [] if none.",
       items: openAiActionItemSchema(
         "JSON string with coupon fields (code, discount_percent, active, description, max_uses).",
+      ),
+    },
+    payout_proof_actions: {
+      type: "array",
+      description:
+        "Optional create/update/delete operations on public 'Paid, and verifiable' payout proofs (trust.payout_proofs). Use this whenever the admin adds single or bulk real payout data! Return [] if none.",
+      items: openAiActionItemSchema(
+        "JSON string with payout proof fields: payout_id (optional unique ID like IF-PAY-3001), trader_name, trader_id (optional), account_id (optional), account_size (₹1L|₹2.5L|₹5L|₹10L), plan (e.g. 1-Step Funded|Instant Funding|Classic Funded), city, amount (number in INR), method (UPI|IMPS|NEFT|Bank transfer), utr_last4 (ONLY last 4 alphanumeric characters), request_date (optional), payment_date, processing_hours (optional number), enabled (true).",
       ),
     },
   },
@@ -327,8 +617,8 @@ export async function generateAiSiteEdit(input: {
       "Please describe what you want to change on the site.",
     );
   }
-  if (userPrompt.length > 8000) {
-    throw new AiEditorError(400, "Prompt is too long (max 8,000 characters).");
+  if (userPrompt.length > 40000) {
+    throw new AiEditorError(400, "Prompt is too long (max 40,000 characters).");
   }
 
   const geminiKey = readGeminiApiKey();
@@ -373,7 +663,7 @@ Your job is to translate the admin's natural-language instruction (in English, H
    - \`steps\`: { title_prefix, title_suffix, items: [{ n, t, d }] }
    - \`home_sections\`: { plans, payouts, trader_videos, success_stories, trust, reviews, steps, benefits, calculator, community, blogs, faq, support } (booleans)
    - \`evaluation_risk\`: { profit_target_pct, max_loss_limit, daily_loss_limit_pct, min_trading_days, total_trading_days, trades_per_day, profit_accuracy_pct, profit_split } (numbers — updates ALL user accounts!)
-   - \`trust\`: { enabled, stories_enabled, heading, subtitle, stats: [{ label, value }], company: { legal_name, gst, cin, pan, address, phone, email, instagram, telegram }, documents, support_team, payout_proofs, credentials, stories }
+   - \`trust\`: { enabled, stories_enabled, hide_sample_payouts (boolean — set true to permanently remove/hide sample data from 'Paid, and verifiable'), heading, subtitle, stats: [{ label, value }], company: { legal_name, gst, cin, pan, address, phone, email, instagram, telegram }, documents, support_team, payout_proofs, credentials, stories }
    - \`video_reviews\`: { enabled, heading, subtitle, items }
    - \`testimonials\`: [{ q, a, r }]
    - \`faq_groups\`: [{ title, items: [{ q, a }] }]
@@ -385,13 +675,22 @@ Your job is to translate the admin's natural-language instruction (in English, H
 2. \`plan_actions\` (create / update / delete challenge plans — e.g. changing challenge fees, account sizes, features, popular badge).
 3. \`blog_actions\` (create / update / delete blog posts with clean markdown content, title, slug, excerpt).
 4. \`coupon_actions\` (create / update / delete coupon codes with uppercase code, discount_percent, active, description, max_uses).
+5. \`payout_proof_actions\` (create / update / delete public **'Paid, and verifiable'** payout proofs stored in \`trust.payout_proofs\` and displayed in the auto-scrolling Home marquee, Payout Speed Tracker, Trust Center, and \`/verify-payout\` lookup).
 
-Rules:
+Special Rules for **'Paid, and verifiable'** Bulk Real Payout Data:
+- Whenever the admin pastes bulk payout rows (CSV, tab-separated Excel, WhatsApp list, JSON, or plain text in English/Hindi/Hinglish) asking to add them to "Paid, and verifiable" / payout proofs:
+  * Parse EVERY SINGLE row into a separate \`payout_proof_actions\` entry with \`action: "create"\` (unless the admin asks to replace ALL existing real proofs, in which case you may pass the full cleaned array in \`settings_patch_json.trust.payout_proofs\`).
+  * Map fields accurately: \`payout_id\` (keep provided ID or generate unique sequential IDs like \`IF-PAY-3001\`), \`trader_name\`, \`trader_id\`, \`account_id\`, \`account_size\` (one of \`₹1L\`, \`₹2.5L\`, \`₹5L\`, \`₹10L\`), \`plan\` (e.g. \`1-Step Funded\`, \`Instant Funding\`, \`Classic Funded\`), \`city\`, \`amount\` (numeric INR), \`method\` (\`UPI\`, \`IMPS\`, \`NEFT\`, or \`Bank transfer\`), \`utr_last4\` (**STRICTLY ONLY the last 4 alphanumeric characters** — strip leading digits if a full UTR is pasted), \`request_date\`, \`payment_date\`, \`processing_hours\` (optional number), \`enabled: true\`.
+  * Whenever the admin asks to remove/hide sample data ("sample data hata do", "remove sample", "real data only"), ALWAYS set \`settings_patch_json.trust.hide_sample_payouts: true\` AND \`settings_patch_json.home_sections.payouts: true\`.
+  * NEVER emit \`sample: true\` on any real payout proof.
+  * When updating or deleting an existing proof, pass its exact \`payout_id\` in \`id\`.
+
+General Rules:
 - ONLY include keys in \`settings_patch_json\` that you actually want to change! Never wipe untouched sections or emit placeholder "[inline ... omitted]" strings back into settings_patch_json.
 - Remember that arrays inside \`settings_patch_json\` (like \`hero.stats\`, \`testimonials\`, \`faq_groups\`, \`rules.items\`, \`benefits.items\`) replace the whole array when included, so preserve existing items you weren't asked to delete.
-- Never invent fake secrets or external unverified video/image URLs unless the admin specifically provided them.
+- Never invent fake secrets, fake payout records, or external unverified video/image URLs unless the admin specifically provided them.
 - Keep all Indian market references accurate (NSE, BSE, NIFTY 50, BANK NIFTY, SENSEX, INR ₹).
-- If updating a plan, blog, or coupon, always reference its exact \`id\` from the live snapshot.`;
+- If updating a plan, blog, coupon, or payout proof, always reference its exact \`id\` (or \`payout_id\`) from the live snapshot.`;
 
   const contents = `${recentHistory ? `Recent conversation:\n${recentHistory}\n\n` : ""}Current live site snapshot (JSON):
 ${JSON.stringify(contextSnapshot)}
@@ -415,7 +714,7 @@ ${userPrompt}`;
         },
       },
       temperature: 0.2,
-      timeoutMs: 55000,
+      timeoutMs: 90000,
     });
 
   let rawText = "";
@@ -428,7 +727,7 @@ ${userPrompt}`;
           systemInstruction,
           responseMimeType: "application/json",
           responseSchema: geminiResponseSchema,
-          timeoutMs: 55000,
+          timeoutMs: 90000,
         });
       } catch (gemErr: unknown) {
         if (
@@ -468,6 +767,11 @@ ${userPrompt}`;
         id?: string | null;
         data_json?: string;
       }>;
+      payout_proof_actions?: Array<{
+        action?: string;
+        id?: string | null;
+        data_json?: string;
+      }>;
     };
 
     const settings_patch = safeParseJsonObject(parsed.settings_patch_json, {});
@@ -476,6 +780,26 @@ ${userPrompt}`;
     delete settings_patch["id"];
     delete settings_patch["email_config"];
     delete settings_patch["smtp_password"];
+
+    // Privacy & integrity guard: sanitize any payout_proofs placed inside settings_patch.trust
+    const trustPatch = settings_patch["trust"];
+    if (
+      trustPatch &&
+      typeof trustPatch === "object" &&
+      !Array.isArray(trustPatch)
+    ) {
+      const trustObj = trustPatch as Record<string, unknown>;
+      if (Array.isArray(trustObj["payout_proofs"])) {
+        trustObj["payout_proofs"] = sanitizePayoutProofArray(
+          trustObj["payout_proofs"],
+        );
+      }
+      if ("hide_sample_payouts" in trustObj) {
+        trustObj["hide_sample_payouts"] = Boolean(
+          trustObj["hide_sample_payouts"],
+        );
+      }
+    }
 
     const normalizeActions = (
       arr:
@@ -492,6 +816,71 @@ ${userPrompt}`;
           data: safeParseJsonObject(a.data_json, {}),
         }));
 
+    const existingProofs = Array.isArray(
+      (
+        input.currentSettings?.["trust"] as Record<string, unknown> | undefined
+      )?.["payout_proofs"],
+    )
+      ? ((input.currentSettings["trust"] as Record<string, unknown>)[
+          "payout_proofs"
+        ] as Array<Record<string, unknown>>)
+      : [];
+    const usedIds = new Set(
+      existingProofs
+        .map((p) =>
+          String(p?.["payout_id"] ?? "")
+            .trim()
+            .toLowerCase(),
+        )
+        .filter(Boolean),
+    );
+    let nextSeq = 3001 + existingProofs.length;
+
+    const rawPayoutActions = normalizeActions(parsed.payout_proof_actions);
+    const payout_proof_actions: CollectionAction[] = rawPayoutActions.map(
+      (act) => {
+        if (act.action === "delete") return act;
+        if (act.action === "update") {
+          const d = { ...act.data };
+          if ("utr_last4" in d || "utr" in d || "utr_ref" in d) {
+            d["utr_last4"] = utrLast4(
+              d["utr_last4"] ?? d["utr"] ?? d["utr_ref"],
+            );
+            delete d["utr"];
+            delete d["utr_ref"];
+          }
+          if ("amount" in d || "payout_amount" in d || "payout" in d) {
+            d["amount"] = parseIndianAmount(
+              d["amount"] ?? d["payout_amount"] ?? d["payout"],
+            );
+          }
+          if ("method" in d || "rail" in d || "payment_method" in d) {
+            d["method"] = normalizePayoutRail(
+              d["method"] ?? d["rail"] ?? d["payment_method"],
+            );
+          }
+          if ("account_size" in d || "tier" in d) {
+            d["account_size"] = normalizeAccountTier(
+              d["account_size"] ?? d["tier"],
+            );
+          }
+          d["sample"] = false;
+          return { ...act, data: d };
+        }
+        while (usedIds.has(`if-pay-${nextSeq}`)) {
+          nextSeq++;
+        }
+        const fallbackId = `IF-PAY-${String(nextSeq)}`;
+        const sanitized = sanitizePayoutProof(act.data, fallbackId);
+        usedIds.add(sanitized.payout_id.toLowerCase());
+        nextSeq++;
+        return {
+          action: "create",
+          data: sanitized as unknown as Record<string, unknown>,
+        };
+      },
+    );
+
     return {
       reply: String(parsed.reply || "Prepared site updates for review."),
       summary_bullets: Array.isArray(parsed.summary_bullets)
@@ -501,6 +890,7 @@ ${userPrompt}`;
       plan_actions: normalizeActions(parsed.plan_actions),
       blog_actions: normalizeActions(parsed.blog_actions),
       coupon_actions: normalizeActions(parsed.coupon_actions),
+      payout_proof_actions,
     };
   } catch (err: unknown) {
     if (err instanceof AiEditorError) throw err;

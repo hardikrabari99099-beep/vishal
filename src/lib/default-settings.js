@@ -257,6 +257,7 @@ export const DEFAULT_SETTINGS = {
   trust: {
     enabled: true,
     stories_enabled: true,
+    hide_sample_payouts: false,
     heading: "Trust & Transparency",
     subtitle:
       "Real numbers, registered company details and verifiable payouts.",

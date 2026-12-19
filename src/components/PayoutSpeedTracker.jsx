@@ -215,8 +215,12 @@ export default function PayoutSpeedTracker({
       return { records: fromWeekly, isSampleMode: false };
     }
 
+    if (trust.hide_sample_payouts === true) {
+      return { records: [], isSampleMode: false };
+    }
+
     return { records: SAMPLE_PAYOUT_PROOFS, isSampleMode: true };
-  }, [trust.payout_proofs, weeklyRows]);
+  }, [trust.payout_proofs, trust.hide_sample_payouts, weeklyRows]);
 
   const metrics = useMemo(() => {
     const avgHrs =
@@ -518,22 +522,30 @@ export default function PayoutSpeedTracker({
       {visibleRows.length === 0 ? (
         <div className="mt-6 p-8 rounded-xl border border-[var(--border)] bg-[var(--bg-2)] text-center">
           <p className="text-sm text-[var(--muted)]">
-            No payouts match{" "}
-            <span className="font-mono text-[var(--text)]">
-              {sizeFilter} · {railFilter}
-            </span>
-            .
+            {records.length === 0 ? (
+              "No live payout proofs published yet."
+            ) : (
+              <>
+                No payouts match{" "}
+                <span className="font-mono text-[var(--text)]">
+                  {sizeFilter} · {railFilter}
+                </span>
+                .
+              </>
+            )}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSizeFilter("All");
-              setRailFilter("All");
-            }}
-            className="mt-3 text-xs font-mono text-[var(--accent)] hover:underline cursor-pointer"
-          >
-            Reset filters
-          </button>
+          {records.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSizeFilter("All");
+                setRailFilter("All");
+              }}
+              className="mt-3 text-xs font-mono text-[var(--accent)] hover:underline cursor-pointer"
+            >
+              Reset filters
+            </button>
+          )}
         </div>
       ) : autoScroll ? (
         <div

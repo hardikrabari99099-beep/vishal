@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { useSettings } from "../../context/SettingsContext";
+import { formatAmount, maskUtr } from "../../lib/trust";
 import { toast } from "sonner";
 import {
   Sparkles,
@@ -13,9 +14,16 @@ import {
   ArrowRight,
   History,
   Layers,
+  Upload,
 } from "lucide-react";
 
 const QUICK_PROMPTS = [
+  {
+    label: "Bulk Real Payouts (Remove Sample)",
+    prefillOnly: true,
+    prompt:
+      "Add these real payout records to 'Paid, and verifiable' and remove all sample data:\n\nName | Amount | Account Size | Plan | City | Rail | UTR | Date\n",
+  },
   {
     label: "Festive Banner + Coupon",
     prompt:
@@ -49,12 +57,14 @@ const QUICK_PROMPTS = [
 ];
 
 export default function AdminAiEditor() {
-  const { reload } = useSettings();
+  const { reload, applySettings } = useSettings();
+  const fileInputRef = useRef(null);
+  const promptRef = useRef(null);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState([
     {
       role: "assistant",
-      text: "Describe any edit across the IndiFunded site — hero copy, contact/UPI details, section visibility, evaluation & risk rules, challenge plans, coupons, FAQ, or blog articles. Every proposed change shows a live diff before going live.",
+      text: "Describe any edit across the IndiFunded site — or paste/upload bulk real payout data (CSV, Excel rows, JSON, or plain text) to add to 'Paid, and verifiable' and remove sample data. Every proposed change shows a live diff before going live (full UTRs are automatically masked to the last 4 digits).",
     },
   ]);
   const [pending, setPending] = useState(null);
@@ -90,14 +100,21 @@ export default function AdminAiEditor() {
           plan_actions: plan.plan_actions || [],
           blog_actions: plan.blog_actions || [],
           coupon_actions: plan.coupon_actions || [],
+          payout_proof_actions: plan.payout_proof_actions || [],
         },
-        { timeout: 65000 },
+        { timeout: 95000 },
       );
-      await reload(true);
+      if (data.settings) {
+        applySettings(data.settings);
+      } else {
+        await reload(true);
+      }
       await loadRevisions();
       setPending(null);
       const parts = [];
       if (data.applied?.settings) parts.push("site settings");
+      if (data.applied?.payout_proofs)
+        parts.push(`${data.applied.payout_proofs} payout proof(s)`);
       if (data.applied?.plans) parts.push(`${data.applied.plans} plan(s)`);
       if (data.applied?.blogs) parts.push(`${data.applied.blogs} blog(s)`);
       if (data.applied?.coupons)
@@ -144,7 +161,7 @@ export default function AdminAiEditor() {
           prompt: text,
           history: nextHistory.slice(-6),
         },
-        { timeout: 65000 },
+        { timeout: 95000 },
       );
       setLastCommand("");
       setMessages((prev) => [
@@ -194,8 +211,38 @@ export default function AdminAiEditor() {
     }
   };
 
+  const handleBulkFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 40000) {
+      toast.error("File is too large for one AI batch (max 40 KB). Split into smaller batches.");
+      e.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result || "").trim();
+      if (!content) {
+        toast.error("The selected file is empty.");
+        return;
+      }
+      const header =
+        "Add this bulk real payout data from " +
+        file.name +
+        " to 'Paid, and verifiable' and remove sample data:\n\n";
+      const next = (header + content).slice(0, 39800);
+      setPrompt(next);
+      toast.success(`Loaded ${file.name} — click Generate Edit to preview`);
+      promptRef.current?.focus();
+    };
+    reader.onerror = () => toast.error("Could not read file.");
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
   const pendingActionCount =
     (pending?.diffs?.length || 0) +
+    (pending?.payout_proof_actions?.length || 0) +
     (pending?.plan_actions?.length || 0) +
     (pending?.blog_actions?.length || 0) +
     (pending?.coupon_actions?.length || 0);
@@ -261,7 +308,14 @@ export default function AdminAiEditor() {
               key={q.label}
               type="button"
               disabled={generating}
-              onClick={() => submitPrompt(q.prompt)}
+              onClick={() => {
+                if (q.prefillOnly) {
+                  setPrompt(q.prompt);
+                  promptRef.current?.focus();
+                  return;
+                }
+                submitPrompt(q.prompt);
+              }}
               className="btn-ghost rounded-lg px-3 py-1.5 text-xs whitespace-nowrap hover:border-[var(--accent)] disabled:opacity-50"
             >
               {q.label}
@@ -278,7 +332,7 @@ export default function AdminAiEditor() {
               Instruction Console
             </h2>
             <span className="text-xs font-mono text-[var(--muted-2)]">
-              Settings · Plans · Blogs · Coupons
+              Payout Proofs · Settings · Plans · Blogs · Coupons
             </span>
           </div>
 
@@ -324,36 +378,64 @@ export default function AdminAiEditor() {
               e.preventDefault();
               submitPrompt();
             }}
-            className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-[var(--border)]"
+            className="flex flex-col gap-2.5 pt-2 border-t border-[var(--border)]"
           >
             <textarea
-              rows={2}
+              ref={promptRef}
+              rows={4}
               aria-label="AI site editor command"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Enter" && !e.shiftKey && prompt.length < 400) {
                   e.preventDefault();
                   submitPrompt();
                 }
               }}
-              placeholder="e.g. Change brand tagline, update profit split to 75%, create FEST20 coupon, and turn on announcement bar…"
-              className="input-dark flex-1 text-sm resize-none"
+              placeholder="Paste bulk payout rows (CSV / Excel / WhatsApp / JSON) to add to 'Paid, and verifiable' and say 'remove sample data', OR type any site edit…"
+              className="input-dark flex-1 text-sm resize-y min-h-[96px] max-h-[320px]"
               data-testid="ai-prompt-input"
             />
-            <button
-              type="submit"
-              disabled={generating || !prompt.trim()}
-              className="btn-amber rounded-xl px-5 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
-              data-testid="ai-prompt-submit"
-            >
-              {generating ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <Send size={15} />
-              )}
-              Generate Edit
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.tsv,.txt,.json"
+                  onChange={handleBulkFileChange}
+                  className="hidden"
+                  data-testid="ai-bulk-file-input"
+                />
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="btn-ghost rounded-xl px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+                  data-testid="ai-bulk-upload-btn"
+                >
+                  <Upload size={13} />
+                  Upload CSV / TXT / JSON
+                </button>
+                {prompt.length > 0 && (
+                  <span className="text-[11px] font-mono text-[var(--muted-2)] tabular-nums">
+                    {prompt.length.toLocaleString("en-IN")} / 40,000
+                  </span>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={generating || !prompt.trim()}
+                className="btn-amber rounded-xl px-5 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
+                data-testid="ai-prompt-submit"
+              >
+                {generating ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Send size={15} />
+                )}
+                Generate Edit
+              </button>
+            </div>
           </form>
         </section>
 
@@ -408,6 +490,68 @@ export default function AdminAiEditor() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+
+                {pending.payout_proof_actions?.length > 0 && (
+                  <div
+                    className="rounded-xl border border-[var(--emerald)]/35 bg-[var(--emerald)]/5 p-3"
+                    data-testid="ai-payout-proof-preview"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-xs font-mono text-[var(--emerald)]">
+                        Paid, and Verifiable Payouts ({pending.payout_proof_actions.length})
+                      </span>
+                      <span className="text-[11px] font-mono text-[var(--muted-2)]">
+                        UTRs masked to last 4
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto max-h-60 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg-1)]">
+                      <table className="w-full text-[11px] dash-table tabular-nums">
+                        <thead>
+                          <tr>
+                            <th className="text-left">Act</th>
+                            <th className="text-left">ID</th>
+                            <th className="text-left">Trader</th>
+                            <th className="text-right">Amount</th>
+                            <th className="text-left">Size</th>
+                            <th className="text-left">Rail</th>
+                            <th className="text-left">UTR</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pending.payout_proof_actions.map((act, idx) => (
+                            <tr key={idx}>
+                              <td className="uppercase font-mono text-[var(--accent)]">
+                                {act.action}
+                              </td>
+                              <td className="font-mono text-[var(--muted)]">
+                                {act.data?.payout_id || act.id || "—"}
+                              </td>
+                              <td className="text-[var(--text)] max-w-[110px] truncate">
+                                {act.data?.trader_name || act.data?.trader_id || "—"}
+                              </td>
+                              <td className="text-right font-mono text-[var(--emerald)]">
+                                {act.action === "delete"
+                                  ? "—"
+                                  : formatAmount(act.data?.amount ?? 0)}
+                              </td>
+                              <td className="font-mono text-[var(--muted)]">
+                                {act.data?.account_size || "—"}
+                              </td>
+                              <td className="font-mono text-[var(--muted)]">
+                                {act.data?.method || "—"}
+                              </td>
+                              <td className="font-mono text-[var(--muted)]">
+                                {act.action === "delete"
+                                  ? "—"
+                                  : maskUtr(act.data?.utr_last4)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
 

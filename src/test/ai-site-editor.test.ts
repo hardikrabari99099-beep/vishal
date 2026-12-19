@@ -22,10 +22,13 @@ vi.mock("@google/genai", async (importOriginal) => {
 });
 
 import {
+  applyPayoutProofActions,
   collectSettingsDiffs,
   compactSettingsForPrompt,
   deepMergeObjects,
   generateAiSiteEdit,
+  parseIndianAmount,
+  sanitizePayoutProof,
 } from "@/server/ai-site-editor";
 import { generateTradeInsights } from "@/server/insights";
 
@@ -291,5 +294,138 @@ describe("AI Site Editor patch utilities & multi-provider resilience", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.headline).toBe("Disciplined Nifty Scalping");
     expect(result.score).toBe(100);
+  });
+
+  it("sanitizes bulk payout proofs, parses Indian amounts, and strictly masks full UTRs to last 4 chars", () => {
+    expect(parseIndianAmount("₹1,18,500")).toBe(118500);
+    expect(parseIndianAmount("46.5k")).toBe(46500);
+    expect(parseIndianAmount("2.5L")).toBe(250000);
+
+    const proof = sanitizePayoutProof({
+      trader_name: "Rahul Patel",
+      amount: "₹46,800",
+      account_size: "500000",
+      method: "Google Pay / UPI",
+      utr: "41234567899876",
+      sample: true,
+    });
+    expect(proof.trader_name).toBe("Rahul Patel");
+    expect(proof.amount).toBe(46800);
+    expect(proof.account_size).toBe("₹5L");
+    expect(proof.method).toBe("UPI");
+    expect(proof.utr_last4).toBe("9876");
+    expect(proof.sample).toBe(false);
+    expect(proof.enabled).toBe(true);
+  });
+
+  it("applies payout_proof_actions create, update, and delete cleanly without duplicating IDs", () => {
+    const initial = [
+      {
+        payout_id: "IF-PAY-3001",
+        trader_name: "Existing Trader",
+        amount: 25000,
+        method: "IMPS",
+        utr_last4: "1111",
+      },
+    ];
+    const result = applyPayoutProofActions(initial, [
+      {
+        action: "create",
+        data: {
+          payout_id: "IF-PAY-3002",
+          trader_name: "Meera Joshi",
+          amount: "₹62,000",
+          account_size: "10L",
+          method: "NEFT",
+          utr: "HDFCN99887766",
+        },
+      },
+      {
+        action: "update",
+        id: "IF-PAY-3001",
+        data: { amount: 28000, utr: "SBIN00004321" },
+      },
+    ]);
+    expect(result.count).toBe(2);
+    expect(result.proofs).toHaveLength(2);
+    expect(result.proofs[0].payout_id).toBe("IF-PAY-3002");
+    expect(result.proofs[0].utr_last4).toBe("7766");
+    expect(result.proofs[1].amount).toBe(28000);
+    expect(result.proofs[1].utr_last4).toBe("4321");
+
+    const afterDelete = applyPayoutProofActions(result.proofs, [
+      { action: "delete", id: "if-pay-3001", data: {} },
+    ]);
+    expect(afterDelete.count).toBe(1);
+    expect(afterDelete.proofs.map((p) => p.payout_id)).toEqual(["IF-PAY-3002"]);
+  });
+
+  it("returns sanitized payout_proof_actions and hide_sample_payouts from generateAiSiteEdit", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    generateContentSpy.mockResolvedValueOnce({
+      text: JSON.stringify({
+        reply: "Added 2 real payout proofs and removed sample data.",
+        summary_bullets: [
+          "Added 2 real proofs",
+          "Disabled sample data preview",
+        ],
+        settings_patch_json: JSON.stringify({
+          home_sections: { payouts: true },
+          trust: { hide_sample_payouts: true },
+        }),
+        plan_actions: [],
+        blog_actions: [],
+        coupon_actions: [],
+        payout_proof_actions: [
+          {
+            action: "create",
+            id: null,
+            data_json: JSON.stringify({
+              trader_name: "Dev Shah",
+              amount: "₹45,000",
+              account_size: "5L",
+              city: "Surat, GJ",
+              method: "UPI",
+              utr: "AXIS1234567890",
+              payment_date: "18 Dec 2026",
+              sample: true,
+            }),
+          },
+          {
+            action: "create",
+            id: null,
+            data_json: JSON.stringify({
+              trader_name: "Ananya Verma",
+              amount: "₹82,500",
+              account_size: "10L",
+              city: "Mumbai, MH",
+              method: "IMPS",
+              utr_last4: "5544",
+              payment_date: "17 Dec 2026",
+            }),
+          },
+        ],
+      }),
+    });
+
+    const plan = await generateAiSiteEdit({
+      prompt:
+        "ye bulk data Paid, and verifiable me add krdo, real data hai, sample data hata do",
+      currentSettings: { trust: { payout_proofs: [] } },
+      plans: [],
+      blogs: [],
+      coupons: [],
+    });
+
+    expect(plan.settings_patch).toEqual({
+      home_sections: { payouts: true },
+      trust: { hide_sample_payouts: true },
+    });
+    expect(plan.payout_proof_actions).toHaveLength(2);
+    expect(plan.payout_proof_actions[0].data["utr_last4"]).toBe("7890");
+    expect(plan.payout_proof_actions[0].data["amount"]).toBe(45000);
+    expect(plan.payout_proof_actions[0].data["sample"]).toBe(false);
+    expect(plan.payout_proof_actions[0].data["account_size"]).toBe("₹5L");
+    expect(plan.payout_proof_actions[1].data["payout_id"]).toBe("IF-PAY-3002");
   });
 });

@@ -7438,6 +7438,23 @@ async function route(request, path) {
         upi_id: str(b.contact.upi_id).trim(),
       };
     }
+    if (
+      b.trust &&
+      typeof b.trust === "object" &&
+      Array.isArray(b.trust.payout_proofs)
+    ) {
+      b.trust = {
+        ...b.trust,
+        payout_proofs: b.trust.payout_proofs
+          .filter((item) => item && typeof item === "object")
+          .slice(0, 250)
+          .map((item) => ({
+            ...item,
+            utr_last4: utrLast4(item.utr_last4 ?? item.utr ?? ""),
+            sample: false,
+          })),
+      };
+    }
     const old = (await db.get("settings", "site")) || {};
     const next = {
       ...mergeSettings(old, b),
@@ -7514,7 +7531,11 @@ async function route(request, path) {
   if (is("POST", "/admin/ai-apply")) {
     await currentAdmin();
     const b = await body();
-    const { deepMergeObjects } = await import("./ai-site-editor");
+    const {
+      deepMergeObjects,
+      applyPayoutProofActions,
+      sanitizePayoutProofArray,
+    } = await import("./ai-site-editor");
 
     const oldStored = (await db.get("settings", "site")) || {};
     const prevSnapshot = stripSecrets(oldStored);
@@ -7548,11 +7569,53 @@ async function route(request, path) {
     delete patch.email_config;
     delete patch.smtp_password;
 
+    if (
+      patch.trust &&
+      typeof patch.trust === "object" &&
+      !Array.isArray(patch.trust)
+    ) {
+      const trustPatch = { ...patch.trust };
+      if (Array.isArray(trustPatch.payout_proofs)) {
+        trustPatch.payout_proofs = sanitizePayoutProofArray(
+          trustPatch.payout_proofs,
+        );
+      }
+      if ("hide_sample_payouts" in trustPatch) {
+        trustPatch.hide_sample_payouts = Boolean(
+          trustPatch.hide_sample_payouts,
+        );
+      }
+      patch.trust = trustPatch;
+    }
+
     const mergedSettings = {
       ...deepMergeObjects(prevSnapshot, patch),
       id: "site",
+      updated_at: now(),
     };
+
+    const payoutActions = Array.isArray(b.payout_proof_actions)
+      ? b.payout_proof_actions
+      : [];
+    let payoutProofCount = 0;
+    if (payoutActions.length > 0) {
+      const baseTrust =
+        mergedSettings.trust && typeof mergedSettings.trust === "object"
+          ? mergedSettings.trust
+          : {};
+      const appliedProofs = applyPayoutProofActions(
+        baseTrust.payout_proofs,
+        payoutActions,
+      );
+      mergedSettings.trust = {
+        ...baseTrust,
+        payout_proofs: appliedProofs.proofs,
+      };
+      payoutProofCount = appliedProofs.count;
+    }
+
     await db.put("settings", mergedSettings);
+    clearServerDbCache("settings");
 
     if (patch.evaluation_risk && typeof patch.evaluation_risk === "object") {
       const er = {
@@ -7582,6 +7645,7 @@ async function route(request, path) {
       plans: 0,
       blogs: 0,
       coupons: 0,
+      payout_proofs: payoutProofCount,
     };
 
     for (const act of Array.isArray(b.plan_actions) ? b.plan_actions : []) {
@@ -7715,6 +7779,7 @@ async function route(request, path) {
     if (!rev) fail(404, "Revision not found");
     if (rev.settings_snapshot) {
       await db.put("settings", { ...rev.settings_snapshot, id: "site" });
+      clearServerDbCache("settings");
       if (rev.settings_snapshot.evaluation_risk) {
         const er = {
           ...DEFAULT_SETTINGS.evaluation_risk,
