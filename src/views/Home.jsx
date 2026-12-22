@@ -289,7 +289,11 @@ export default function Home({
                 </Link>
               </Button>
             </div>
-            <PayoutSpeedTracker autoScroll showHeader={false} />
+            <PayoutSpeedTracker
+              autoScroll
+              showHeader={false}
+              initialWeeklyRows={initialWeeklyPayouts}
+            />
           </div>
         </section>
       )}

@@ -145,15 +145,20 @@ export default function PayoutSpeedTracker({
   limit = undefined,
   showHeader = true,
   autoScroll = false,
+  initialWeeklyRows = undefined,
 }) {
   const { settings } = useSettings();
   const trust = settings.trust || {};
-  const [weeklyRows, setWeeklyRows] = useState([]);
+  const hasInitialWeekly = Array.isArray(initialWeeklyRows);
+  const [weeklyRows, setWeeklyRows] = useState(() =>
+    hasInitialWeekly ? initialWeeklyRows.filter(Boolean) : [],
+  );
   const [sizeFilter, setSizeFilter] = useState("All");
   const [railFilter, setRailFilter] = useState("All");
   const [marqueeRef, marqueePaused] = useOffscreenPause();
 
   useEffect(() => {
+    if (hasInitialWeekly) return undefined;
     let active = true;
     api
       .get("/weekly-highest-payouts")
@@ -168,7 +173,7 @@ export default function PayoutSpeedTracker({
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasInitialWeekly]);
 
   const { records, isSampleMode } = useMemo(() => {
     const published = (trust.payout_proofs || []).filter(

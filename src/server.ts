@@ -1,10 +1,14 @@
 import "./lib/error-capture";
 
+import { promisify } from "node:util";
+import { gzip as gzipCallback } from "node:zlib";
 import {
   consumeLastCapturedError,
   isClientAbortError,
 } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+
+const gzipAsync = promisify(gzipCallback);
 
 type ServerEntry = {
   fetch: (
@@ -83,6 +87,8 @@ const PUBLIC_CACHEABLE_PATHS = new Set([
   "/risk-disclosure",
 ]);
 
+const TRACKING_PARAM_RE = /^(?:utm_[a-z_]+|gclid|fbclid|srsltid|msclkid)$/i;
+
 type CachedPage = {
   raw: Uint8Array;
   gzip: Uint8Array | null;
@@ -94,12 +100,21 @@ const PAGE_CACHE = new Map<string, CachedPage>();
 const MAX_CACHED_PAGES = 60;
 const FRESH_TTL_MS = 15_000;
 const STALE_TTL_MS = 300_000;
+const SSR_RENDER_TIMEOUT_MS = 8_000;
 const CACHE_CONTROL_PUBLIC_HTML =
   "public, max-age=30, s-maxage=60, stale-while-revalidate=300";
 
+function hasOnlyTrackingParams(url: URL): boolean {
+  if (!url.search) return true;
+  for (const key of url.searchParams.keys()) {
+    if (!TRACKING_PARAM_RE.test(key)) return false;
+  }
+  return true;
+}
+
 function isPublicCacheableHtmlRequest(request: Request, url: URL): boolean {
   if (request.method !== "GET") return false;
-  if (url.search) return false;
+  if (!hasOnlyTrackingParams(url)) return false;
   const cc = request.headers.get("cache-control") ?? "";
   if (cc.includes("no-cache") || cc.includes("no-store")) return false;
   if (request.headers.get("authorization")) return false;
@@ -120,17 +135,17 @@ function isCompressibleType(contentType: string): boolean {
 }
 
 async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (bytes.byteLength < 1024 || typeof CompressionStream === "undefined") {
+  if (bytes.byteLength < 1024) {
     return null;
   }
   try {
-    const stream = new CompressionStream("gzip");
-    const writer = stream.writable.getWriter();
-    await writer.write(bytes as BufferSource);
-    await writer.close();
-    const compressed = await new Response(stream.readable).arrayBuffer();
+    const compressed = await gzipAsync(bytes, { level: 6 });
     return compressed.byteLength < bytes.byteLength
-      ? new Uint8Array(compressed)
+      ? new Uint8Array(
+          compressed.buffer,
+          compressed.byteOffset,
+          compressed.byteLength,
+        )
       : null;
   } catch {
     return null;
@@ -191,6 +206,16 @@ async function maybeCompressResponse(
   return new Response(raw as BodyInit, { status: response.status, headers });
 }
 
+function buildCleanBackgroundRequest(request: Request, url: URL): Request {
+  const cleanUrl = `${url.origin}${url.pathname}`;
+  const headers = new Headers();
+  const accept = request.headers.get("accept");
+  if (accept) headers.set("accept", accept);
+  const ua = request.headers.get("user-agent");
+  if (ua) headers.set("user-agent", ua);
+  return new Request(cleanUrl, { method: "GET", headers });
+}
+
 const inFlightRenders = new Map<string, Promise<CachedPage | null>>();
 
 async function renderAndCachePublicPage(
@@ -202,35 +227,46 @@ async function renderAndCachePublicPage(
   const existing = inFlightRenders.get(cacheKey);
   if (existing) return existing;
   const task = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      const normalized = await normalizeCatastrophicSsrResponse(
-        response,
-        request,
-      );
-      const contentType = normalized.headers.get("content-type") ?? "";
-      if (
-        normalized.status !== 200 ||
-        !contentType.includes("text/html") ||
-        normalized.headers.get("content-encoding")
-      ) {
-        return null;
-      }
-      const raw = new Uint8Array(await normalized.arrayBuffer());
-      if (raw.byteLength === 0 || raw.byteLength > 2_000_000) return null;
-      const gzip = await gzipBytes(raw);
-      const entry: CachedPage = {
-        raw,
-        gzip,
-        contentType,
-        cachedAt: Date.now(),
-      };
-      setCachedPage(cacheKey, entry);
-      return entry;
+      const renderTask = (async () => {
+        const handler = await getServerEntry();
+        const response = await handler.fetch(request, env, ctx);
+        const normalized = await normalizeCatastrophicSsrResponse(
+          response,
+          request,
+        );
+        const contentType = normalized.headers.get("content-type") ?? "";
+        if (
+          normalized.status !== 200 ||
+          !contentType.includes("text/html") ||
+          normalized.headers.get("content-encoding")
+        ) {
+          return null;
+        }
+        const raw = new Uint8Array(await normalized.arrayBuffer());
+        if (raw.byteLength === 0 || raw.byteLength > 2_000_000) return null;
+        const gzip = await gzipBytes(raw);
+        const entry: CachedPage = {
+          raw,
+          gzip,
+          contentType,
+          cachedAt: Date.now(),
+        };
+        setCachedPage(cacheKey, entry);
+        return entry;
+      })();
+
+      const timeoutTask = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), SSR_RENDER_TIMEOUT_MS);
+        timer.unref?.();
+      });
+
+      return await Promise.race([renderTask, timeoutTask]);
     } catch {
       return null;
     } finally {
+      if (timer) clearTimeout(timer);
       inFlightRenders.delete(cacheKey);
     }
   })();
@@ -253,7 +289,12 @@ export default {
             return buildCachedResponse(cached, useGzip);
           }
           if (age < STALE_TTL_MS) {
-            void renderAndCachePublicPage(cacheKey, request.clone(), env, ctx);
+            void renderAndCachePublicPage(
+              cacheKey,
+              buildCleanBackgroundRequest(request, url),
+              env,
+              ctx,
+            );
             return buildCachedResponse(cached, useGzip);
           }
         }

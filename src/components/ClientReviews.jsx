@@ -99,7 +99,7 @@ function VideoTile({ item, onOpen, decorative, shouldAutoplay }) {
             muted
             loop
             playsInline
-            preload="auto"
+            preload="metadata"
             suppressHydrationWarning
             onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
             onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}
@@ -196,7 +196,7 @@ export default function ClientReviews({ quotesOnly = false, heading = "" }) {
   const [failed, setFailed] = useState(false);
   const showWall =
     cfg.enabled !== false && (videos.length > 0 || reviews.length > 0);
-  const [wallRef, wallPaused] = useOffscreenPause("320px 0px", false, showWall);
+  const [wallRef, wallPaused] = useOffscreenPause("320px 0px", true, showWall);
   const columnCount = useIsMobile(901) ? 2 : 3;
   const media = active ? getReviewMedia(active.url) : null;
   const isVerticalModal =

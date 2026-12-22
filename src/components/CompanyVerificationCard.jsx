@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSettings } from "../context/SettingsContext";
 import { cleanCompanyId, safeHttps } from "../lib/trust";
 import { toast } from "sonner";
@@ -81,6 +81,25 @@ export default function CompanyVerificationCard({ compact = false }) {
   );
 
   const [copiedKey, setCopiedKey] = useState("");
+  const [loadMap, setLoadMap] = useState(false);
+  const mapWrapRef = useRef(null);
+
+  useEffect(() => {
+    if (loadMap || typeof IntersectionObserver === "undefined") return undefined;
+    const el = mapWrapRef.current;
+    if (!el) return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setLoadMap(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px", threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [loadMap]);
 
   const handleCopy = async (key, value) => {
     if (!value) return;
@@ -313,14 +332,30 @@ export default function CompanyVerificationCard({ compact = false }) {
                 Open Maps <ExternalLink size={11} />
               </a>
             </div>
-            <div className="relative flex-1 min-h-[225px] bg-[var(--bg-2)]">
-              <iframe
-                title={`${legalName} Surat Office Map`}
-                src={mapEmbedUrl}
-                className="w-full h-full min-h-[225px] border-0"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-              />
+            <div ref={mapWrapRef} className="relative flex-1 min-h-[225px] bg-[var(--bg-2)]">
+              {loadMap ? (
+                <iframe
+                  title={`${legalName} Surat Office Map`}
+                  src={mapEmbedUrl}
+                  className="w-full h-full min-h-[225px] border-0"
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
+              ) : (
+                <div className="w-full h-full min-h-[225px] flex flex-col items-center justify-center gap-3 p-6 text-center">
+                  <MapPin size={22} className="text-[var(--accent)]" />
+                  <p className="text-xs text-[var(--muted)] max-w-[240px]">
+                    {address}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setLoadMap(true)}
+                    className="rounded-full px-4 py-1.5 text-xs font-mono border border-[var(--border-hi)] hover:border-[var(--accent)] text-[var(--text)] transition-colors cursor-pointer"
+                  >
+                    Load interactive map
+                  </button>
+                </div>
+              )}
             </div>
             {officePhoto && (
               <div className="border-t border-[var(--border)] p-3 flex items-center gap-3">

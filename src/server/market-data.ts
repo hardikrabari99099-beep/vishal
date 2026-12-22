@@ -889,7 +889,14 @@ function scheduleCorePrewarm(): void {
       }
     }
   };
-  setTimeout(runWarm, 20);
+  const warmTimer = setTimeout(runWarm, 2500);
+  if (
+    typeof warmTimer === "object" &&
+    "unref" in warmTimer &&
+    typeof warmTimer.unref === "function"
+  ) {
+    warmTimer.unref();
+  }
   const timer = setInterval(() => {
     if (getIndianMarketStatus() === "LIVE") runWarm();
   }, 45000);

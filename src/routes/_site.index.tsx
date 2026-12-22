@@ -11,8 +11,11 @@ import {
   buildWebSiteSchema,
 } from "@/lib/seo";
 
+const HOME_SSR_TIMEOUT_MS = 2_500;
+
 const fetchHomeInitialData = createServerFn({ method: "GET" }).handler(
   async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const { handleApi } = await import("@/server/api-handler");
       const safeJson = async (url: string, endpoint: string) => {
@@ -27,13 +30,22 @@ const fetchHomeInitialData = createServerFn({ method: "GET" }).handler(
           return null;
         }
       };
-      const [plans, leaderboard, weeklyPayouts] = await Promise.all([
-        safeJson(`${SITE_URL}/api/plans`, "plans"),
-        safeJson(`${SITE_URL}/api/leaderboard?limit=10`, "leaderboard"),
-        safeJson(
-          `${SITE_URL}/api/weekly-highest-payouts`,
-          "weekly-highest-payouts",
-        ),
+      const [plans, leaderboard, weeklyPayouts] = await Promise.race([
+        Promise.all([
+          safeJson(`${SITE_URL}/api/plans`, "plans"),
+          safeJson(`${SITE_URL}/api/leaderboard?limit=10`, "leaderboard"),
+          safeJson(
+            `${SITE_URL}/api/weekly-highest-payouts`,
+            "weekly-highest-payouts",
+          ),
+        ]),
+        new Promise<[null, null, null]>((resolve) => {
+          timer = setTimeout(
+            () => resolve([null, null, null]),
+            HOME_SSR_TIMEOUT_MS,
+          );
+          timer.unref?.();
+        }),
       ]);
       return {
         plans: Array.isArray(plans) && plans.length > 0 ? plans : null,
@@ -42,6 +54,8 @@ const fetchHomeInitialData = createServerFn({ method: "GET" }).handler(
       };
     } catch {
       return { plans: null, leaderboard: null, weeklyPayouts: null };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   },
 );

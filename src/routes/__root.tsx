@@ -88,6 +88,25 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+const SSR_LOADER_TIMEOUT_MS = 2_500;
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  fallback: T,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), ms);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 const fetchInitialSiteSettings = createServerFn({ method: "GET" }).handler(
   async () => {
     let supabasePublic: { url: string; publishableKey: string } | null = null;
@@ -103,17 +122,24 @@ const fetchInitialSiteSettings = createServerFn({ method: "GET" }).handler(
     }
     try {
       const { handleApi } = await import("@/server/api-handler");
-      const [settingsRes, leagueRes] = await Promise.all([
-        handleApi(
-          new Request(`${SITE_URL}/api/settings`, { method: "GET" }),
-          "settings",
-        ),
-        handleApi(
-          new Request(`${SITE_URL}/api/league/config`, { method: "GET" }),
-          "league/config",
-        ).catch(() => null),
-      ]);
-      const data = settingsRes.ok ? await settingsRes.json() : null;
+      const [settingsRes, leagueRes] = await withTimeout(
+        Promise.all([
+          handleApi(
+            new Request(`${SITE_URL}/api/settings`, { method: "GET" }),
+            "settings",
+          ).catch(() => null),
+          handleApi(
+            new Request(`${SITE_URL}/api/league/config`, { method: "GET" }),
+            "league/config",
+          ).catch(() => null),
+        ]),
+        SSR_LOADER_TIMEOUT_MS,
+        [null, null],
+      );
+      const data =
+        settingsRes && settingsRes.ok
+          ? await settingsRes.json().catch(() => null)
+          : null;
       const leagueData =
         leagueRes && leagueRes.ok
           ? await leagueRes.json().catch(() => null)
@@ -196,7 +222,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           crossOrigin: "anonymous",
         },
         {
-          rel: "stylesheet",
+          rel: "preload",
+          as: "style",
           href: GOOGLE_FONTS_URL,
         },
       ],
@@ -247,6 +274,21 @@ function RootComponent() {
       configureSupabasePublicGlobals(supabasePublic);
     }
   }, [supabasePublic]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (
+      document.querySelector(
+        `link[rel="stylesheet"][href="${GOOGLE_FONTS_URL}"]`,
+      )
+    ) {
+      return;
+    }
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = GOOGLE_FONTS_URL;
+    document.head.appendChild(link);
+  }, []);
 
   return (
     <FirestoreErrorBoundary>
