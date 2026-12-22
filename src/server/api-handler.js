@@ -1284,6 +1284,85 @@ function requireRazorpay() {
   if (!hasValidRazorpayKeys(creds)) fail(500, "Razorpay is not configured");
   return creds;
 }
+const QR_IMG_WIDTH = 300;
+const RZP_CALL_TIMEOUT_MS = 4500;
+const RZP_QR_DISABLED_TTL_MS = 10 * 60_000;
+const upiQrDataUrlCache = new Map();
+const rzpProxyPngCache = new Map();
+const rzpQrDisabledCache = new Map();
+
+function setBoundedMap(map, key, val, maxSize) {
+  if (map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, val);
+}
+
+function withRazorpayTimeout(
+  promise,
+  ms = RZP_CALL_TIMEOUT_MS,
+  label = "Razorpay request",
+) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            Object.assign(new Error(`${label} timed out`), {
+              statusCode: 504,
+              code: "TIMEOUT",
+            }),
+          ),
+        ms,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function isRzpQrFeatureDisabled(keyId) {
+  if (process.env.VITEST || !keyId) return false;
+  const expiresAt = rzpQrDisabledCache.get(keyId);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    rzpQrDisabledCache.delete(keyId);
+    return false;
+  }
+  return true;
+}
+
+function markRzpQrFeatureDisabled(keyId, errText) {
+  if (process.env.VITEST || !keyId) return;
+  if (
+    /qr code feature is not enabled|not enabled for your account|feature.*not.*enabled/i.test(
+      String(errText || ""),
+    )
+  ) {
+    setBoundedMap(
+      rzpQrDisabledCache,
+      keyId,
+      Date.now() + RZP_QR_DISABLED_TTL_MS,
+      16,
+    );
+  }
+}
+
+async function generateFastQrDataUrl(upiString) {
+  const key = str(upiString);
+  const cached = upiQrDataUrlCache.get(key);
+  if (cached) return cached;
+  const dataUrl = await QRCode.toDataURL(key, {
+    width: QR_IMG_WIDTH,
+    margin: 2,
+    errorCorrectionLevel: "M",
+    color: { dark: "#0b0d10", light: "#ffffff" },
+  });
+  setBoundedMap(upiQrDataUrlCache, key, dataUrl, 128);
+  return dataUrl;
+}
+
 async function buildUpiQrPayload({ upiId, brandName, amount, note }) {
   const cleanUpi = str(upiId).trim() || "indifunded@upi";
   const cleanBrand = str(brandName).trim() || "IndiFunded";
@@ -1293,12 +1372,7 @@ async function buildUpiQrPayload({ upiId, brandName, amount, note }) {
     .trim()
     .slice(0, 50);
   const upiLink = `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(cleanBrand)}&am=${cleanAmount}&cu=INR&tn=${encodeURIComponent(cleanNote)}`;
-  const qrImage = await QRCode.toDataURL(upiLink, {
-    width: 420,
-    margin: 2,
-    errorCorrectionLevel: "M",
-    color: { dark: "#0b0d10", light: "#ffffff" },
-  });
+  const qrImage = await generateFastQrDataUrl(upiLink);
   return { upiId: cleanUpi, upiLink, qrImage };
 }
 
@@ -4445,7 +4519,7 @@ async function route(request, path) {
       db.get("settings", "site").catch(() => null),
       db.all("plans").catch(() => []),
     ]);
-    const mergedSettings = deepMerge(DEFAULT_SETTINGS, siteDoc || {});
+    const mergedSettings = mergeSettings(DEFAULT_SETTINGS, siteDoc || {});
     const plans =
       Array.isArray(plansList) && plansList.length > 0
         ? plansList
@@ -4454,15 +4528,41 @@ async function route(request, path) {
       .slice(0, 12)
       .map((pl) => {
         const size = Number(pl.account_size || 0).toLocaleString("en-IN");
-        const fee = Number(pl.fee || 0).toLocaleString("en-IN");
-        return `- ${pl.name || pl.id} (${pl.type || "challenge"}): Account ₹${size}, Fee ₹${fee}, Profit Target ${pl.profit_target_pct ?? pl.profit_target ?? 8}%, Daily DD ${pl.daily_dd_pct ?? pl.daily_dd ?? 4}%, Max DD ${pl.max_dd_pct ?? pl.max_dd ?? 8}%, Profit Split ${pl.profit_split_pct ?? pl.profit_split ?? 80}%`;
+        const fee = Number(pl.challenge_fee ?? pl.fee ?? 0).toLocaleString(
+          "en-IN",
+        );
+        const split =
+          pl.profit_share ?? pl.profit_split_pct ?? pl.profit_split ?? 70;
+        const maxLoss = pl.max_loss_limit ?? pl.max_dd_pct ?? pl.max_dd ?? 20;
+        const target =
+          pl.profit_target_points != null
+            ? `${pl.profit_target_points} pts`
+            : `${pl.profit_target_pct ?? pl.profit_target ?? 8}%`;
+        const daysInfo =
+          pl.min_trading_days && pl.total_trading_days
+            ? `, Min ${pl.min_trading_days} / Total ${pl.total_trading_days} trading days`
+            : "";
+        return `- ${pl.name || pl.id} (${pl.product_type || pl.type || "classic"}): Account ₹${size}, One-time Fee ₹${fee}, Profit Target ${target}, Max Loss ${maxLoss}%, Profit Split ${split}%${daysInfo}`;
       })
       .join("\n");
-    const faqItems = Array.isArray(mergedSettings?.faqs?.items)
-      ? mergedSettings.faqs.items
+    const ruleItems = Array.isArray(mergedSettings?.rules?.items)
+      ? mergedSettings.rules.items
       : [];
-    const faqSummary = faqItems
+    const rulesSummary = ruleItems
       .slice(0, 10)
+      .map((r) => `- ${str(r.t)}: ${str(r.d)}`)
+      .join("\n");
+    const faqGroups = Array.isArray(mergedSettings?.faq_groups)
+      ? mergedSettings.faq_groups
+      : [];
+    const faqItems =
+      faqGroups.length > 0
+        ? faqGroups.flatMap((g) => (Array.isArray(g?.items) ? g.items : []))
+        : Array.isArray(mergedSettings?.faqs?.items)
+          ? mergedSettings.faqs.items
+          : [];
+    const faqSummary = faqItems
+      .slice(0, 20)
       .map((f) => `Q: ${str(f.q)}\nA: ${str(f.a)}`)
       .join("\n");
 
@@ -4487,7 +4587,9 @@ async function route(request, path) {
           officeAddress: str(
             mergedSettings?.contact?.address || "Surat, Gujarat, India",
           ),
+          website: "indifunded.com",
           plansSummary,
+          rulesSummary,
           faqSummary,
         },
       });
@@ -8097,26 +8199,32 @@ async function route(request, path) {
   if (is("POST", "/orders/razorpay/create")) {
     const b = await body();
     const cust = orderCustomer(b);
-    const plan = await resolveOrderProduct(b);
+    const [plan, site] = await Promise.all([
+      resolveOrderProduct(b),
+      db.get("settings", "site"),
+    ]);
     const pr = await computePricing(plan, b.coupon_code, b.referral_code);
     const paise = Math.round(pr.final * 100);
     if (paise < 100) fail(400, "Amount too low for online payment");
     const orderId = uuid();
     const creds = razorpayCreds();
     const razorpayConfigured = hasValidRazorpayKeys(creds);
-    const site = await db.get("settings", "site");
 
     let qr = null;
     let razorpayQrError = "";
-    if (razorpayConfigured) {
+    if (razorpayConfigured && !isRzpQrFeatureDisabled(creds.keyId)) {
       try {
-        const parsed = await createRazorpayQr(creds, {
-          orderId,
-          planName: plan.name,
-          productType: plan.product_type,
-          customerEmail: cust.customer_email,
-          amountPaise: paise,
-        });
+        const parsed = await withRazorpayTimeout(
+          createRazorpayQr(creds, {
+            orderId,
+            planName: plan.name,
+            productType: plan.product_type,
+            customerEmail: cust.customer_email,
+            amountPaise: paise,
+          }),
+          RZP_CALL_TIMEOUT_MS,
+          "Razorpay QR creation",
+        );
         if (parsed?.image_url) {
           qr = parsed;
         } else {
@@ -8129,6 +8237,7 @@ async function route(request, path) {
       } catch (err) {
         const rzErr = extractRazorpayError(err);
         razorpayQrError = rzErr.description || rzErr.message;
+        markRzpQrFeatureDisabled(creds.keyId, razorpayQrError);
         console.warn(
           `[razorpay] qrCode.create failed (${rzErr.statusCode} ${rzErr.code}): ${rzErr.description}`,
         );
@@ -8144,12 +8253,7 @@ async function route(request, path) {
       const upiLinkIsRazorpay = Boolean(upiString);
       let qrDataUrl = "";
       if (upiString) {
-        qrDataUrl = await QRCode.toDataURL(upiString, {
-          width: 420,
-          margin: 2,
-          errorCorrectionLevel: "M",
-          color: { dark: "#0b0d10", light: "#ffffff" },
-        }).catch(() => "");
+        qrDataUrl = await generateFastQrDataUrl(upiString).catch(() => "");
       }
       await db.put("orders", {
         id: orderId,
@@ -8194,37 +8298,43 @@ async function route(request, path) {
       });
     }
 
-    // If Razorpay keys exist but QR Codes API isn't enabled/failed, pre-create a standard Razorpay Checkout order so UPI Checkout works immediately alongside the dynamic UPI QR fallback.
-    let checkoutOrderId = null;
-    if (razorpayConfigured) {
-      try {
-        const rzo = await createRazorpayOrder(creds, {
-          receiptId: orderId,
-          amountPaise: paise,
-          currency: "INR",
-          notes: {
-            order_id: orderId,
-            plan: plan.name,
-            product_type: plan.product_type,
-            kind: "challenge",
-            email: cust.customer_email,
-          },
-        });
-        if (rzo?.id) checkoutOrderId = rzo.id;
-      } catch (orderErr) {
-        const rzErr = extractRazorpayError(orderErr);
-        console.warn(
-          `[razorpay] orders.create fallback check failed (${rzErr.statusCode} ${rzErr.code}): ${rzErr.description}`,
-        );
-      }
-    }
+    // Run Razorpay Checkout order pre-creation and local UPI QR generation in parallel so fallback is instant.
+    const rzpOrderPromise = razorpayConfigured
+      ? withRazorpayTimeout(
+          createRazorpayOrder(creds, {
+            receiptId: orderId,
+            amountPaise: paise,
+            currency: "INR",
+            notes: {
+              order_id: orderId,
+              plan: plan.name,
+              product_type: plan.product_type,
+              kind: "challenge",
+              email: cust.customer_email,
+            },
+          }),
+          RZP_CALL_TIMEOUT_MS,
+          "Razorpay order creation",
+        )
+          .then((rzo) => rzo?.id || null)
+          .catch((orderErr) => {
+            const rzErr = extractRazorpayError(orderErr);
+            console.warn(
+              `[razorpay] orders.create fallback check failed (${rzErr.statusCode} ${rzErr.code}): ${rzErr.description}`,
+            );
+            return null;
+          })
+      : Promise.resolve(null);
 
-    const { upiId, upiLink, qrImage } = await buildUpiQrPayload({
-      upiId: site?.contact?.upi_id || "indifunded@upi",
-      brandName: site?.brand?.name || "IndiFunded",
-      amount: pr.final,
-      note: `IndiFunded ${plan.name}`,
-    });
+    const [checkoutOrderId, { upiId, upiLink, qrImage }] = await Promise.all([
+      rzpOrderPromise,
+      buildUpiQrPayload({
+        upiId: site?.contact?.upi_id || "indifunded@upi",
+        brandName: site?.brand?.name || "IndiFunded",
+        amount: pr.final,
+        note: `IndiFunded ${plan.name}`,
+      }),
+    ]);
     await db.put("orders", {
       id: orderId,
       plan_id: plan.id,
@@ -8278,6 +8388,16 @@ async function route(request, path) {
   }
 
   if ((p = is("GET", "/orders/razorpay/qr-image/:id"))) {
+    const cachedPng = rzpProxyPngCache.get(p.id);
+    if (cachedPng && !process.env.VITEST) {
+      return new Response(cachedPng.buffer, {
+        status: 200,
+        headers: {
+          "content-type": cachedPng.contentType,
+          "cache-control": "private, max-age=300",
+        },
+      });
+    }
     const order = await db.get("orders", p.id);
     if (!order) fail(404, "Order not found");
     const rawImg = str(order.razorpay_qr_image).trim();
@@ -8286,22 +8406,34 @@ async function route(request, path) {
         rawImg.slice("data:image/png;base64,".length),
         "base64",
       );
+      setBoundedMap(
+        rzpProxyPngCache,
+        p.id,
+        { buffer: buf, contentType: "image/png" },
+        64,
+      );
       return new Response(buf, {
         status: 200,
         headers: {
           "content-type": "image/png",
-          "cache-control": "no-store, no-cache, must-revalidate",
+          "cache-control": "private, max-age=300",
         },
       });
     }
     if (isAllowedRazorpayImageUrl(rawImg)) {
       const fetched = await fetchRazorpayQrImageSafely(rawImg);
       if (fetched.kind === "image") {
+        setBoundedMap(
+          rzpProxyPngCache,
+          p.id,
+          { buffer: fetched.buffer, contentType: fetched.contentType },
+          64,
+        );
         return new Response(fetched.buffer, {
           status: 200,
           headers: {
             "content-type": fetched.contentType,
-            "cache-control": "no-store, no-cache, must-revalidate",
+            "cache-control": "private, max-age=300",
           },
         });
       }
@@ -8316,32 +8448,44 @@ async function route(request, path) {
             .catch(() => null);
         }
         const png = await QRCode.toBuffer(fetched.upiLink, {
-          width: 420,
+          width: QR_IMG_WIDTH,
           margin: 2,
           errorCorrectionLevel: "M",
           color: { dark: "#0b0d10", light: "#ffffff" },
         });
+        setBoundedMap(
+          rzpProxyPngCache,
+          p.id,
+          { buffer: png, contentType: "image/png" },
+          64,
+        );
         return new Response(png, {
           status: 200,
           headers: {
             "content-type": "image/png",
-            "cache-control": "no-store, no-cache, must-revalidate",
+            "cache-control": "private, max-age=300",
           },
         });
       }
     }
     if (order.upi_link) {
       const png = await QRCode.toBuffer(str(order.upi_link), {
-        width: 420,
+        width: QR_IMG_WIDTH,
         margin: 2,
         errorCorrectionLevel: "M",
         color: { dark: "#0b0d10", light: "#ffffff" },
       });
+      setBoundedMap(
+        rzpProxyPngCache,
+        p.id,
+        { buffer: png, contentType: "image/png" },
+        64,
+      );
       return new Response(png, {
         status: 200,
         headers: {
           "content-type": "image/png",
-          "cache-control": "no-store, no-cache, must-revalidate",
+          "cache-control": "private, max-age=300",
         },
       });
     }
@@ -8354,16 +8498,22 @@ async function route(request, path) {
       note: `IndiFunded ${order.plan_name || "Challenge"}`,
     });
     const fallbackPng = await QRCode.toBuffer(upiLink, {
-      width: 420,
+      width: QR_IMG_WIDTH,
       margin: 2,
       errorCorrectionLevel: "M",
       color: { dark: "#0b0d10", light: "#ffffff" },
     });
+    setBoundedMap(
+      rzpProxyPngCache,
+      p.id,
+      { buffer: fallbackPng, contentType: "image/png" },
+      64,
+    );
     return new Response(fallbackPng, {
       status: 200,
       headers: {
         "content-type": "image/png",
-        "cache-control": "no-store, no-cache, must-revalidate",
+        "cache-control": "private, max-age=300",
       },
     });
   }
@@ -9198,14 +9348,19 @@ async function route(request, path) {
     };
     const paise = Math.round(amount * 100);
     const creds = razorpayCreds();
+    const sitePromise = db.get("settings", "site");
     if (hasValidRazorpayKeys(creds)) {
       try {
-        const rzo = await createRazorpayOrder(creds, {
-          receiptId: reg.id,
-          amountPaise: paise,
-          currency: "INR",
-          notes: { reg_id: reg.id, email, kind: "league" },
-        });
+        const rzo = await withRazorpayTimeout(
+          createRazorpayOrder(creds, {
+            receiptId: reg.id,
+            amountPaise: paise,
+            currency: "INR",
+            notes: { reg_id: reg.id, email, kind: "league" },
+          }),
+          RZP_CALL_TIMEOUT_MS,
+          "Razorpay league order creation",
+        );
         reg.razorpay_order_id = rzo?.id || "";
         if (reg.razorpay_order_id) {
           await db.put("league_registrations", reg);
@@ -9228,7 +9383,7 @@ async function route(request, path) {
         );
       }
     }
-    const site = await db.get("settings", "site");
+    const site = await sitePromise;
     const { upiId, upiLink, qrImage } = await buildUpiQrPayload({
       upiId: site?.contact?.upi_id || "indifunded@upi",
       brandName: site?.brand?.name || "IndiFunded",

@@ -115,6 +115,9 @@ export const Footer = () => {
                   Trader Stories
                 </Link>
               )}
+            <Link to="/guides" className="hover:text-[var(--text)]">
+              Guides
+            </Link>
             <Link to="/faq" className="hover:text-[var(--text)]">
               FAQ
             </Link>
@@ -171,6 +174,9 @@ export const Footer = () => {
           </Link>
           <Link to="/refund-policy" className="hover:text-[var(--text)]">
             Refunds
+          </Link>
+          <Link to="/shipping-policy" className="hover:text-[var(--text)]">
+            Shipping &amp; Delivery
           </Link>
           <Link to="/risk-disclosure" className="hover:text-[var(--text)]">
             Risk

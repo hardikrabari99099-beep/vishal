@@ -99,7 +99,9 @@ export default function TraderLeague() {
     }
     setLoading(true);
     try {
-      const { data: co } = await api.post("/league/register", form);
+      const { data: co } = await api.post("/league/register", form, {
+        timeout: 20000,
+      });
       if (co?.payment_mode === "upi_qr" && co?.qr_image) {
         setQrOrder(co);
         setShowUpiApps(false);
@@ -410,6 +412,9 @@ export default function TraderLeague() {
             <img
               src={qrOrder.qr_image}
               alt="Trader League UPI QR"
+              loading="eager"
+              decoding="sync"
+              fetchPriority="high"
               className="w-full max-w-[16rem] sm:max-w-[18rem] aspect-square object-contain mx-auto"
               data-testid="league-qr-img"
             />

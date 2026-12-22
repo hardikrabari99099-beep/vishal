@@ -14,6 +14,7 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   { loc: `${SITE_URL}/rules`, changefreq: "monthly", priority: "0.9" },
   { loc: `${SITE_URL}/how-it-works`, changefreq: "monthly", priority: "0.85" },
   { loc: `${SITE_URL}/faq`, changefreq: "monthly", priority: "0.85" },
+  { loc: `${SITE_URL}/guides`, changefreq: "monthly", priority: "0.85" },
   { loc: `${SITE_URL}/about`, changefreq: "monthly", priority: "0.8" },
   { loc: `${SITE_URL}/blog`, changefreq: "weekly", priority: "0.85" },
   { loc: `${SITE_URL}/payouts`, changefreq: "weekly", priority: "0.8" },
@@ -27,6 +28,7 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   { loc: `${SITE_URL}/privacy`, changefreq: "yearly", priority: "0.4" },
   { loc: `${SITE_URL}/terms`, changefreq: "yearly", priority: "0.4" },
   { loc: `${SITE_URL}/refund-policy`, changefreq: "yearly", priority: "0.4" },
+  { loc: `${SITE_URL}/shipping-policy`, changefreq: "yearly", priority: "0.4" },
   { loc: `${SITE_URL}/risk-disclosure`, changefreq: "yearly", priority: "0.4" },
 ];
 

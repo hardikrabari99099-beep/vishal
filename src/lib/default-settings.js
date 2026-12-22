@@ -338,74 +338,135 @@ export const DEFAULT_SETTINGS = {
       title: "Trust & Transparency",
       items: [
         {
-          q: "Is IndiFunded registered with SEBI?",
-          a: "IndiFunded (BRVS Education Pvt Ltd) is a proprietary trading firm. We trade our own capital and fund traders under a profit-sharing model. Since we don't act as intermediaries, provide investment advice, or manage portfolios, SEBI registration is not required under the SEBI Act, 1992.",
+          q: "What is IndiFunded?",
+          a: "IndiFunded is an Indian prop trading and skill-evaluation platform for NIFTY, BANK NIFTY, and FIN NIFTY traders. Prove discipline through structured programmes and earn performance rewards in INR to UPI or bank.",
         },
         {
-          q: "How do I know IndiFunded is a genuine platform?",
-          a: "IndiFunded is a legally registered company. You can verify our registration and credentials. Our policies and procedures are designed for fairness and transparency.",
+          q: "Is IndiFunded legit and a registered company?",
+          a: "Yes — IndiFunded is operated by BRVS Education Pvt Ltd (Surat, Gujarat, India), a legally registered Indian company with verifiable company details and Hindi & English support via support@indifunded.com and +91 78019 20564.",
         },
         {
-          q: "How secure is my personal information?",
-          a: "Your data is protected by strict privacy policies and secure systems. We do not share information with third parties without your consent.",
+          q: "Is IndiFunded a stockbroker or registered with SEBI?",
+          a: "No — IndiFunded is not a stockbroker, portfolio manager, or investment adviser, is not registered with SEBI, and does not provide stock tips, signals, or investment advice.",
         },
         {
-          q: "Do you have customer support?",
-          a: "Yes — we offer support via email, WhatsApp, and phone, 7 days a week.",
+          q: "Is it simulated capital or real payouts?",
+          a: "Evaluation and programme accounts hold simulated/virtual capital during assessment (no real money is traded by you on the simulator). Qualifying traders who satisfy published rules and complete KYC receive real INR payouts to verified UPI or bank.",
+        },
+        {
+          q: "Who is eligible to join?",
+          a: "Residents of India (or eligible regions) aged 18 or older with accurate details and valid KYC (PAN/ID plus your own bank/UPI) for payouts.",
+        },
+        {
+          q: "How do I contact support or get help in Hindi?",
+          a: "Yes — support is available in both English and Hindi via live chat, email (support@indifunded.com), WhatsApp, and phone (+91 78019 20564).",
         },
       ],
     },
     {
-      title: "Challenge Details",
+      title: "Challenge & Accounts",
       items: [
         {
-          q: "What is the profit target?",
-          a: "IndiFunded Classic Challenges use Nifty50/BankNifty option-buying points (550–1,000 points depending on plan, e.g. 650 points on Standard or 750 points on Pro). The 1-Step Challenge uses a 10% net equity target with no time limit, while Instant Funding has no evaluation target.",
-        },
-        {
-          q: "What happens if I fail?",
-          a: "You can restart anytime by purchasing a new evaluation or Instant Funding account. Challenge fees are non-refundable once the account has been issued.",
-        },
-        {
-          q: "Can I trade any segment?",
-          a: "During Classic Challenge evaluation, trading is limited to Nifty and Bank Nifty intraday option buying. Once funded on Classic, or on Instant / 1-Step accounts, you can trade eligible NSE/BSE instruments per platform and risk rules.",
-        },
-        {
-          q: "Which broker do you use?",
-          a: "Funded Classic accounts connect with Zerodha, Angel One, Dhan, Upstox, and ATS, and you also get the built-in IndiFunded Web Terminal for NSE/BSE execution.",
+          q: "How does the challenge work?",
+          a: "1-Step Challenge: 10% profit target, 3% daily loss, 6% overall max loss, min 3 trading days, no time limit. 2-Step Challenge: Phase 1 is 8%, Phase 2 is 5%, 5% daily loss, 10% overall max loss, min 3 trading days per phase, no time limit. Classic point-based plans are also available on the Challenges page.",
         },
         {
           q: "How does NIFTY and BANK NIFTY funded trading work?",
-          a: "On IndiFunded Classic Challenges, evaluation trading focuses on NIFTY and BANK NIFTY intraday option buying, where profit targets are measured in net premium points (550 to 1,000 points across Starter to Master). Once you pass and complete KYC, you receive a funded account on Zerodha, Angel One, Dhan, Upstox, ATS, or the IndiFunded Web Terminal.",
+          a: "On IndiFunded Classic Challenges, evaluation focuses on NIFTY and BANK NIFTY intraday option buying (550 to 1,000 net premium points across plans). Track 02 Instant Funding, 1-Step, and 2-Step programmes support NIFTY, BANK NIFTY, and FIN NIFTY index options in MIS and NRML modes.",
         },
         {
-          q: "What is Instant Funding in India on IndiFunded?",
-          a: "Instant Funding gives you immediate access to a funded trading account from ₹50,000 up to ₹10,00,000 without any evaluation phase or profit target. It uses a 3% daily loss limit, a 5% trailing drawdown (Intraday or End-of-Day), a 3% permanent profit buffer, and pays an 80% bi-weekly or 90% monthly profit split.",
+          q: "How does Instant Funding work?",
+          a: "Skip the evaluation phase completely. Instant Funding carries a 3% daily loss limit and 5% trailing drawdown (Intraday or EOD) that locks permanently at your starting balance once you reach +5% profit, with an 80% bi-weekly or 90% monthly profit split.",
+        },
+        {
+          q: "What account sizes are available?",
+          a: "Instant Funding and 2-Step programmes range from ₹50,000 up to ₹10,00,000 (₹50K, ₹1L, ₹2L, ₹3L, ₹5L, ₹10L). 1-Step programmes range from ₹1,00,000 up to ₹10,00,000. Check the Challenges page for currently active plans.",
+        },
+        {
+          q: "What is the ₹999 Starter pack?",
+          a: "A launch-price ₹50,000 2-Step Challenge priced at ₹999. Extra discount codes cannot be applied to it, and launch pricing may be withdrawn without prior notice. Eligible 3rd-payout fee refunds still apply.",
+        },
+        {
+          q: "What does the programme fee include?",
+          a: "A one-time INR fee (no monthly subscription) covering dashboard/simulator access, GST tax invoice, performance analytics, achievement certificate, eligible payouts, and live chat & email support.",
+        },
+        {
+          q: "Is GST included in the fee?",
+          a: "Yes — 18% GST is included where stated on pricing/checkout, and a GST tax invoice is emailed to your registered address.",
+        },
+        {
+          q: "Is there a time limit to pass the challenge?",
+          a: "1-Step and 2-Step challenges have no maximum time limit to pass. However, a 30-calendar-day inactivity rule applies (reminder emails are sent around day 21 and day 27).",
+        },
+        {
+          q: "Can I have multiple accounts?",
+          a: "Yes — traders may hold multiple/stackable accounts up to the published allocation limit, provided there is no cross-account hedging, copy trading, or coordinated trading.",
+        },
+        {
+          q: "Can I upgrade my account size?",
+          a: "Yes — pay the difference to move to a larger size of the same challenge type while you have no open positions, balance at or above starting balance, and before your first payout. Progress does not carry over, discount codes do not apply, and earned Phase 2 or already funded accounts cannot be upgraded.",
+        },
+        {
+          q: "Is there a free trial?",
+          a: "When enabled, traders can claim one 14-day ₹1,00,000 1-Step free trial per person/mobile number. Hit the 10% target to earn a 20% off code valid for 7 days (excludes ₹999 Starter). Free trials are never funded and do not pay out.",
         },
       ],
     },
     {
-      title: "Funded Account",
+      title: "Rules & Platform",
       items: [
         {
-          q: "When will I receive my payout?",
-          a: "Within 24 hours of profit verification, through verified UPI or IMPS/NEFT banking channels (subject to bi-weekly or monthly schedule on Instant Funding).",
+          q: "What instruments can I trade?",
+          a: "NSE index options — NIFTY, BANK NIFTY, and FIN NIFTY — in both MIS (intraday) and NRML (positional) modes. Non-index stocks are unavailable on the index-options simulator.",
         },
         {
-          q: "Is there a hidden fee?",
-          a: "No hidden fees. Only the published profit share applies: 70% to you on Classic Challenges, or 80%–90% to you on Instant / 1-Step tracks.",
+          q: "What is the Option Selling add-on?",
+          a: "An optional one-time add-on priced by account size that unlocks broker-style margin for option selling and hedged strategies (including hedged setups on ₹50K/₹1L accounts). It carries over to the next phase and funded stage.",
         },
         {
-          q: "What are the fees and profit splits across IndiFunded programs?",
-          a: "All IndiFunded plans use a one-time INR fee payable via UPI with no recurring subscription. Classic Challenges start at ₹4,999 (₹1L account) with a 70% profit split; 1-Step Challenges start at ₹2,999 (₹1L account, 10% target, 80% split); and Instant Funding starts at ₹2,499 (₹50K account, 80%–90% split).",
+          q: "Are Basket orders supported?",
+          a: "Yes — multi-leg strategies (straddle, spread, iron condor) can be executed in one click using Basket orders for free. Option selling legs require the Option Selling add-on.",
         },
         {
-          q: "Do I need to pay after passing?",
-          a: "No additional payments. Once you pass and complete KYC, you receive your funded account.",
+          q: "What is the difference between EOD and Intraday trailing drawdown?",
+          a: "Intraday trailing tracks live equity peaks in real time (including unrealized open profits). End-of-Day (EOD) trailing updates only once at market close using the closing balance, giving intraday trades more breathing room.",
         },
         {
-          q: "Can my funded account grow?",
-          a: "Yes — Classic ₹2L+ funded accounts can scale in ₹1,00,000 increments up to ₹7,00,000 based on performance, and Instant / 1-Step accounts offer sizes up to ₹10,00,000.",
+          q: "Are there simulated brokerage and statutory charges?",
+          a: "Yes — realistic discount-broker NSE index options charges apply to the virtual balance: ₹20 per executed order plus STT, exchange transaction charges, SEBI turnover fee, stamp duty, and GST.",
+        },
+        {
+          q: "What is Lightning mode?",
+          a: "A fast single-screen trading view supporting up to 4 charts on desktop (1–2 charts on phone) with optional 1-click order execution.",
+        },
+        {
+          q: "What happens if I fail a challenge?",
+          a: "The account ends and you owe nothing more — your personal capital is never at risk. Eligible failed attempts receive a 25% off retry code valid for 7 days.",
+        },
+      ],
+    },
+    {
+      title: "Payouts & Refunds",
+      items: [
+        {
+          q: "What are the payout cycles and profit split?",
+          a: "Track 02 programmes pay 80% on bi-weekly (14-day) cycles or 90% on monthly (30-day) cycles (min 3 trading days per cycle, KYC verified, no breach). Track 01 Classic plans carry a 70% split. Within 24 hours of profit verification, approved payouts are sent via UPI or IMPS/NEFT.",
+        },
+        {
+          q: "Do I get my challenge fee back?",
+          a: "Yes — for qualifying purchases on or after 14 September 2026, your net programme fee paid (including GST, after discounts/points) is refunded with your 3rd approved Performance reward within 3 business days to your verified UPI/bank, once per purchase.",
+        },
+        {
+          q: "What is the refund policy?",
+          a: "Full refund within 7 calendar days of purchase if ZERO trades have been placed (opening the simulator or reading rules does not count as a trade). Approved refunds credit back to the original payment method within 5–7 business days. After the first trade is placed, the fee is non-refundable.",
+        },
+        {
+          q: "How fast is account delivery?",
+          a: "Digital delivery only (no physical shipping or charges). Account access usually arrives within minutes of confirmed payment and always within 24 hours — otherwise you are eligible for a full refund even after 7 days.",
+        },
+        {
+          q: "How does account scaling work?",
+          a: "After 2 payouts, 10% total profit, and 60 days, eligible accounts scale by +25% of the original account size per scale-up (e.g., ₹10L → ₹12.5L → ₹15L, up to ₹40L). Scaling requests are reviewed within 24 hours.",
         },
       ],
     },

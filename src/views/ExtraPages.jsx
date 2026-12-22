@@ -31,6 +31,11 @@ import PayoutSpeedTracker from "../components/PayoutSpeedTracker";
 import { findPayoutProof, findCredential, formatAmount } from "../lib/trust";
 import { getReviewMedia } from "../lib/review-media";
 import { buildVerificationUrl, parseQrVerificationInput } from "../lib/qr-url";
+import {
+  getPolicyDocument,
+  POLICY_LINKS,
+  TRADING_GUIDES,
+} from "../lib/policies-data";
 
 const LazyQRCodeSVG = lazy(() =>
   import("qrcode.react").then((m) => ({ default: m.QRCodeSVG })),
@@ -683,125 +688,313 @@ export function CredentialVerify({ code }) {
   );
 }
 
-const POLICIES = {
-  privacy: {
-    title: "Privacy Policy",
-    body: [
-      [
-        "What we collect",
-        "Your name, email, phone, payment references and trading account activity, so we can run your challenge and pay you.",
-      ],
-      [
-        "How we use it",
-        "To create accounts, verify payments and payouts, prevent fraud and contact you about your account. We never sell your data.",
-      ],
-      [
-        "Storage and security",
-        "Data is stored on secure servers with restricted access. Payment card details are handled by our payment partner, not by us.",
-      ],
-      [
-        "Your rights",
-        "You can ask us to view, correct or delete your data by writing to our support email.",
-      ],
-    ],
-  },
-  terms: {
-    title: "Terms and Conditions",
-    body: [
-      [
-        "Eligibility",
-        "You must be 18 or older and give accurate details to buy a challenge.",
-      ],
-      [
-        "Simulated evaluation",
-        "Challenges are evaluations. Passing them qualifies you for a funded account under a profit-share agreement.",
-      ],
-      [
-        "Rules",
-        "Breaking daily loss, overall loss or other published rules ends the challenge. Abuse, copy trading and exploits lead to disqualification.",
-      ],
-      [
-        "Payouts",
-        "Profit shares are paid after verification and KYC, under the payout schedule shown on the site.",
-      ],
-    ],
-  },
-  refund: {
-    title: "Refund Policy",
-    body: [
-      [
-        "Challenge fees",
-        "Fees are non-refundable once the trading account has been issued.",
-      ],
-      [
-        "Before activation",
-        "If your account has not been issued yet, contact support within 24 hours of payment for a refund review.",
-      ],
-      [
-        "Duplicate payments",
-        "Duplicate or failed-but-charged payments are refunded to the original method after verification.",
-      ],
-    ],
-  },
-  risk: {
-    title: "Risk Disclosure",
-    body: [
-      [
-        "Trading risk",
-        "Trading in financial markets carries a high level of risk and may not suit everyone. Past results do not guarantee future results.",
-      ],
-      [
-        "No investment advice",
-        "Nothing on this site is financial advice. Tools and content are for education only.",
-      ],
-      [
-        "Your responsibility",
-        "Only trade with money you can afford to lose, and make your own decisions.",
-      ],
-    ],
-  },
-};
-
-const POLICY_SEO = {
-  privacy: {
-    title: "Privacy Policy | IndiFunded",
-    description:
-      "Learn how IndiFunded and BRVS Education Pvt Ltd collect, protect, and manage your personal account and trading verification data.",
-    path: "/privacy",
-  },
-  terms: {
-    title: "Terms and Conditions | IndiFunded",
-    description:
-      "Review the terms and conditions governing IndiFunded trading evaluation challenges, funded accounts, rules compliance, and profit sharing.",
-    path: "/terms",
-  },
-  refund: {
-    title: "Refund Policy | IndiFunded",
-    description:
-      "Read the IndiFunded challenge fee refund policy covering pre-activation review windows, duplicate UPI transactions, and evaluation terms.",
-    path: "/refund-policy",
-  },
-  risk: {
-    title: "Risk Disclosure | IndiFunded",
-    description:
-      "Read the IndiFunded trading risk disclosure outlining financial market risks, educational simulation boundaries, and trader responsibility.",
-    path: "/risk-disclosure",
-  },
-};
-
 export function PolicyPage({ kind }) {
-  const p = POLICIES[kind];
-  const seo = POLICY_SEO[kind] || POLICY_SEO.privacy;
-  useSEO(seo);
+  const { settings } = useSettings();
+  const contact = settings?.contact || {};
+  const trustCompany = settings?.trust?.company || {};
+  const doc = getPolicyDocument(kind, {
+    brandName: settings?.brand?.name || "IndiFunded",
+    companyName: contact.company || trustCompany.legal_name,
+    email: contact.email || trustCompany.email,
+    phone: contact.phone || trustCompany.phone,
+    address: contact.address || trustCompany.address,
+    gst: trustCompany.gst,
+    cin: trustCompany.cin,
+  });
+
+  useSEO({
+    title: doc.seoTitle,
+    description: doc.seoDescription,
+    path: doc.path,
+  });
+
   return (
-    <Shell chip="Legal" title={p.title}>
-      <div className="max-w-3xl space-y-6">
-        {p.body.map(([h, t]) => (
-          <div key={h}>
-            <h2 className="font-display text-xl">{h}</h2>
-            <p className="text-[var(--muted)] mt-2 leading-relaxed">{t}</p>
+    <Shell chip={doc.chip} title={doc.title} sub={doc.subtitle}>
+      <div className="space-y-8" data-testid={`policy-page-${doc.kind}`}>
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+          {POLICY_LINKS.map((item) => {
+            const active = item.kind === doc.kind;
+            return (
+              <Link
+                key={item.kind}
+                to={item.to}
+                className={`px-3.5 py-2 rounded-full border transition-colors ${
+                  active
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                    : "border-[var(--border-hi)] bg-[var(--bg-1)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)]"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+          <Link
+            to="/guides"
+            className="px-3.5 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)] transition-colors"
+          >
+            Trading Guides
+          </Link>
+        </div>
+
+        <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+          Last updated {doc.lastUpdated}
+        </div>
+
+        <div className="grid lg:grid-cols-[260px_minmax(0,1fr)] gap-8 items-start">
+          <aside className="glass-card p-5 lg:sticky lg:top-24 space-y-3">
+            <div className="text-[11px] font-mono uppercase tracking-widest text-[var(--accent)]">
+              On this page
+            </div>
+            <nav className="flex flex-col gap-1.5 text-sm">
+              {doc.sections.map((sec) => (
+                <a
+                  key={sec.id}
+                  href={`#${sec.id}`}
+                  className="text-[var(--muted)] hover:text-[var(--text)] transition-colors leading-snug py-0.5"
+                >
+                  <span className="font-mono text-xs text-[var(--muted-2)] mr-2">
+                    {sec.num}.
+                  </span>
+                  {sec.title}
+                </a>
+              ))}
+            </nav>
+          </aside>
+
+          <div className="space-y-8 min-w-0">
+            <div className="glass-card glow-border p-6 md:p-7 space-y-3">
+              <div className="text-xs font-mono uppercase tracking-widest text-[var(--emerald)]">
+                In short
+              </div>
+              <ul className="space-y-2.5 text-sm text-[var(--muted)] leading-relaxed">
+                {doc.inShort.map((point, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <CheckCircle2
+                      size={16}
+                      className="text-[var(--emerald)] shrink-0 mt-0.5"
+                    />
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-6">
+              {doc.sections.map((sec) => (
+                <section
+                  key={sec.id}
+                  id={sec.id}
+                  className="glass-card p-6 md:p-7 scroll-mt-24 space-y-3"
+                >
+                  <div className="flex items-baseline gap-3">
+                    <span className="font-mono text-xs px-2.5 py-1 rounded-full bg-[var(--bg-1)] border border-[var(--border-hi)] text-[var(--accent)] shrink-0">
+                      {sec.num}
+                    </span>
+                    <h2 className="font-display text-xl md:text-2xl">
+                      {sec.title}
+                    </h2>
+                  </div>
+                  {sec.paragraphs.map((para, pIdx) => (
+                    <p
+                      key={pIdx}
+                      className="text-sm md:text-[15px] text-[var(--muted)] leading-relaxed"
+                    >
+                      {para}
+                    </p>
+                  ))}
+                  {sec.bullets && sec.bullets.length > 0 && (
+                    <ul className="space-y-2 text-sm text-[var(--muted)] pt-1">
+                      {sec.bullets.map((b, bIdx) => (
+                        <li key={bIdx} className="flex items-start gap-2.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0 mt-2" />
+                          <span className="leading-relaxed">{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {sec.note && (
+                    <div className="rounded-xl border border-[var(--border-hi)] bg-[var(--bg-1)] px-4 py-3 text-xs md:text-sm text-[var(--text)]/90 leading-relaxed mt-2">
+                      {sec.note}
+                    </div>
+                  )}
+                </section>
+              ))}
+            </div>
+
+            <div className="glass-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1 text-sm">
+                <div className="font-display text-lg">
+                  Questions about this policy?
+                </div>
+                <div className="text-[var(--muted)]">
+                  Reach {settings?.brand?.name || "IndiFunded"} at{" "}
+                  <a
+                    href={`mailto:${contact.email || "support@indifunded.com"}`}
+                    className="text-[var(--accent)] hover:underline"
+                  >
+                    {contact.email || "support@indifunded.com"}
+                  </a>
+                  {contact.phone ? ` or ${contact.phone}` : ""}.
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2.5 shrink-0">
+                <Link
+                  to="/faq"
+                  className="btn-ghost rounded-full px-4 py-2 text-xs font-medium"
+                >
+                  Read FAQs
+                </Link>
+                <Link
+                  to="/contact"
+                  className="btn-amber rounded-full px-4 py-2 text-xs font-medium"
+                >
+                  Contact Support
+                </Link>
+              </div>
+            </div>
           </div>
-        ))}
+        </div>
+      </div>
+    </Shell>
+  );
+}
+
+export function GuidesPage() {
+  const { settings } = useSettings();
+  const brand = settings?.brand?.name || "IndiFunded";
+  useSEO({
+    title: `Prop Trading Guides, Drawdown & Position Sizing | ${brand}`,
+    description: `Practical guides on how ${brand} prop trading works, how to pass a challenge, EOD vs intraday trailing drawdown, option charges, and exact position sizing formulas.`,
+    path: "/guides",
+  });
+
+  return (
+    <Shell
+      chip="Guides"
+      title="Trading guides & risk playbooks"
+      sub={`Practical frameworks for ${brand} NIFTY, BANK NIFTY, and FIN NIFTY options evaluations — including drawdown math, simulated charges, and position sizing.`}
+    >
+      <div className="space-y-10" data-testid="guides-page">
+        <div className="flex flex-wrap gap-2 text-xs font-mono">
+          {TRADING_GUIDES.map((g) => (
+            <a
+              key={g.id}
+              href={`#${g.id}`}
+              className="px-4 py-2 rounded-full border border-[var(--border-hi)] bg-[var(--bg-1)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)] transition-colors"
+            >
+              {g.title.split(":")[0]}
+            </a>
+          ))}
+        </div>
+
+        <div className="space-y-8">
+          {TRADING_GUIDES.map((g) => (
+            <article
+              key={g.id}
+              id={g.id}
+              className="glass-card p-6 md:p-9 scroll-mt-24 space-y-5"
+            >
+              <div>
+                <div className="text-xs font-mono uppercase tracking-widest text-[var(--accent)]">
+                  {g.eyebrow}
+                </div>
+                <h2 className="font-display text-2xl md:text-3xl mt-1.5">
+                  {g.title}
+                </h2>
+                <p className="text-sm md:text-base text-[var(--muted)] mt-3 max-w-3xl leading-relaxed">
+                  {g.summary}
+                </p>
+              </div>
+
+              {g.formula && (
+                <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-1)] p-4 md:p-5">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent)] mb-1">
+                    {g.formulaLabel || "Formula"}
+                  </div>
+                  <div className="font-mono text-sm md:text-base text-[var(--text)]">
+                    {g.formula}
+                  </div>
+                </div>
+              )}
+
+              <ul className="space-y-2.5 text-sm md:text-[15px] text-[var(--muted)]">
+                {g.points.map((pt, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <CheckCircle2
+                      size={16}
+                      className="text-[var(--emerald)] shrink-0 mt-0.5"
+                    />
+                    <span className="leading-relaxed">{pt}</span>
+                  </li>
+                ))}
+              </ul>
+
+              {g.exampleRows && g.exampleRows.length > 0 && (
+                <div className="rounded-xl border border-[var(--border-hi)] bg-[var(--bg-1)] overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[var(--border)] text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                    {g.exampleTitle || "Worked Example"}
+                  </div>
+                  <div className="divide-y divide-[var(--border)]">
+                    {g.exampleRows.map((row) => (
+                      <div
+                        key={row.label}
+                        className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-sm"
+                      >
+                        <span className="font-medium text-[var(--text)]">
+                          {row.label}
+                        </span>
+                        <span className="text-[var(--muted)] sm:text-right">
+                          {row.value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {g.checklist && g.checklist.length > 0 && (
+                <div className="rounded-xl border border-[var(--border-hi)] bg-[var(--bg-2)] p-5 space-y-2.5">
+                  <div className="text-xs font-mono uppercase tracking-wider text-[var(--emerald)]">
+                    5-Point Pre-Trade Checklist
+                  </div>
+                  <ol className="space-y-1.5 text-sm text-[var(--muted)] list-decimal list-inside">
+                    {g.checklist.map((item) => (
+                      <li key={item} className="leading-relaxed">
+                        {item}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+
+        <div className="glass-card p-7 md:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div>
+            <h2 className="font-display text-2xl md:text-3xl">
+              Ready to test your discipline?
+            </h2>
+            <p className="text-sm text-[var(--muted)] mt-2 max-w-2xl">
+              Review our published trading rules, check the full 28-question FAQ,
+              or compare Instant Funding, 1-Step, and Classic Challenges.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3 shrink-0">
+            <Link
+              to="/rules"
+              className="btn-ghost rounded-full px-5 py-2.5 text-sm"
+            >
+              Read Rules
+            </Link>
+            <Link
+              to="/challenges"
+              className="btn-amber rounded-full px-6 py-2.5 text-sm inline-flex items-center gap-2"
+            >
+              Start Challenge <ArrowRight size={15} />
+            </Link>
+          </div>
+        </div>
       </div>
     </Shell>
   );

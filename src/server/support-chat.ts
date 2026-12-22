@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { GeminiClientError, readGeminiApiKey } from "./gemini-client";
+import { buildSupportKnowledgeBase } from "./support-chat-kb";
 
 export interface SupportChatTurn {
   role: "user" | "assistant";
@@ -14,11 +15,14 @@ export interface SupportChatContext {
   contactPhone: string;
   companyName: string;
   officeAddress: string;
+  website?: string;
   plansSummary: string;
+  rulesSummary?: string;
   faqSummary: string;
 }
 
-const DEFAULT_SUPPORT_MODEL = "gemini-4-hydrogen";
+const DEFAULT_SUPPORT_MODEL = "gemini-helium";
+const FALLBACK_SUPPORT_MODEL = "gemini-4-hydrogen";
 
 function extractInteractionText(interaction: unknown): string {
   if (!interaction || typeof interaction !== "object") return "";
@@ -68,25 +72,37 @@ function getErrorStatus(err: unknown): number {
 }
 
 export function buildSupportSystemInstruction(ctx: SupportChatContext): string {
+  const brand = ctx.brandName || "IndiFunded";
+  const kb = buildSupportKnowledgeBase({
+    brandName: brand,
+    companyName: ctx.companyName,
+    contactEmail: ctx.contactEmail,
+    contactPhone: ctx.contactPhone,
+    officeAddress: ctx.officeAddress,
+    website: ctx.website || "indifunded.com",
+  });
+
   return [
-    `You are the official AI support assistant for ${ctx.brandName} (${ctx.tagline || "India's prop trading platform"}), operated by ${ctx.companyName || "BRVS Education Pvt Ltd"}.`,
+    `You are the official AI support assistant for ${brand} (${ctx.tagline || "India's prop trading platform"}), operated by ${ctx.companyName || "BRVS Education Pvt Ltd"}.`,
     "",
-    "Guidelines:",
-    "- Be friendly, concise (2-5 short sentences), clear, and helpful.",
-    "- Answer questions about challenges, evaluation rules, pricing (in INR), instant funding, profit splits, payouts (UPI/IMPS), KYC, and platform features using the published facts below.",
-    "- If the user asks about their specific order, personal account credentials, refund exception, or wants human help, politely let them know they can click 'Talk to a person' or 'Request a call' right below the chat to reach our team immediately.",
-    "- Never give financial advice, investment recommendations, or guaranteed profit promises.",
-    "- Do not invent policies, discount codes, or account details that are not in the published info below.",
+    "Strict Answer Guidelines:",
+    "- Always reply in the SAME language the user uses (English, Hindi, or Hinglish). Keep Hindi/Hinglish clear, natural, and respectful.",
+    "- Be concise, accurate, and directly answer the question in 2-5 short sentences (or short bullet points when listing rules/numbers).",
+    "- Use the Official Policies, Rules, Guides, FAQs, and Live Site Plans below as your single source of truth. Cover any question from Terms & Conditions, Privacy Policy, Refund & Cancellation Policy, Shipping & Delivery Policy, Programme Rules, FAQs, or Guides accurately.",
+    `- Always refer to the brand as "${brand}" (never say "IndieFunded" or mention any other company's CIN/GSTIN/address/email/phone).`,
+    "- If asked about a personal order, account credentials, payment UTR check, refund exception, or live human help, tell them to click 'Talk to a person' or 'Request a call' right below the chat so the team can help immediately.",
+    "- Never give financial advice, stock tips, trading signals, or guaranteed profit promises.",
+    "- Never invent discount codes, CIN/GSTIN numbers, or policies that are not listed below.",
     "",
-    "Published Contact Info:",
-    `- Support Email: ${ctx.contactEmail || "support@indifunded.com"}`,
-    `- Phone / WhatsApp: ${ctx.contactPhone || "+91 78019 20564"}`,
-    `- Office: ${ctx.officeAddress || "Surat, Gujarat, India"}`,
+    kb,
     "",
-    "Published Plans & Rules:",
+    "## Live Site Plans & Pricing (Current Website Catalog)",
     ctx.plansSummary ||
-      "IndiFunded offers 1-Step / 2-Step Challenges and Instant Funding accounts up to ₹10,00,000 with up to 90% profit split and 24-hour UPI/IMPS payouts.",
-    ...(ctx.faqSummary ? ["", "Published FAQs:", ctx.faqSummary] : []),
+      `${brand} offers Classic Challenges, 1-Step / 2-Step Challenges, and Instant Funding accounts with INR pricing and UPI/IMPS payouts.`,
+    ...(ctx.rulesSummary
+      ? ["", "## Live Website General Rules", ctx.rulesSummary]
+      : []),
+    ...(ctx.faqSummary ? ["", "## Live Website FAQs", ctx.faqSummary] : []),
   ].join("\n");
 }
 
@@ -135,20 +151,25 @@ export async function generateSupportChatReply(options: {
   transcriptLines.push("Assistant:");
 
   const input = transcriptLines.join("\n");
-  const model = DEFAULT_SUPPORT_MODEL;
-  const timeoutMs = options.timeoutMs ?? 25000;
+  const timeoutMs = options.timeoutMs ?? 18000;
+  const attempts = [
+    { model: DEFAULT_SUPPORT_MODEL, waitMs: 0 },
+    { model: FALLBACK_SUPPORT_MODEL, waitMs: 350 },
+  ];
 
   let lastStatus = 502;
   let lastMessage = "AI assistant did not respond.";
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt > 0) {
-      await new Promise((r) => setTimeout(r, 450));
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    if (!attempt) continue;
+    if (attempt.waitMs > 0) {
+      await new Promise((r) => setTimeout(r, attempt.waitMs));
     }
     try {
       const interaction = await Promise.race([
         ai.interactions.create({
-          model,
+          model: attempt.model,
           input,
           system_instruction: systemInstruction,
           generation_config: {
@@ -170,7 +191,7 @@ export async function generateSupportChatReply(options: {
         lastMessage = "AI assistant returned an empty response.";
         continue;
       }
-      return { reply, model };
+      return { reply, model: attempt.model };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err || "");
       const status = getErrorStatus(err);
@@ -183,7 +204,7 @@ export async function generateSupportChatReply(options: {
           "AI assistant is currently unavailable. Click 'Talk to a person' below to reach our team directly.",
         );
       }
-      if (status === 429 || status >= 500) {
+      if (status === 404 || status === 429 || status >= 500) {
         continue;
       }
       break;

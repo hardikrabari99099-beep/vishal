@@ -178,7 +178,7 @@ export default function SupportChatWidget() {
       {
         id: `m-welcome-${Date.now()}`,
         role: "assistant",
-        text: `Hi! Ask me anything about ${brandName} challenges, rules, pricing, payouts or the platform.`,
+        text: `Hi! Ask me anything about ${brandName} rules, Terms & Conditions, refunds, privacy, payouts, FAQs, or plans — in English or Hindi.`,
         time: formatClockTime(),
       },
     ]);
@@ -212,21 +212,25 @@ export default function SupportChatWidget() {
     setSending(true);
 
     try {
-      const { data } = await api.post("/support-chat/message", {
-        email: email.trim().toLowerCase(),
-        name: name.trim(),
-        phone: phone.trim(),
-        message: text,
-        mode,
-        request_type: handoffType || "person",
-        ticket_id: ticketId || undefined,
-        page_url: typeof window !== "undefined" ? window.location.href : "",
-        history: messages.slice(-16).map((m) => ({
-          role: m.role,
-          text: m.text,
-          time: m.time,
-        })),
-      });
+      const { data } = await api.post(
+        "/support-chat/message",
+        {
+          email: email.trim().toLowerCase(),
+          name: name.trim(),
+          phone: phone.trim(),
+          message: text,
+          mode,
+          request_type: handoffType || "person",
+          ticket_id: ticketId || undefined,
+          page_url: typeof window !== "undefined" ? window.location.href : "",
+          history: messages.slice(-16).map((m) => ({
+            role: m.role,
+            text: m.text,
+            time: m.time,
+          })),
+        },
+        { timeout: 45000 },
+      );
 
       if (mode === "team") {
         if (data?.ticket_id) setTicketId(data.ticket_id);
@@ -253,9 +257,12 @@ export default function SupportChatWidget() {
         ]);
       }
     } catch (err) {
+      const isTimeout = err?.code === "ECONNABORTED";
       const detail = formatApiError(
         err?.response?.data?.detail,
-        "Could not reach our assistant right now. Click 'Talk to a person' below to reach our team directly.",
+        isTimeout
+          ? "Response took too long. Please try again or click 'Talk to a person' below."
+          : "Could not reach our assistant right now. Click 'Talk to a person' below to reach our team directly.",
       );
       setMessages((prev) => [
         ...prev,

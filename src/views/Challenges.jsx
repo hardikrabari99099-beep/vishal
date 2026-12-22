@@ -284,6 +284,7 @@ export default function Challenges() {
       const { data } = await api.post(
         "/orders/razorpay/create",
         buildOrderPayload(),
+        { timeout: 20000 },
       );
       setQr(data);
       setStep(2);
@@ -1294,6 +1295,9 @@ export default function Challenges() {
                         <img
                           src={activeQrSrc}
                           alt="UPI Payment QR Code"
+                          loading="eager"
+                          decoding="sync"
+                          fetchPriority="high"
                           onError={() => {
                             if (
                               !qrImgProxyTried &&
