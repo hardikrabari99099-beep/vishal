@@ -18,6 +18,7 @@ import {
   WhyChoose,
 } from "../components/HomeSections";
 import { HeroFX, Ticker } from "../components/HeroFX";
+import HeroReviewBg from "../components/HeroReviewBg";
 import AnimatedCounter from "../components/AnimatedCounter";
 import { useReveal } from "../lib/useReveal";
 import { useSEO } from "../lib/useSEO";
@@ -110,6 +111,7 @@ export default function Home({
   return (
     <div className="funded-home">
       <section className="home-hero">
+        <HeroReviewBg />
         <HeroFX />
         <div className="container-xl home-hero-inner">
           <div className="home-eyebrow">
@@ -217,6 +219,11 @@ export default function Home({
           </div>
         </div>
       </section>
+      {show("payouts") && (
+        <div data-reveal="zoom" className="home-proof-band">
+          <WeeklyHighestPayout initialRows={initialWeeklyPayouts} />
+        </div>
+      )}
       {show("plans") && (
         <>
           <ProductCards plans={plans} href={href} />
@@ -296,11 +303,6 @@ export default function Home({
             />
           </div>
         </section>
-      )}
-      {show("payouts") && (
-        <div data-reveal="zoom" className="home-proof-band">
-          <WeeklyHighestPayout initialRows={initialWeeklyPayouts} />
-        </div>
       )}
       <MonthlyLeaderboard initialRows={initialLeaderboard} />
       {show("success_stories") &&

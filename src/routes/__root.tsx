@@ -12,6 +12,7 @@ import { createServerFn } from "@tanstack/react-start";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 import { SITE_URL } from "../lib/seo";
+import { getReviewMedia, getReviewThumbnail } from "../lib/review-media";
 import { configureSupabasePublicGlobals } from "../integrations/supabase/public-config";
 
 import appCss from "../styles.css?url";
@@ -161,11 +162,92 @@ const fetchInitialSiteSettings = createServerFn({ method: "GET" }).handler(
   },
 );
 
+function buildReviewVideoPreloadLinks(settings: unknown) {
+  const links: Array<Record<string, string>> = [];
+  const cfg = (
+    settings as {
+      video_reviews?: {
+        enabled?: boolean;
+        items?: Array<{ enabled?: boolean; url?: string; poster?: string }>;
+      };
+    } | null
+  )?.video_reviews;
+  if (!cfg || cfg.enabled === false || !Array.isArray(cfg.items)) return links;
+
+  const seenOrigins = new Set<string>();
+  const seenUrls = new Set<string>();
+  let preloadedVideos = 0;
+  let preloadedImages = 0;
+
+  for (const item of cfg.items) {
+    if (!item || item.enabled === false) continue;
+    const media = getReviewMedia(item.url || "");
+    if (!media) continue;
+
+    if (media.kind === "video" && preloadedVideos < 2) {
+      if (!seenUrls.has(media.url)) {
+        seenUrls.add(media.url);
+        preloadedVideos += 1;
+        links.push({
+          rel: "preload",
+          as: "video",
+          href: media.url,
+          fetchPriority: "high",
+        });
+      }
+      if (media.url.startsWith("https://")) {
+        try {
+          const origin = new URL(media.url).origin;
+          if (!seenOrigins.has(origin)) {
+            seenOrigins.add(origin);
+            links.push({
+              rel: "preconnect",
+              href: origin,
+              crossOrigin: "anonymous",
+            });
+          }
+        } catch {
+          // ignore malformed origins
+        }
+      }
+    }
+
+    const thumb = getReviewThumbnail(media, item.poster);
+    if (thumb && preloadedImages < 2 && !seenUrls.has(thumb)) {
+      seenUrls.add(thumb);
+      preloadedImages += 1;
+      links.push({
+        rel: "preload",
+        as: "image",
+        href: thumb,
+        fetchPriority: "high",
+      });
+      if (thumb.startsWith("https://")) {
+        try {
+          const origin = new URL(thumb).origin;
+          if (!seenOrigins.has(origin)) {
+            seenOrigins.add(origin);
+            links.push({
+              rel: "preconnect",
+              href: origin,
+              crossOrigin: "anonymous",
+            });
+          }
+        } catch {
+          // ignore malformed origins
+        }
+      }
+    }
+  }
+
+  return links;
+}
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   {
     shouldReload: false,
     loader: () => fetchInitialSiteSettings(),
-    head: () => ({
+    head: ({ loaderData }) => ({
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -226,6 +308,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           as: "style",
           href: GOOGLE_FONTS_URL,
         },
+        ...buildReviewVideoPreloadLinks(loaderData?.settings),
       ],
     }),
     shellComponent: RootShell,

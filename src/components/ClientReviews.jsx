@@ -99,7 +99,8 @@ function VideoTile({ item, onOpen, decorative, shouldAutoplay }) {
             muted
             loop
             playsInline
-            preload="metadata"
+            preload="auto"
+            fetchPriority="high"
             suppressHydrationWarning
             onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
             onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}
@@ -120,8 +121,9 @@ function VideoTile({ item, onOpen, decorative, shouldAutoplay }) {
         <img
           src={thumb}
           alt=""
-          loading="lazy"
-          decoding="async"
+          loading="eager"
+          decoding="sync"
+          fetchPriority="high"
           referrerPolicy="no-referrer"
           onError={() => setThumbFailed(true)}
         />
