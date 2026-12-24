@@ -17,6 +17,7 @@ import { Button } from "../components/ui/button";
 import { useSettings } from "../context/SettingsContext";
 import { useSEO } from "../lib/useSEO";
 import { getReviewMedia, getReviewThumbnail } from "../lib/review-media";
+import { safeHttps } from "../lib/trust";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 import awardTrophyImg from "@/assets/images/award_trophy_summit_1798022332908.jpg";
 import galleryTradingDeskImg from "@/assets/images/gallery_trading_desk_1798022330619.jpg";
@@ -436,8 +437,56 @@ export default function Gallery() {
     path: "/gallery",
   });
 
+  const galleryEnabled = settings.gallery?.enabled !== false;
+
   const items = useMemo(() => {
     const result = [];
+
+    // 0. Dedicated admin Gallery items (managed from /admin/gallery)
+    const customGallery = (settings.gallery?.items || []).filter(
+      (g) => g && g.enabled !== false && g.url,
+    );
+    customGallery.forEach((g, idx) => {
+      const rawUrl = String(g.url || "").trim();
+      if (!rawUrl) return;
+      const isLocal = /^\/(?!\/)/.test(rawUrl);
+      const rawPoster = String(g.poster || "").trim();
+      const safePoster = /^\/(?!\/)/.test(rawPoster) ? rawPoster : safeHttps(rawPoster);
+      if (g.kind === "photo") {
+        const photoUrl = isLocal ? rawUrl : safeHttps(rawUrl);
+        if (!photoUrl) return;
+        result.push({
+          id: `admin-photo-${g.id || idx}`,
+          kind: "photo",
+          src: photoUrl,
+          thumb: safePoster || photoUrl,
+          title: g.title || `Gallery Photo #${idx + 1}`,
+          category: g.category || "Gallery",
+          date: g.date || "2026",
+          description:
+            g.description ||
+            "Photo highlight published by IndiFunded. Plays automatically in popup for max 4 seconds.",
+        });
+        return;
+      }
+      const media = getReviewMedia(rawUrl);
+      if (!media) return;
+      const thumb =
+        safePoster || getReviewThumbnail(media, g.poster) || galleryTradingDeskImg;
+      result.push({
+        id: `admin-vid-${g.id || idx}`,
+        kind: media.kind,
+        src: media.url,
+        poster: thumb,
+        thumb,
+        title: g.title || `Gallery Video #${idx + 1}`,
+        category: g.category || "Video Status",
+        date: g.date || "2026",
+        description:
+          g.description ||
+          "Short video highlight published by IndiFunded. Plays automatically in popup for max 4 seconds.",
+      });
+    });
 
     // 1. Admin-configured review videos (validated safely via review-media.ts)
     const videoReviews = (settings.video_reviews?.items || []).filter(
@@ -549,7 +598,7 @@ export default function Gallery() {
     );
 
     return result;
-  }, [settings.video_reviews?.items]);
+  }, [settings.gallery?.items, settings.video_reviews?.items]);
 
   const filteredItems = useMemo(() => {
     if (filter === "videos") {
@@ -582,6 +631,33 @@ export default function Gallery() {
   const openStatusAt = (idx) => {
     setActiveIndex(idx % filteredItems.length);
   };
+
+  if (!galleryEnabled) {
+    return (
+      <div className="py-16 sm:py-24" data-testid="gallery-disabled">
+        <div className="container-xl max-w-xl text-center">
+          <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border-hi)] bg-[var(--surface)]/80 text-[var(--muted)] mb-5">
+            <ImageIcon size={24} />
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl text-[var(--text)]">
+            Gallery is currently turned off
+          </h1>
+          <p className="text-sm sm:text-base text-[var(--muted)] mt-3 leading-relaxed">
+            This page is temporarily paused by the administrator. You can still explore our
+            active trading challenges and verified payout records.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 mt-7">
+            <Button asChild className="home-primary-cta">
+              <Link to="/">Back to Home</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/challenges">View Challenges</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="py-8 sm:py-12 md:py-20 overflow-hidden" data-testid="gallery-page">

@@ -28,6 +28,7 @@ import {
   MessageSquare,
   Mail,
   ShieldCheck,
+  Images,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import BrandLogo from "../../components/BrandLogo";
@@ -62,6 +63,11 @@ const links = [
     to: "/admin/certificates",
     label: "Certificates",
     icon: <Award size={16} />,
+  },
+  {
+    to: "/admin/gallery",
+    label: "Gallery",
+    icon: <Images size={16} />,
   },
   {
     to: "/admin/weekly-payouts",

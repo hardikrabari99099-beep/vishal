@@ -24,10 +24,10 @@ export default function ChallengePicker({ plans, href }) {
       ]
     : [];
   return (
-    <section className="container-xl py-20 md:py-28" data-testid="challenge-picker">
+    <section className="container-xl py-12 sm:py-16 md:py-28" data-testid="challenge-picker">
       <div className="text-center max-w-2xl mx-auto">
         <div className="chip mb-3 mx-auto">Challenges</div>
-        <h2 className="font-display text-3xl sm:text-4xl md:text-5xl">
+        <h2 className="font-display text-2xl sm:text-4xl md:text-5xl leading-tight">
           Choose Your Indian Funded Trading Account
         </h2>
         <p className="text-[var(--muted)] mt-3">
@@ -50,13 +50,13 @@ export default function ChallengePicker({ plans, href }) {
         </div>
       </div>
 
-      <div className="mt-8 flex justify-center">
-        <div className="inline-flex flex-wrap justify-center gap-1 p-1.5 rounded-full border border-[var(--border-hi)] bg-[var(--surface)]">
+      <div className="mt-6 sm:mt-8 flex justify-center">
+        <div className="grid grid-cols-2 sm:inline-flex sm:flex-wrap justify-center gap-1.5 sm:gap-1 p-1.5 rounded-2xl sm:rounded-full border border-[var(--border-hi)] bg-[var(--surface)] w-full sm:w-auto max-w-md sm:max-w-none">
           {sorted.map((x) => (
             <button
               key={x.id}
               onClick={() => setSel(x.id)}
-              className={`px-4 md:px-6 py-2.5 rounded-full text-sm font-medium transition-all ${sel === x.id ? "btn-amber" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
+              className={`px-3 sm:px-4 md:px-6 py-2.5 rounded-xl sm:rounded-full text-xs sm:text-sm font-medium whitespace-nowrap transition-all ${sel === x.id ? "btn-amber" : "text-[var(--muted)] hover:text-[var(--text)]"}`}
               data-testid={`picker-tab-${x.id}`}
             >
               {formatINR(x.account_size)}
@@ -66,19 +66,19 @@ export default function ChallengePicker({ plans, href }) {
       </div>
 
       {p && (
-        <div className="mt-10 grid lg:grid-cols-5 gap-5 max-w-6xl mx-auto">
+        <div className="mt-7 sm:mt-10 grid lg:grid-cols-5 gap-4 sm:gap-5 max-w-6xl mx-auto">
           <div className="lg:col-span-3 card-panel overflow-hidden">
-            <div className="px-6 md:px-8 py-5 border-b border-[var(--border)] flex justify-between items-center">
-              <div className="font-display text-xl">{p.name} · Classic rules</div>
-              {p.popular && <span className="chip">Most popular</span>}
+            <div className="px-4 sm:px-6 md:px-8 py-4 sm:py-5 border-b border-[var(--border)] flex flex-wrap justify-between items-center gap-2">
+              <div className="font-display text-lg sm:text-xl leading-snug">{p.name} · Classic rules</div>
+              {p.popular && <span className="chip shrink-0">Most popular</span>}
             </div>
             {rows.map(([k, v]) => (
               <div
                 key={k}
-                className="px-6 md:px-8 py-4 flex justify-between border-b border-[var(--border)] last:border-0 text-sm md:text-base"
+                className="px-4 sm:px-6 md:px-8 py-3.5 sm:py-4 flex justify-between items-center gap-3 border-b border-[var(--border)] last:border-0 text-xs sm:text-sm md:text-base"
               >
                 <span className="text-[var(--muted)]">{k}</span>
-                <span className="font-medium">{v}</span>
+                <span className="font-medium text-right shrink-0">{v}</span>
               </div>
             ))}
           </div>

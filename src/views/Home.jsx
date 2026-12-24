@@ -32,7 +32,6 @@ import {
   Target,
   Headphones,
   ChevronDown,
-  BookOpen,
 } from "lucide-react";
 
 /**
@@ -112,7 +111,6 @@ export default function Home({
   return (
     <div className="funded-home">
       <section className="home-hero">
-        <HeroReviewBg />
         <HeroFX />
         <div className="container-xl home-hero-inner">
           <div className="home-eyebrow">
@@ -127,22 +125,9 @@ export default function Home({
             <br />
             <span>Our Funds</span>
           </h1>
-          <p className="home-hero-subtitle">
-            Explore IndiFunded&apos;s trading challenges, Instant Funding, 1-Step and 2-Step
-            programs designed for Indian stock market traders.
-          </p>
-          <div className="flex flex-wrap justify-center gap-3 mt-7">
-            <Button asChild size="lg" className="home-primary-cta">
-              <Link to="/challenges" data-testid="hero-cta-primary">
-                {h.cta_primary || "Explore Challenges"} <ArrowRight />
-              </Link>
-            </Button>
-            <Button asChild size="lg" variant="outline">
-              <Link to="/how-it-works" data-testid="hero-cta-secondary">
-                {h.cta_secondary || "How It Works"} <BookOpen />
-              </Link>
-            </Button>
-          </div>
+        </div>
+        <HeroReviewBg />
+        <div className="container-xl home-hero-bottom">
           <div className="home-assurances">
             <span>
               <ShieldCheck /> {assurances[0]}

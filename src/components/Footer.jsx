@@ -86,9 +86,11 @@ export const Footer = () => {
             <Link to="/blog" className="hover:text-[var(--text)]">
               Blog
             </Link>
-            <Link to="/gallery" className="hover:text-[var(--text)]">
-              Gallery
-            </Link>
+            {settings.gallery?.enabled !== false && (
+              <Link to="/gallery" className="hover:text-[var(--text)]">
+                Gallery
+              </Link>
+            )}
             <Link to="/contact" className="hover:text-[var(--text)]">
               Contact
             </Link>

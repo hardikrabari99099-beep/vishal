@@ -6,6 +6,7 @@ import {
   getReviewPreviewUrl,
   getReviewThumbnail,
 } from "../lib/review-media";
+import { safeHttps } from "../lib/trust";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 
 const ORBIT_SLOTS = 10;
@@ -44,33 +45,33 @@ function computeRibbonPose(slotIndex, phase, isMobile = false) {
   const raw = ((slotIndex / ORBIT_SLOTS - phase) % 1 + 1) % 1;
   const wrapped = raw >= 0.5 ? raw - 1 : raw;
 
-  // Map visible arc span (~[-0.36, 0.36]) to u ∈ [-1.25, 1.25] so cards glide smoothly off both edges
-  const u = wrapped / (isMobile ? 0.28 : 0.3);
+  // Map visible arc span to u ∈ [-1.25, 1.25] so cards glide smoothly across the full viewport width
+  const u = wrapped / (isMobile ? 0.28 : 0.32);
   const absU = Math.min(1.4, Math.abs(u));
 
-  // Horizontal spread across full viewport width (wider on mobile so center text stays clear)
-  const xVw = u * (isMobile ? 52 + absU * 8 : 46 + absU * 6);
+  // Even horizontal spacing across the viewport width with clean breathing room
+  const xVw = u * (isMobile ? 54 + absU * 8 : 48 + absU * 5);
 
-  // Subtle vertical centering so the ribbon arcs smoothly right behind "Our Funds"
+  // Vertically centered cleanly in the dedicated hero ribbon stage
   const yPx = 0;
 
-  // Concave scale: smaller in center (behind text), tall & bold at left/right edges
+  // Concave perspective scale: clear & sharp in center, taller and bolder toward left/right edges
   const curve = Math.min(1.4, u * u);
-  const scale = isMobile ? 0.44 + curve * 0.56 : 0.5 + curve * 0.62;
+  const scale = isMobile ? 0.62 + curve * 0.36 : 0.64 + curve * 0.42;
 
   // Inward 3D yaw angle: left cards use +rotateY, right cards use -rotateY
-  // so the outer vertical edge is taller than the inner edge on both sides
+  // so outer vertical edges stand taller than inner edges (concave strip look)
   const clampedU = Math.max(-1.25, Math.min(1.25, u));
-  const rotateY = -clampedU * (isMobile ? 32 : 38);
+  const rotateY = -clampedU * (isMobile ? 28 : 34);
 
-  // Depth push along Z-axis (pushed back at center, pulled forward at outer edges)
-  const translateZ = (isMobile ? -130 : -180) + curve * (isMobile ? 170 : 250);
+  // Depth push along Z-axis (gentle curve so center videos stay bright & sharp)
+  const translateZ = (isMobile ? -110 : -140) + curve * (isMobile ? 120 : 190);
 
-  // Softer behind headline on mobile so typography stays ultra-readable
-  const baseCenterOpacity = isMobile ? 0.16 : 0.36;
-  let opacity = baseCenterOpacity + Math.min(1, absU) * (isMobile ? 0.68 : 0.58);
-  if (absU > 1.15) {
-    opacity *= Math.max(0, 1 - (absU - 1.15) / 0.25);
+  // High clarity across the entire ribbon since no headline text sits on top of the videos
+  const baseCenterOpacity = isMobile ? 0.8 : 0.84;
+  let opacity = baseCenterOpacity + Math.min(1, absU) * (isMobile ? 0.2 : 0.16);
+  if (absU > 1.18) {
+    opacity *= Math.max(0, 1 - (absU - 1.18) / 0.22);
   }
 
   // Paint outer cards above center cards when overlapping during wrap
@@ -153,6 +154,38 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
   );
 }
 
+function OrbitPhotoCard({ entry, isPrimary }) {
+  const { item, src } = entry;
+  const [failed, setFailed] = useState(false);
+  const title = item.title?.trim() || "IndiFunded Moment";
+  const subLabel = item.category || item.date || "Gallery";
+  const initial = title.slice(0, 1).toUpperCase();
+
+  return (
+    <div className="hero-orbit-card is-video">
+      {!failed && src ? (
+        <img
+          src={src}
+          alt=""
+          loading={isPrimary ? "eager" : "lazy"}
+          decoding={isPrimary ? "sync" : "async"}
+          fetchPriority={isPrimary ? "high" : "low"}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="hero-orbit-placeholder">
+          <span className="hero-orbit-initial">{initial}</span>
+        </span>
+      )}
+      <span className="hero-orbit-card-meta">
+        <strong>{title}</strong>
+        <span>{subLabel}</span>
+      </span>
+    </div>
+  );
+}
+
 function OrbitQuoteCard({ entry }) {
   const { item } = entry;
   const displayName = item.a?.trim() || "IndiFunded Trader";
@@ -206,6 +239,39 @@ export default function HeroReviewBg() {
     const combined = [];
 
     if (cfg.enabled !== false) {
+      // Include enabled custom Gallery items (managed from /admin/gallery)
+      if (settings.gallery?.enabled !== false && Array.isArray(settings.gallery?.items)) {
+        for (const item of settings.gallery.items) {
+          if (!item || item.enabled === false || !item.url) continue;
+          const rawUrl = String(item.url || "").trim();
+          const isLocal = /^\/(?!\/)/.test(rawUrl);
+          if (item.kind === "photo") {
+            const safeSrc = isLocal ? rawUrl : safeHttps(rawUrl);
+            if (!safeSrc) continue;
+            combined.push({
+              kind: "photo",
+              item,
+              src: safeSrc,
+            });
+            continue;
+          }
+          const media = getReviewMedia(rawUrl);
+          if (!media) continue;
+          const rawPoster = String(item.poster || "").trim();
+          const safePoster = /^\/(?!\/)/.test(rawPoster) ? rawPoster : safeHttps(rawPoster);
+          combined.push({
+            kind: "video",
+            item: {
+              ...item,
+              name: item.name || item.title || "IndiFunded Highlight",
+              rewards: item.rewards || item.category || item.date || "Gallery",
+            },
+            media,
+            thumb: safePoster || getReviewThumbnail(media, item.poster),
+          });
+        }
+      }
+
       const items = Array.isArray(cfg.items) ? cfg.items : [];
       for (const item of items) {
         if (!item || item.enabled === false) continue;
@@ -235,7 +301,13 @@ export default function HeroReviewBg() {
     }
 
     return combined;
-  }, [cfg.enabled, cfg.items, settings.testimonials]);
+  }, [
+    cfg.enabled,
+    cfg.items,
+    settings.gallery?.enabled,
+    settings.gallery?.items,
+    settings.testimonials,
+  ]);
 
   const hasEntries = entries.length > 0;
   const [bgRef, paused] = useOffscreenPause("0px", false, hasEntries);
@@ -360,14 +432,15 @@ export default function HeroReviewBg() {
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <path d="M-20,65 Q720,255 1460,65" />
-          <path d="M-20,455 Q720,265 1460,455" />
+          <path d="M-20,16 Q720,118 1460,16" />
+          <path d="M-20,504 Q720,402 1460,504" />
         </svg>
 
         <div className="hero-orbit-stage">
           <div className="hero-orbit-ring">
             {slots.map((entry) => {
               const isVideo = entry.kind === "video";
+              const isPhoto = entry.kind === "photo";
               const isDirectMp4 = isVideo && entry.media?.kind === "video";
               const allowVideo =
                 canPlayVideos && isDirectMp4 && activeVideoCount < maxActiveVideos;
@@ -380,9 +453,11 @@ export default function HeroReviewBg() {
                   isPrimary = true;
                   firstMp4Seen = true;
                 }
-              } else if (isVideo && entry.thumb && !firstThumbSeen) {
-                isPrimary = true;
-                firstThumbSeen = true;
+              } else if ((isVideo && entry.thumb) || isPhoto) {
+                if (!firstThumbSeen) {
+                  isPrimary = true;
+                  firstThumbSeen = true;
+                }
               }
               const pose = computeRibbonPose(entry.slotIdx, phaseRef.current, isMobile);
               return (
@@ -404,6 +479,8 @@ export default function HeroReviewBg() {
                       shouldPlayVideo={allowVideo}
                       isPrimary={isPrimary}
                     />
+                  ) : isPhoto ? (
+                    <OrbitPhotoCard entry={entry} isPrimary={isPrimary} />
                   ) : (
                     <OrbitQuoteCard entry={entry} />
                   )}

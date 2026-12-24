@@ -363,7 +363,7 @@ export default function PayoutSpeedTracker({
   return (
     <section
       id="payout-tracker"
-      className="border border-[var(--border-hi)] bg-[var(--bg-1)] rounded-2xl p-6 md:p-8"
+      className="border border-[var(--border-hi)] bg-[var(--bg-1)] rounded-2xl p-4 sm:p-6 md:p-8"
       aria-labelledby="payout-tracker-heading"
       data-testid="payout-speed-tracker"
     >
@@ -410,57 +410,57 @@ export default function PayoutSpeedTracker({
       <div
         data-reveal="fade"
         data-stagger
-        className={`grid sm:grid-cols-2 lg:grid-cols-4 gap-3 ${showHeader ? "mt-6" : ""}`}
+        className={`grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 ${showHeader ? "mt-5 sm:mt-6" : ""}`}
       >
-        <div className="anim-card p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)]">
-          <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-            <span>Average Payout Time</span>
-            <Clock size={14} className="text-[var(--accent)]" />
+        <div className="anim-card p-3 sm:p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)] min-w-0">
+          <div className="flex items-start justify-between gap-1 text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+            <span className="leading-tight">Average Payout Time</span>
+            <Clock size={13} className="text-[var(--accent)] shrink-0" />
           </div>
-          <div className="font-display text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--text)]">
+          <div className="font-display text-lg sm:text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--text)] truncate">
             <AnimatedCounter value={metrics.avgTime} duration={850} />
           </div>
-          <div className="text-xs text-[var(--muted)] mt-1">
-            Target SLA: under 24 hours
+          <div className="text-[11px] sm:text-xs text-[var(--muted)] mt-1 leading-snug">
+            Target SLA: &lt; 24 hrs
           </div>
         </div>
 
-        <div className="anim-card p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)]">
-          <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-            <span>Approved This Week</span>
-            <Zap size={14} className="text-[var(--emerald)]" />
+        <div className="anim-card p-3 sm:p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)] min-w-0">
+          <div className="flex items-start justify-between gap-1 text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+            <span className="leading-tight">Approved This Week</span>
+            <Zap size={13} className="text-[var(--emerald)] shrink-0" />
           </div>
-          <div className="font-display text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--text)]">
+          <div className="font-display text-lg sm:text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--text)] truncate">
             <AnimatedCounter value={metrics.approvedThisWeek} duration={900} />
           </div>
-          <div className="text-xs text-[var(--muted)] mt-1">
-            Direct INR bank settlements
+          <div className="text-[11px] sm:text-xs text-[var(--muted)] mt-1 leading-snug">
+            Direct INR settlements
           </div>
         </div>
 
-        <div className="anim-card p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)]">
-          <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-            <span>Total Paid Out</span>
-            <CheckCircle2 size={14} className="text-[var(--emerald)]" />
+        <div className="anim-card p-3 sm:p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)] min-w-0">
+          <div className="flex items-start justify-between gap-1 text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+            <span className="leading-tight">Total Paid Out</span>
+            <CheckCircle2 size={13} className="text-[var(--emerald)] shrink-0" />
           </div>
-          <div className="font-display text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--emerald)]">
+          <div className="font-display text-lg sm:text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--emerald)] truncate">
             <AnimatedCounter value={metrics.totalPaidDisplay} duration={1050} />
           </div>
-          <div className="text-xs text-[var(--muted)] mt-1">
-            Cumulative verified withdrawals
+          <div className="text-[11px] sm:text-xs text-[var(--muted)] mt-1 leading-snug">
+            Verified withdrawals
           </div>
         </div>
 
-        <div className="anim-card p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)]">
-          <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-            <span>24h SLA On-Time Rate</span>
-            <ShieldCheck size={14} className="text-[var(--accent)]" />
+        <div className="anim-card p-3 sm:p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-2)] min-w-0">
+          <div className="flex items-start justify-between gap-1 text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+            <span className="leading-tight">24h SLA On-Time</span>
+            <ShieldCheck size={13} className="text-[var(--accent)] shrink-0" />
           </div>
-          <div className="font-display text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--text)]">
+          <div className="font-display text-lg sm:text-2xl font-semibold mt-1.5 font-mono tabular-nums text-[var(--text)] truncate">
             <AnimatedCounter value={metrics.slaRate} duration={950} />
           </div>
-          <div className="text-xs text-[var(--muted)] mt-1">
-            Settled via UPI, IMPS &amp; NEFT
+          <div className="text-[11px] sm:text-xs text-[var(--muted)] mt-1 leading-snug">
+            UPI, IMPS &amp; NEFT
           </div>
         </div>
       </div>

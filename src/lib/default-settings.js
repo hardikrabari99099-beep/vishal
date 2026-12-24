@@ -317,6 +317,10 @@ export const DEFAULT_SETTINGS = {
     subtitle: "Trading journeys, in their own words.",
     items: [],
   },
+  gallery: {
+    enabled: true,
+    items: [],
+  },
   testimonials: [
     {
       q: "Passing the challenge isn't easy, but it's worth it. You learn so much about yourself as a trader. IndiFunded truly pushes you to the next level.",

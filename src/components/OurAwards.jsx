@@ -97,6 +97,7 @@ export default function OurAwards({ className = "" }) {
   const [marqueeRef, offscreenPaused] = useOffscreenPause();
   const [hoverPaused, setHoverPaused] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
+  const galleryEnabled = settings.gallery?.enabled !== false;
 
   const configured = (settings.trust?.credentials || [])
     .filter((c) => c && c.enabled !== false && c.type === "award" && (c.title || c.trader_name))
@@ -160,11 +161,13 @@ export default function OurAwards({ className = "" }) {
               {userPaused ? <Play size={13} /> : <Pause size={13} />}
               {userPaused ? "Resume" : "Pause"}
             </button>
-            <Button asChild variant="outline" className="h-9 sm:h-10 text-xs sm:text-sm">
-              <Link to="/gallery" data-testid="our-awards-gallery-cta">
-                View Gallery <ArrowRight />
-              </Link>
-            </Button>
+            {galleryEnabled && (
+              <Button asChild variant="outline" className="h-9 sm:h-10 text-xs sm:text-sm">
+                <Link to="/gallery" data-testid="our-awards-gallery-cta">
+                  View Gallery <ArrowRight />
+                </Link>
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -229,11 +232,16 @@ export default function OurAwards({ className = "" }) {
                         <BadgeCheck size={13} /> {isSample ? "Featured" : "QR Verified"}
                       </span>
                       <Link
-                        to={award.verifyUrl || "/gallery"}
+                        to={award.verifyUrl || (galleryEnabled ? "/gallery" : "/trust")}
                         tabIndex={loopIdx > 0 ? -1 : 0}
                         className="shrink-0 font-medium text-[var(--text)] hover:text-[var(--emerald)] inline-flex items-center gap-1 transition-colors"
                       >
-                        {award.verifyUrl ? "Verify" : "View Status"} <ArrowRight size={12} />
+                        {award.verifyUrl
+                          ? "Verify"
+                          : galleryEnabled
+                            ? "View Status"
+                            : "Trust Center"}{" "}
+                        <ArrowRight size={12} />
                       </Link>
                     </div>
                   </div>

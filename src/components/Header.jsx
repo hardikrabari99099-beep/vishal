@@ -12,7 +12,7 @@ const baseLinks = [
   { to: "/rules", label: "Rules" },
   { to: "/payouts", label: "Payouts" },
   { to: "/leaderboard", label: "Leaderboard" },
-  { to: "/gallery", label: "Gallery" },
+  { to: "/gallery", label: "Gallery", flag: "gallery" },
   { to: "/league", label: "Trader League", flag: "league" },
   { to: "/blog", label: "Blog" },
   { to: "/refer", label: "Refer & Earn" },
@@ -128,7 +128,12 @@ export const Header = () => {
       alive = false;
     };
   }, [syncVersion, initialLeagueEnabled]);
-  const links = baseLinks.filter((l) => l.flag !== "league" || leagueEnabled);
+  const galleryEnabled = settings.gallery?.enabled !== false;
+  const links = baseLinks.filter((l) => {
+    if (l.flag === "league") return leagueEnabled;
+    if (l.flag === "gallery") return galleryEnabled;
+    return true;
+  });
   const dashHref = user ? (user.role === "admin" ? "/admin" : "/app") : null;
   return (
     <header
