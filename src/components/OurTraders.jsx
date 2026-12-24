@@ -13,8 +13,10 @@ import {
   getReviewThumbnail,
 } from "../lib/review-media";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
+import { useIsMobile } from "@/hooks/use-mobile";
 
-const MAX_INLINE_PLAYERS = 3;
+const MAX_INLINE_PLAYERS_DESKTOP = 2;
+const MAX_INLINE_PLAYERS_MOBILE = 1;
 
 function safePlayMedia(el, mutedFallback = false) {
   if (!el) return;
@@ -45,7 +47,7 @@ function safePlayMedia(el, mutedFallback = false) {
   }
 }
 
-function TraderCard({ item, onOpen, decorative, shouldAutoplay }) {
+function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
   const media = getReviewMedia(item.url);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
@@ -102,7 +104,7 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay }) {
               muted
               loop
               playsInline
-              preload="auto"
+              preload={isPrimary ? "auto" : "metadata"}
               suppressHydrationWarning
               onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
               onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}
@@ -182,6 +184,10 @@ export default function OurTraders({
     (item) => item.enabled !== false && getReviewMedia(item.url || ""),
   );
   const [active, setActive] = useState(null);
+  const isMobileView = useIsMobile(769);
+  const maxInlinePlayers = isMobileView
+    ? MAX_INLINE_PLAYERS_MOBILE
+    : MAX_INLINE_PLAYERS_DESKTOP;
   const [marqueeRef, marqueePaused] = useOffscreenPause(
     "320px 0px",
     false,
@@ -235,7 +241,8 @@ export default function OurTraders({
                   item={item}
                   onOpen={setActive}
                   decorative={decorative}
-                  shouldAutoplay={inlineAutoplay && !decorative && i < MAX_INLINE_PLAYERS}
+                  isPrimary={i === 0}
+                  shouldAutoplay={inlineAutoplay && !decorative && i < maxInlinePlayers}
                 />
               );
             })}

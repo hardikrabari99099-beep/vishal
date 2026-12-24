@@ -233,6 +233,7 @@ export const DEFAULT_SETTINGS = {
     payouts: true,
     trader_videos: true,
     success_stories: true,
+    awards: true,
     trust: true,
     reviews: true,
     steps: true,

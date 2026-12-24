@@ -15,6 +15,7 @@ export function sceneForPath(path = "/") {
   if (
     p.startsWith("/our-traders") ||
     p.startsWith("/stories") ||
+    p.startsWith("/gallery") ||
     p.startsWith("/leaderboard") ||
     p.startsWith("/league")
   )

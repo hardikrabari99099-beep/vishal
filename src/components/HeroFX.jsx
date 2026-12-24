@@ -31,7 +31,7 @@ const HERO_SPARKS = [
 ];
 
 export function HeroFX() {
-  const [heroRef, heroPaused] = useOffscreenPause();
+  const [heroRef, heroPaused] = useOffscreenPause("0px");
   return (
     <div
       ref={heroRef}
@@ -129,22 +129,6 @@ export function HeroFX() {
           <span>Phase target hit</span>
         </div>
       </div>
-      <div className="hero-float hero-float-2">
-        <span className="hero-float-dot is-gold" />
-        <BadgeIndianRupee />{" "}
-        <div>
-          <strong>Payout sent</strong>
-          <span>Funded trader</span>
-        </div>
-      </div>
-      <div className="hero-float hero-float-3">
-        <span className="hero-float-dot" />
-        <ShieldCheck />{" "}
-        <div>
-          <strong>Risk capped</strong>
-          <span>One-time fee</span>
-        </div>
-      </div>
     </div>
   );
 }
@@ -173,7 +157,7 @@ export function Ticker() {
     pollMs: 6000,
     microTick: true,
   });
-  const [tickerRef, tickerPaused] = useOffscreenPause();
+  const [tickerRef, tickerPaused] = useOffscreenPause("0px");
   const hasQuotes = quotes.length > 0;
   const isLive = marketStatus === "LIVE";
 

@@ -5,25 +5,40 @@ export default function ScrollProgress() {
 
   useEffect(() => {
     let raf = 0;
+    let maxScroll = 1;
+    const measureMax = () => {
+      const h = document.documentElement;
+      maxScroll = Math.max(1, h.scrollHeight - h.clientHeight);
+    };
     const update = () => {
       raf = 0;
       const bar = barRef.current;
       if (!bar) return;
-      const h = document.documentElement;
-      const max = h.scrollHeight - h.clientHeight || 1;
-      const ratio = Math.min(1, Math.max(0, h.scrollTop / max));
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const ratio = Math.min(1, Math.max(0, y / maxScroll));
       bar.style.transform = `scaleX(${ratio})`;
     };
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(update);
     };
+    const onResize = () => {
+      measureMax();
+      schedule();
+    };
+    measureMax();
     update();
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined" && document.body) {
+      ro = new ResizeObserver(onResize);
+      ro.observe(document.body);
+    }
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
+      ro?.disconnect();
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
 

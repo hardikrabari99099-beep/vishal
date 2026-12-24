@@ -15,7 +15,8 @@ import {
 } from "../lib/review-media";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 
-const MAX_INLINE_PLAYERS = 3;
+const MAX_INLINE_PLAYERS_DESKTOP = 2;
+const MAX_INLINE_PLAYERS_MOBILE = 1;
 
 function safePlayMedia(el, mutedFallback = false) {
   if (!el) return;
@@ -46,7 +47,7 @@ function safePlayMedia(el, mutedFallback = false) {
   }
 }
 
-function VideoTile({ item, onOpen, decorative, shouldAutoplay }) {
+function VideoTile({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
   const media = getReviewMedia(item.url);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
@@ -99,8 +100,8 @@ function VideoTile({ item, onOpen, decorative, shouldAutoplay }) {
             muted
             loop
             playsInline
-            preload="auto"
-            fetchPriority="high"
+            preload={isPrimary ? "auto" : "metadata"}
+            fetchPriority={isPrimary ? "high" : "low"}
             suppressHydrationWarning
             onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
             onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}
@@ -121,9 +122,9 @@ function VideoTile({ item, onOpen, decorative, shouldAutoplay }) {
         <img
           src={thumb}
           alt=""
-          loading="eager"
-          decoding="sync"
-          fetchPriority="high"
+          loading={isPrimary ? "eager" : "lazy"}
+          decoding={isPrimary ? "sync" : "async"}
+          fetchPriority={isPrimary ? "high" : "low"}
           referrerPolicy="no-referrer"
           onError={() => setThumbFailed(true)}
         />
@@ -199,7 +200,11 @@ export default function ClientReviews({ quotesOnly = false, heading = "" }) {
   const showWall =
     cfg.enabled !== false && (videos.length > 0 || reviews.length > 0);
   const [wallRef, wallPaused] = useOffscreenPause("320px 0px", true, showWall);
-  const columnCount = useIsMobile(901) ? 2 : 3;
+  const isMobileView = useIsMobile(901);
+  const columnCount = isMobileView ? 2 : 3;
+  const maxInlinePlayers = isMobileView
+    ? MAX_INLINE_PLAYERS_MOBILE
+    : MAX_INLINE_PLAYERS_DESKTOP;
   const media = active ? getReviewMedia(active.url) : null;
   const isVerticalModal =
     media?.kind === "video" ||
@@ -243,7 +248,8 @@ export default function ClientReviews({ quotesOnly = false, heading = "" }) {
         item={t.item}
         onOpen={open}
         decorative={decorative}
-        shouldAutoplay={inlineAutoplay && !decorative && (t.videoOrder ?? 0) < MAX_INLINE_PLAYERS}
+        isPrimary={(t.videoOrder ?? 0) === 0}
+        shouldAutoplay={inlineAutoplay && !decorative && (t.videoOrder ?? 0) < maxInlinePlayers}
       />
     ) : t.type === "stat" ? (
       <StatTile value={hc.reviews_stat_value} label={hc.reviews_stat_label} />

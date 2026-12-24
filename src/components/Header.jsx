@@ -12,6 +12,7 @@ const baseLinks = [
   { to: "/rules", label: "Rules" },
   { to: "/payouts", label: "Payouts" },
   { to: "/leaderboard", label: "Leaderboard" },
+  { to: "/gallery", label: "Gallery" },
   { to: "/league", label: "Trader League", flag: "league" },
   { to: "/blog", label: "Blog" },
   { to: "/refer", label: "Refer & Earn" },

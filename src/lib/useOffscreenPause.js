@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Tracks whether a marquee / animated container is currently off-screen so CSS
- * infinite animations can pause automatically when scrolled out of viewport.
+ * Tracks whether a marquee / animated container is currently off-screen OR
+ * the page tab is hidden so CSS infinite animations and videos pause
+ * automatically to prevent CPU/GPU lag.
  */
 export function useOffscreenPause(
   rootMargin = "320px 0px",
@@ -10,19 +11,20 @@ export function useOffscreenPause(
   enabled = true,
 ) {
   const ref = useRef(null);
-  const [paused, setPaused] = useState(initiallyPaused);
+  const [offscreen, setOffscreen] = useState(initiallyPaused);
+  const [tabHidden, setTabHidden] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!enabled || !el) return;
     if (typeof IntersectionObserver === "undefined") {
-      if (initiallyPaused) setPaused(false);
+      if (initiallyPaused) setOffscreen(false);
       return;
     }
     const io = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          setPaused(!entry.isIntersecting);
+          setOffscreen(!entry.isIntersecting);
         }
       },
       { rootMargin, threshold: 0 },
@@ -31,5 +33,14 @@ export function useOffscreenPause(
     return () => io.disconnect();
   }, [rootMargin, initiallyPaused, enabled]);
 
-  return [ref, paused];
+  useEffect(() => {
+    if (!enabled || typeof document === "undefined") return undefined;
+    const syncVisibility = () => setTabHidden(Boolean(document.hidden));
+    syncVisibility();
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", syncVisibility);
+  }, [enabled]);
+
+  return [ref, offscreen || tabHidden];
 }

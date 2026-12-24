@@ -115,7 +115,7 @@ export default function WeeklyHighestPayout({ initialRows } = {}) {
                       }}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg)] via-transparent to-transparent pointer-events-none" />
-                    <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full px-3 py-1 bg-[rgba(6,7,9,0.65)] border border-[var(--border-hi)] backdrop-blur">
+                    <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full px-3 py-1 bg-[rgba(6,7,9,0.82)] border border-[var(--border-hi)]">
                       <Award size={12} className="text-[var(--accent)]" />
                       <span className="text-[10px] font-mono uppercase tracking-wider text-white/90">
                         {hc.weekly_badge || "Top of the Week"}

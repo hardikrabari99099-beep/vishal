@@ -131,23 +131,11 @@ export function MotionOrchestrator() {
           }
         });
     };
-    let observer = null;
     const timer = setTimeout(() => {
       markHydratedVisible(document);
-      if (typeof MutationObserver !== "undefined" && document.body) {
-        observer = new MutationObserver((mutations) => {
-          for (const m of mutations) {
-            m.addedNodes.forEach((node) => {
-              if (node instanceof Element) markHydratedVisible(node);
-            });
-          }
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-      }
     }, 0);
     return () => {
       clearTimeout(timer);
-      observer?.disconnect();
     };
   }, [loc.pathname, isRoutePending]);
 
@@ -188,11 +176,18 @@ export function MotionOrchestrator() {
     };
   }, [loc.pathname, loc.hash]);
 
-  // Desktop delegated rAF cursor glow + 3D tilt controller (skips during live ticks, active scroll, charts & terminal)
+  // Desktop delegated rAF cursor glow + 3D tilt controller (skips touch/mobile, live ticks, active scroll, charts & terminal)
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     if (!fxCfg.cursor_glow && !fxCfg.tilt_3d) return;
     if (hasLimitedMotion()) return;
+    if (
+      window.matchMedia &&
+      (window.matchMedia("(max-width: 900px)").matches ||
+        window.matchMedia("(pointer: coarse)").matches)
+    ) {
+      return;
+    }
 
     let raf = 0;
     let activeCard = null;
@@ -219,17 +214,24 @@ export function MotionOrchestrator() {
       scrollCooldown = setTimeout(() => {
         isScrolling = false;
         scrollCooldown = null;
-      }, 120);
+      }, 150);
     };
 
     const applyPointerFrame = () => {
       raf = 0;
+      if (isScrolling) {
+        if (activeCard) {
+          clearCardTilt(activeCard);
+          activeCard = null;
+        }
+        return;
+      }
       if (fxCfg.cursor_glow) {
         document.documentElement.style.setProperty("--cursor-x", `${lastClientX}px`);
         document.documentElement.style.setProperty("--cursor-y", `${lastClientY}px`);
       }
 
-      if (!fxCfg.tilt_3d || isScrolling || isLiveTickBusy(240)) {
+      if (!fxCfg.tilt_3d || isLiveTickBusy(240)) {
         if (activeCard) {
           clearCardTilt(activeCard);
           activeCard = null;

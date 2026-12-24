@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { Button } from "../components/ui/button";
 import ChallengePicker from "../components/ChallengePicker";
 import ClientReviews from "../components/ClientReviews";
+import OurAwards from "../components/OurAwards";
 import WeeklyHighestPayout from "../components/WeeklyHighestPayout";
 import { SuccessStories } from "../components/TrustSection";
 import PayoutSpeedTracker from "../components/PayoutSpeedTracker";
@@ -325,6 +326,7 @@ export default function Home({
             </div>
           </section>
         )}
+      {show("awards") && <OurAwards />}
       {show("reviews") && <ClientReviews />}
       {show("benefits") && <WhyChoose />}
       {show("faq") && (
