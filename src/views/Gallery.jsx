@@ -19,6 +19,35 @@ import { useSEO } from "../lib/useSEO";
 import { getReviewMedia, getReviewThumbnail } from "../lib/review-media";
 import { safeHttps } from "../lib/trust";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
+import { capturePosterFromVideo, useVideoPoster } from "../lib/video-poster";
+
+function GalleryThumb({ item, className, iconSize = 20, ring = false }) {
+  const isVid = item.kind !== "photo";
+  const src = useVideoPoster(
+    item.kind === "video" ? item.src : "",
+    item.thumb || "",
+  );
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={item.title}
+        loading="lazy"
+        decoding="async"
+        className={className}
+      />
+    );
+  }
+  return ring ? (
+    <span className="h-full w-full rounded-full bg-gradient-to-br from-[#0e1e18] to-[#060709] border-2 border-[#060709] grid place-items-center text-[var(--emerald)]">
+      {isVid ? <Film size={iconSize} /> : <ImageIcon size={iconSize} />}
+    </span>
+  ) : (
+    <div className="h-full w-full bg-gradient-to-br from-[#0e2019] via-[#091114] to-[#060709] grid place-items-center text-[var(--emerald)]/40">
+      {isVid ? <Film size={iconSize} /> : <ImageIcon size={iconSize} />}
+    </div>
+  );
+}
 
 const SLIDE_DURATION_MS = 4000;
 
@@ -50,11 +79,16 @@ function safePlay(el, muted) {
  * Videos and photos auto-play and strictly advance after max 4.0 seconds.
  */
 function WhatsAppStatusPopup({ items, startIndex, onClose }) {
-  const [index, setIndex] = useState(startIndex);
-  const [paused, setPaused] = useState(false);
+  const total = items.length;
+  const [index, setIndex] = useState(() =>
+    total > 0 ? Math.max(0, Math.min(startIndex, total - 1)) : 0,
+  );
+  const [manualPaused, setManualPaused] = useState(false);
+  const [holdPaused, setHoldPaused] = useState(false);
   const [muted, setMuted] = useState(true);
   const [progress, setProgress] = useState(0);
   const [mediaError, setMediaError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [buffering, setBuffering] = useState(false);
   const [tabHidden, setTabHidden] = useState(
     () => typeof document !== "undefined" && document.hidden,
@@ -63,35 +97,73 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
   const elapsedRef = useRef(0);
   const lastTickRef = useRef(null);
   const videoRef = useRef(null);
+  const retryTimerRef = useRef(0);
 
-  const total = items.length;
-  const current = items[index];
+  const safeIndex = total > 0 ? Math.min(index, total - 1) : 0;
+  const current = items[safeIndex];
+  const paused = manualPaused || holdPaused;
+
+  useEffect(() => {
+    if (total === 0) onClose();
+  }, [total, onClose]);
+
+  const resetSlideState = useCallback(() => {
+    if (retryTimerRef.current) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = 0;
+    }
+    elapsedRef.current = 0;
+    lastTickRef.current = null;
+    setProgress(0);
+    setMediaError(false);
+    setRetryCount(0);
+    setBuffering(false);
+    setHoldPaused(false);
+  }, []);
 
   const goNext = useCallback(() => {
-    elapsedRef.current = 0;
-    lastTickRef.current = null;
-    setProgress(0);
-    setMediaError(false);
-    setBuffering(false);
+    if (total <= 0) return;
+    resetSlideState();
     setIndex((prev) => (prev + 1) % total);
-  }, [total]);
+  }, [total, resetSlideState]);
 
   const goPrev = useCallback(() => {
-    elapsedRef.current = 0;
-    lastTickRef.current = null;
-    setProgress(0);
-    setMediaError(false);
-    setBuffering(false);
+    if (total <= 0) return;
+    resetSlideState();
     setIndex((prev) => (prev - 1 + total) % total);
-  }, [total]);
+  }, [total, resetSlideState]);
 
-  const jumpTo = useCallback((target) => {
-    elapsedRef.current = 0;
-    lastTickRef.current = null;
-    setProgress(0);
-    setMediaError(false);
-    setBuffering(false);
-    setIndex(target);
+  const jumpTo = useCallback(
+    (target) => {
+      if (total <= 0) return;
+      resetSlideState();
+      setIndex(Math.max(0, Math.min(target, total - 1)));
+    },
+    [total, resetSlideState],
+  );
+
+  // Release hold-to-pause reliably even when a mobile touch cancels or drags outside
+  useEffect(() => {
+    if (!holdPaused || typeof window === "undefined") return undefined;
+    const release = () => setHoldPaused(false);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("blur", release);
+    };
+  }, [holdPaused]);
+
+  // Clean up any pending retry timer on unmount
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = 0;
+      }
+    };
   }, []);
 
   // Lock background scroll while status popup is open & pause on hidden tab
@@ -116,7 +188,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
       else if (e.key === "ArrowLeft") goPrev();
       else if (e.key === " ") {
         e.preventDefault();
-        setPaused((p) => !p);
+        setManualPaused((p) => !p);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -155,24 +227,37 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [timerPaused, index, total, goNext]);
+  }, [timerPaused, safeIndex, total, goNext]);
 
   // Preload next photo/poster so advancing between slides feels instantaneous
   useEffect(() => {
     if (typeof window === "undefined" || total < 2) return;
-    const nextItem = items[(index + 1) % total];
+    const nextItem = items[(safeIndex + 1) % total];
     const nextImgUrl =
       nextItem?.kind === "photo" ? nextItem.src : nextItem?.thumb || nextItem?.poster;
     if (nextImgUrl) {
       const img = new Image();
       img.src = nextImgUrl;
     }
-  }, [index, total, items]);
+  }, [safeIndex, total, items]);
 
-  // Reset buffering state on slide change so native videos wait cleanly until ready
+  // Reset buffering state on slide change, but never lock up if already ready or slow on mobile
   useEffect(() => {
-    setBuffering(current?.kind === "video");
-  }, [index, current?.kind]);
+    if (current?.kind !== "video") {
+      setBuffering(false);
+      return undefined;
+    }
+    const el = videoRef.current;
+    if (el && el.readyState >= 2) {
+      setBuffering(false);
+      return undefined;
+    }
+    setBuffering(true);
+    const fallback = window.setTimeout(() => {
+      setBuffering(false);
+    }, 3500);
+    return () => window.clearTimeout(fallback);
+  }, [safeIndex, current?.kind, current?.src, retryCount]);
 
   // Keep native video playback synchronized with pause/mute/tab visibility
   useEffect(() => {
@@ -188,12 +273,16 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
     } else {
       safePlay(el, muted);
     }
-  }, [effectivelyPaused, muted, index, current?.kind]);
+  }, [effectivelyPaused, muted, safeIndex, current?.kind]);
 
   if (!current) return null;
 
   const isVideo = current.kind === "video";
   const isEmbed = current.kind === "youtube" || current.kind === "vimeo";
+  const activeVideoSrc =
+    isVideo && retryCount > 0 && current.src
+      ? `${current.src}${current.src.includes("?") ? "&" : "?"}vr=${retryCount}`
+      : current.src;
   const secondsElapsed = Math.min(4, (progress * SLIDE_DURATION_MS) / 1000).toFixed(1);
 
   return (
@@ -229,7 +318,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
         >
           <div className="flex items-center gap-1" aria-hidden="true">
             {items.map((item, i) => {
-              const fill = i < index ? 100 : i === index ? progress * 100 : 0;
+              const fill = i < safeIndex ? 100 : i === safeIndex ? progress * 100 : 0;
               return (
                 <button
                   key={item.id}
@@ -249,18 +338,13 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
 
           <div className="mt-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 shrink-0 rounded-full p-[2px] bg-gradient-to-tr from-[var(--accent)] via-[var(--emerald)] to-emerald-200">
-                {current.thumb ? (
-                  <img
-                    src={current.thumb}
-                    alt=""
-                    className="h-full w-full rounded-full object-cover border border-black"
-                  />
-                ) : (
-                  <span className="h-full w-full rounded-full bg-[#0a0c10] border border-black grid place-items-center text-[var(--emerald)]">
-                    {isVideo || isEmbed ? <Film size={14} /> : <ImageIcon size={14} />}
-                  </span>
-                )}
+              <div className="h-9 w-9 shrink-0 rounded-full p-[2px] bg-gradient-to-tr from-[var(--accent)] via-[var(--emerald)] to-emerald-200 overflow-hidden">
+                <GalleryThumb
+                  item={current}
+                  iconSize={14}
+                  ring
+                  className="h-full w-full rounded-full object-cover border border-black"
+                />
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-white truncate leading-tight">
@@ -271,7 +355,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
                   data-testid="gallery-timer-readout"
                 >
                   <span>
-                    {index + 1}/{total}
+                    {safeIndex + 1}/{total}
                   </span>
                   <span>·</span>
                   <span>{secondsElapsed}s / 4.0s</span>
@@ -293,12 +377,12 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
               )}
               <button
                 type="button"
-                onClick={() => setPaused((p) => !p)}
-                aria-label={paused ? "Resume status" : "Pause status"}
+                onClick={() => setManualPaused((p) => !p)}
+                aria-label={manualPaused ? "Resume status" : "Pause status"}
                 data-testid="gallery-pause-toggle"
                 className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-black/55 text-white hover:bg-white/20 transition-colors"
               >
-                {paused ? <Play size={15} /> : <Pause size={15} />}
+                {manualPaused ? <Play size={15} /> : <Pause size={15} />}
               </button>
               <button
                 type="button"
@@ -316,12 +400,14 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
         {/* Full-bleed Status Media Stage */}
         <div
           className="relative flex-1 w-full bg-[#060709] flex items-center justify-center overflow-hidden select-none touch-manipulation"
-          onPointerDown={() => setPaused(true)}
-          onPointerUp={() => setPaused(false)}
-          onPointerCancel={() => setPaused(false)}
-          onPointerLeave={() => {
-            if (paused) setPaused(false);
+          onPointerDown={(e) => {
+            if (isEmbed || e.button > 0) return;
+            if (e.target.closest?.("button, a, iframe")) return;
+            setHoldPaused(true);
           }}
+          onPointerUp={() => setHoldPaused(false)}
+          onPointerCancel={() => setHoldPaused(false)}
+          onPointerLeave={() => setHoldPaused(false)}
         >
           {/* Blurred ambient background (desktop only to keep mobile GPU cool & hang-free) */}
           {!isEmbed && current.thumb && (
@@ -337,12 +423,14 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
             isVideo ? (
               <>
                 <video
-                  key={current.id}
+                  key={`${current.id}-${retryCount}`}
                   ref={(el) => {
                     videoRef.current = el;
-                    if (el && !paused) safePlay(el, muted);
+                    if (!el) return;
+                    if (el.readyState >= 2) setBuffering(false);
+                    if (!effectivelyPaused) safePlay(el, muted);
                   }}
-                  src={current.src}
+                  src={activeVideoSrc}
                   poster={current.poster || undefined}
                   autoPlay
                   muted={muted}
@@ -350,10 +438,40 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
                   preload="auto"
                   fetchPriority="high"
                   onWaiting={() => setBuffering(true)}
-                  onCanPlay={() => setBuffering(false)}
-                  onPlaying={() => setBuffering(false)}
+                  onLoadedData={(e) => {
+                    setBuffering(false);
+                    if (!current.poster) {
+                      capturePosterFromVideo(current.src, e.currentTarget);
+                    }
+                  }}
+                  onCanPlay={(e) => {
+                    setBuffering(false);
+                    if (!current.poster) {
+                      capturePosterFromVideo(current.src, e.currentTarget);
+                    }
+                  }}
+                  onCanPlayThrough={() => setBuffering(false)}
+                  onPlaying={(e) => {
+                    setBuffering(false);
+                    if (!current.poster) {
+                      capturePosterFromVideo(current.src, e.currentTarget);
+                    }
+                  }}
+                  onTimeUpdate={(e) => {
+                    if (e.currentTarget.currentTime > 0) setBuffering(false);
+                  }}
                   onEnded={goNext}
                   onError={() => {
+                    if (retryCount < 1 && typeof window !== "undefined") {
+                      if (retryTimerRef.current) {
+                        window.clearTimeout(retryTimerRef.current);
+                      }
+                      retryTimerRef.current = window.setTimeout(() => {
+                        retryTimerRef.current = 0;
+                        setRetryCount((c) => c + 1);
+                      }, 600);
+                      return;
+                    }
                     setBuffering(false);
                     setMediaError(true);
                   }}
@@ -529,13 +647,15 @@ export default function Gallery() {
       });
     });
 
-    // 1. Admin-configured review videos (validated safely via review-media.ts)
+    // 1. Admin-configured review videos (validated safely via review-media.ts, deduplicated)
+    const seenUrls = new Set(result.map((r) => r.src));
     const videoReviews = (settings.video_reviews?.items || []).filter(
       (v) => v && v.enabled !== false && v.url,
     );
     videoReviews.forEach((v, idx) => {
       const media = getReviewMedia(v.url);
-      if (!media) return;
+      if (!media || seenUrls.has(media.url)) return;
+      seenUrls.add(media.url);
       const thumb = getReviewThumbnail(media, v.poster) || "";
       result.push({
         id: `review-vid-${idx}`,
@@ -586,7 +706,8 @@ export default function Gallery() {
   ];
 
   const openStatusAt = (idx) => {
-    setActiveIndex(idx % filteredItems.length);
+    if (!filteredItems.length) return;
+    setActiveIndex(Math.max(0, idx) % filteredItems.length);
   };
 
   if (!galleryEnabled) {
@@ -722,8 +843,10 @@ export default function Gallery() {
           <div
             ref={stripRef}
             className={`whp-marquee-wrap mb-10 ${stripOffscreen || stripHover || activeIndex !== null ? "is-marquee-paused" : ""}`}
-            onMouseEnter={() => setStripHover(true)}
-            onMouseLeave={() => setStripHover(false)}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") setStripHover(true);
+            }}
+            onPointerLeave={() => setStripHover(false)}
             data-testid="gallery-status-strip"
           >
             <div
@@ -744,19 +867,12 @@ export default function Gallery() {
                       className="group flex flex-col items-center gap-1.5 sm:gap-2 w-[82px] sm:w-[96px] shrink-0 focus:outline-none touch-manipulation"
                     >
                       <span className="relative flex h-[68px] w-[68px] sm:h-20 sm:w-20 items-center justify-center rounded-full p-[3px] bg-gradient-to-tr from-[var(--accent)] via-[var(--emerald)] to-emerald-200 transition-transform duration-300 group-hover:scale-105">
-                        {item.thumb ? (
-                          <img
-                            src={item.thumb}
-                            alt={item.title}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-full w-full rounded-full object-cover border-2 border-[#060709]"
-                          />
-                        ) : (
-                          <span className="h-full w-full rounded-full bg-gradient-to-br from-[#0e1e18] to-[#060709] border-2 border-[#060709] grid place-items-center text-[var(--emerald)]">
-                            {isVid ? <Film size={20} /> : <ImageIcon size={20} />}
-                          </span>
-                        )}
+                        <GalleryThumb
+                          item={item}
+                          iconSize={20}
+                          ring
+                          className="h-full w-full rounded-full object-cover border-2 border-[#060709]"
+                        />
                         <span className="absolute bottom-0 right-0 flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-full border-2 border-[#060709] bg-[var(--accent)] text-white">
                           {isVid ? <Play size={9} fill="currentColor" className="ml-0.5" /> : <ImageIcon size={9} />}
                         </span>
@@ -780,8 +896,10 @@ export default function Gallery() {
           <div
             ref={railRef}
             className={`whp-marquee-wrap ${railOffscreen || marqueeHover || activeIndex !== null ? "is-marquee-paused" : ""}`}
-            onMouseEnter={() => setMarqueeHover(true)}
-            onMouseLeave={() => setMarqueeHover(false)}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") setMarqueeHover(true);
+            }}
+            onPointerLeave={() => setMarqueeHover(false)}
             data-testid="gallery-moving-cards"
           >
             <div
@@ -809,19 +927,11 @@ export default function Gallery() {
                         className="relative aspect-[9/12] w-full overflow-hidden bg-[#060709] text-left focus-visible:outline-none"
                         aria-label={`Open ${item.title} in WhatsApp Status popup`}
                       >
-                        {item.thumb ? (
-                          <img
-                            src={item.thumb}
-                            alt={item.title}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                        ) : (
-                          <div className="h-full w-full bg-gradient-to-br from-[#0e2019] via-[#091114] to-[#060709] grid place-items-center text-[var(--emerald)]/40">
-                            {isVid ? <Film size={44} /> : <ImageIcon size={44} />}
-                          </div>
-                        )}
+                        <GalleryThumb
+                          item={item}
+                          iconSize={44}
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
                         <div
                           aria-hidden="true"
                           className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30"

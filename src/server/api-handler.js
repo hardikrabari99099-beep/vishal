@@ -7312,8 +7312,10 @@ async function route(request, path) {
       }
       if (!asset || !asset.data_base64) fail(404, "Media not found");
 
-      const mime =
+      const rawMime =
         normalizeMediaMime(asset.content_type, p.filename) || "video/mp4";
+      // Chrome/Android mobile often refuse video/quicktime even for H.264/AAC .mov clips
+      const mime = rawMime === "video/quicktime" ? "video/mp4" : rawMime;
       const key = `${safeAssetId}-${asset.data_base64.length}`;
       const filePath = pathJoin(diskCacheDir, `${key}.bin`);
       let total = 0;

@@ -14,6 +14,11 @@ import {
 } from "../lib/review-media";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 import { useIsMobile } from "@/hooks/use-mobile";
+import {
+  capturePosterFromVideo,
+  markActiveVideoUrl,
+  useVideoPoster,
+} from "../lib/video-poster";
 
 const MAX_INLINE_PLAYERS_DESKTOP = 1;
 const MAX_INLINE_PLAYERS_MOBILE = 1;
@@ -76,8 +81,20 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
     }
   }, [canAutoplayInline]);
 
+  const thumb = media ? getReviewThumbnail(media, item.poster) : "";
+  const isDirectVideo = media?.kind === "video";
+  const resolvedThumb = useVideoPoster(
+    isDirectVideo ? media.url : "",
+    thumb && !thumbFailed ? thumb : "",
+  );
+
+  useEffect(() => {
+    if (!isDirectVideo || !canAutoplayInline) return undefined;
+    markActiveVideoUrl(media.url, true);
+    return () => markActiveVideoUrl(media.url, false);
+  }, [isDirectVideo, canAutoplayInline, media?.url]);
+
   if (!media) return null;
-  const thumb = getReviewThumbnail(media, item.poster);
   const previewUrl = getReviewPreviewUrl(media);
   const source =
     media.kind === "youtube"
@@ -85,6 +102,14 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
       : media.kind === "vimeo"
         ? "Vimeo"
         : "Video";
+
+  const handleVideoReady = (e) => {
+    safePlayMedia(e.currentTarget, true);
+    if (isDirectVideo && !thumb) {
+      capturePosterFromVideo(media.url, e.currentTarget);
+    }
+  };
+
   return (
     <article className="trader-card" aria-hidden={decorative || undefined}>
       <button
@@ -99,7 +124,7 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
             <video
               ref={previewVideoRef}
               src={previewUrl}
-              poster={thumb && !thumbFailed ? thumb : undefined}
+              poster={resolvedThumb || undefined}
               autoPlay
               muted
               loop
@@ -108,8 +133,9 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
               fetchPriority={isPrimary ? "high" : "auto"}
               suppressHydrationWarning
               onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
-              onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}
-              onCanPlay={(e) => safePlayMedia(e.currentTarget, true)}
+              onLoadedData={handleVideoReady}
+              onCanPlay={handleVideoReady}
+              onPlaying={handleVideoReady}
               onError={() => setVideoFailed(true)}
             />
           ) : (
@@ -122,9 +148,9 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
               aria-hidden="true"
             />
           )
-        ) : thumb && !thumbFailed ? (
+        ) : resolvedThumb ? (
           <img
-            src={thumb}
+            src={resolvedThumb}
             alt=""
             loading="lazy"
             decoding="async"

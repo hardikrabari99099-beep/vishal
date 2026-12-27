@@ -29,8 +29,32 @@ import {
 import { uploadAdminMedia } from "@/lib/media-upload";
 import { getReviewMedia, getReviewThumbnail } from "@/lib/review-media";
 import { safeHttps } from "@/lib/trust";
+import { useVideoPoster } from "@/lib/video-poster";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+
+function AdminItemThumb({ item, thumb }) {
+  const isVid = item?.kind === "video";
+  const url = String(item?.url || "").trim();
+  const autoPoster = useVideoPoster(
+    isVid && url ? url : "",
+    thumb || "",
+  );
+  if (autoPoster) {
+    return (
+      <img
+        src={autoPoster}
+        alt={item?.title || "Gallery preview"}
+        className="h-full w-full object-cover"
+      />
+    );
+  }
+  return isVid ? (
+    <Film size={24} className="text-[var(--muted)]" />
+  ) : (
+    <ImageIcon size={24} className="text-[var(--muted)]" />
+  );
+}
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -76,6 +100,7 @@ export default function AdminGallery() {
   const [uploadingIdx, setUploadingIdx] = useState(null);
   const [uploadPct, setUploadPct] = useState(0);
   const [uploadingPosterIdx, setUploadingPosterIdx] = useState(null);
+  const [hasUnsaved, setHasUnsaved] = useState(false);
   const dirtyRef = useRef(false);
 
   const gallery = fullSettings.gallery || {
@@ -112,6 +137,7 @@ export default function AdminGallery() {
 
   const updateGallery = (updater) => {
     dirtyRef.current = true;
+    setHasUnsaved(true);
     setFullSettings((prev) => {
       const next = deepClone(prev);
       const current = next.gallery || { enabled: true, items: [] };
@@ -199,20 +225,22 @@ export default function AdminGallery() {
     }
   };
 
-  const persist = async (overrideSettings) => {
+  const persist = async (overrideSettings, { skipValidation = false } = {}) => {
     const target = overrideSettings || fullSettings;
     const targetItems = Array.isArray(target.gallery?.items)
       ? target.gallery.items
       : [];
 
-    const badIdx = targetItems.findIndex(
-      (it) => it && it.enabled !== false && !isValidItemUrl(it),
-    );
-    if (badIdx !== -1) {
-      toast.error(
-        `Item #${badIdx + 1} needs a valid HTTPS URL, uploaded file, or YouTube/Vimeo link.`,
+    if (!skipValidation) {
+      const badIdx = targetItems.findIndex(
+        (it) => it && it.enabled !== false && !isValidItemUrl(it),
       );
-      return;
+      if (badIdx !== -1) {
+        toast.error(
+          `Item #${badIdx + 1} needs a valid HTTPS URL, uploaded file, or YouTube/Vimeo link.`,
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -229,6 +257,7 @@ export default function AdminGallery() {
       }
       applySettings?.(savedData);
       dirtyRef.current = false;
+      setHasUnsaved(false);
       setFullSettings(deepClone(mergeSettings(DEFAULT_SETTINGS, savedData)));
       toast.success("Gallery saved & synced live");
       await reload(true);
@@ -246,7 +275,7 @@ export default function AdminGallery() {
       enabled: nextEnabled,
     };
     setFullSettings(next);
-    await persist(next);
+    await persist(next, { skipValidation: true });
   };
 
   const handleToggleShowOnHome = async (nextShow) => {
@@ -256,7 +285,7 @@ export default function AdminGallery() {
       show_on_home: nextShow,
     };
     setFullSettings(next);
-    await persist(next);
+    await persist(next, { skipValidation: true });
   };
 
   const activeCount = items.filter((it) => it && it.enabled !== false).length;
@@ -279,6 +308,11 @@ export default function AdminGallery() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {hasUnsaved && (
+            <span className="text-[11px] font-mono text-amber-300">
+              Unsaved changes
+            </span>
+          )}
           <Button asChild variant="outline" size="sm">
             <Link to="/gallery" target="_blank" rel="noopener noreferrer">
               <ExternalLink size={14} /> Preview Gallery
@@ -467,17 +501,7 @@ export default function AdminGallery() {
                   {/* Preview Thumb */}
                   <div className="w-full sm:w-44 lg:w-36 shrink-0">
                     <div className="relative aspect-[4/3] lg:aspect-[9/12] rounded-xl overflow-hidden border border-[var(--border)] bg-[#060709] grid place-items-center">
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt={item.title || "Gallery preview"}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : isVid ? (
-                        <Film size={24} className="text-[var(--muted)]" />
-                      ) : (
-                        <ImageIcon size={24} className="text-[var(--muted)]" />
-                      )}
+                      <AdminItemThumb item={item} thumb={thumb} />
                       <span className="absolute top-2 left-2 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-mono uppercase text-[var(--emerald)]">
                         {isVid ? "Video" : "Photo"}
                       </span>
@@ -550,8 +574,8 @@ export default function AdminGallery() {
                             type="file"
                             accept={
                               isVid
-                                ? "video/mp4,video/webm,video/quicktime"
-                                : "image/jpeg,image/png,image/webp"
+                                ? "video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
+                                : "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                             }
                             className="hidden"
                             disabled={isUploading}

@@ -8,6 +8,11 @@ import {
 } from "../lib/review-media";
 import { safeHttps } from "../lib/trust";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
+import {
+  capturePosterFromVideo,
+  markActiveVideoUrl,
+  useVideoPoster,
+} from "../lib/video-poster";
 
 const ORBIT_SLOTS = 10;
 const MAX_ACTIVE_VIDEOS_DESKTOP = 2;
@@ -84,17 +89,48 @@ function computeRibbonPose(slotIndex, phase, isMobile = false) {
   };
 }
 
-function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
+function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary, saveData }) {
   const { item, media, thumb } = entry;
   const [thumbFailed, setThumbFailed] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const retryTimerRef = useRef(0);
   const videoRef = useRef(null);
   const displayName = item.name?.trim() || "IndiFunded Trader";
   const subLabel = item.rewards || item.label || item.role || "Verified trader";
   const initial = displayName.slice(0, 1).toUpperCase();
-  const canRenderVideo =
-    media.kind === "video" && shouldPlayVideo && !videoFailed;
-  const previewUrl = canRenderVideo ? getReviewPreviewUrl(media) : "";
+  const isDirectVideo = media.kind === "video";
+  const basePreviewUrl = isDirectVideo ? getReviewPreviewUrl(media) : "";
+  const previewUrl =
+    retryCount > 0 && basePreviewUrl
+      ? `${basePreviewUrl}${basePreviewUrl.includes("?") ? "&" : "?"}vr=${retryCount}`
+      : basePreviewUrl;
+  const canRenderVideo = isDirectVideo && shouldPlayVideo && !videoFailed;
+  const resolvedThumb = useVideoPoster(
+    isDirectVideo ? media.url : "",
+    thumb && !thumbFailed ? thumb : "",
+    !saveData,
+  );
+
+  useEffect(() => {
+    setVideoFailed(false);
+    setRetryCount(0);
+  }, [media.url]);
+
+  useEffect(() => {
+    if (!isDirectVideo || !canRenderVideo) return undefined;
+    markActiveVideoUrl(media.url, true);
+    return () => markActiveVideoUrl(media.url, false);
+  }, [isDirectVideo, canRenderVideo, media.url]);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = 0;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -108,7 +144,27 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
         // ignore non-media environments
       }
     }
-  }, [canRenderVideo]);
+  }, [canRenderVideo, previewUrl]);
+
+  const handleVideoReady = (e) => {
+    const el = e.currentTarget;
+    safePlayBackgroundVideo(el);
+    if (isDirectVideo && !thumb) {
+      capturePosterFromVideo(media.url, el);
+    }
+  };
+
+  const handleVideoError = () => {
+    if (retryCount < 1 && typeof window !== "undefined") {
+      if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = window.setTimeout(() => {
+        retryTimerRef.current = 0;
+        setRetryCount((c) => c + 1);
+      }, 700);
+      return;
+    }
+    setVideoFailed(true);
+  };
 
   return (
     <div className="hero-orbit-card is-video">
@@ -116,7 +172,7 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
         <video
           ref={videoRef}
           src={previewUrl}
-          poster={thumb && !thumbFailed ? thumb : undefined}
+          poster={resolvedThumb || undefined}
           autoPlay
           muted
           loop
@@ -127,13 +183,14 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
           disableRemotePlayback
           suppressHydrationWarning
           onLoadedMetadata={(e) => safePlayBackgroundVideo(e.currentTarget)}
-          onLoadedData={(e) => safePlayBackgroundVideo(e.currentTarget)}
-          onCanPlay={(e) => safePlayBackgroundVideo(e.currentTarget)}
-          onError={() => setVideoFailed(true)}
+          onLoadedData={handleVideoReady}
+          onCanPlay={handleVideoReady}
+          onPlaying={handleVideoReady}
+          onError={handleVideoError}
         />
-      ) : thumb && !thumbFailed ? (
+      ) : resolvedThumb ? (
         <img
-          src={thumb}
+          src={resolvedThumb}
           alt=""
           loading={isPrimary ? "eager" : "lazy"}
           decoding="async"
@@ -457,7 +514,7 @@ export default function HeroReviewBg() {
     : isMobile
       ? MAX_ACTIVE_VIDEOS_MOBILE
       : MAX_ACTIVE_VIDEOS_DESKTOP;
-  let activeVideoCount = 0;
+  const activeVideoUrls = new Set();
   let firstMp4Seen = false;
   let firstThumbSeen = false;
 
@@ -485,10 +542,15 @@ export default function HeroReviewBg() {
               const isVideo = entry.kind === "video";
               const isPhoto = entry.kind === "photo";
               const isDirectMp4 = isVideo && entry.media?.kind === "video";
+              const videoUrl = isDirectMp4 ? entry.media.url : "";
               const allowVideo =
-                canPlayVideos && isDirectMp4 && activeVideoCount < maxActiveVideos;
+                canPlayVideos &&
+                isDirectMp4 &&
+                videoUrl &&
+                !activeVideoUrls.has(videoUrl) &&
+                activeVideoUrls.size < maxActiveVideos;
               if (allowVideo) {
-                activeVideoCount += 1;
+                activeVideoUrls.add(videoUrl);
               }
               let isPrimary = false;
               if (allowVideo) {
@@ -521,6 +583,7 @@ export default function HeroReviewBg() {
                       entry={entry}
                       shouldPlayVideo={allowVideo}
                       isPrimary={isPrimary}
+                      saveData={saveData}
                     />
                   ) : isPhoto ? (
                     <OrbitPhotoCard entry={entry} isPrimary={isPrimary} />
