@@ -19,10 +19,6 @@ import { useSEO } from "../lib/useSEO";
 import { getReviewMedia, getReviewThumbnail } from "../lib/review-media";
 import { safeHttps } from "../lib/trust";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
-import awardTrophyImg from "@/assets/images/award_trophy_summit_1798022332908.jpg";
-import galleryTradingDeskImg from "@/assets/images/gallery_trading_desk_1798022330619.jpg";
-import galleryTradersMeetupImg from "@/assets/images/gallery_traders_meetup_1798022334482.jpg";
-import galleryAwardCeremonyImg from "@/assets/images/gallery_award_ceremony_1798022361768.jpg";
 
 const SLIDE_DURATION_MS = 4000;
 
@@ -59,6 +55,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
   const [muted, setMuted] = useState(true);
   const [progress, setProgress] = useState(0);
   const [mediaError, setMediaError] = useState(false);
+  const [buffering, setBuffering] = useState(false);
   const [tabHidden, setTabHidden] = useState(
     () => typeof document !== "undefined" && document.hidden,
   );
@@ -75,6 +72,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
     lastTickRef.current = null;
     setProgress(0);
     setMediaError(false);
+    setBuffering(false);
     setIndex((prev) => (prev + 1) % total);
   }, [total]);
 
@@ -83,6 +81,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
     lastTickRef.current = null;
     setProgress(0);
     setMediaError(false);
+    setBuffering(false);
     setIndex((prev) => (prev - 1 + total) % total);
   }, [total]);
 
@@ -91,6 +90,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
     lastTickRef.current = null;
     setProgress(0);
     setMediaError(false);
+    setBuffering(false);
     setIndex(target);
   }, []);
 
@@ -124,10 +124,12 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
   }, [goNext, goPrev, onClose]);
 
   const effectivelyPaused = paused || tabHidden;
+  const timerPaused =
+    effectivelyPaused || (current?.kind === "video" && buffering && !mediaError);
 
-  // Strict 4-second max auto-advance loop
+  // Strict 4-second max auto-advance loop (waits cleanly while a native video buffers its first frame)
   useEffect(() => {
-    if (effectivelyPaused || total === 0) {
+    if (timerPaused || total === 0) {
       lastTickRef.current = null;
       return undefined;
     }
@@ -153,7 +155,24 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [effectivelyPaused, index, total, goNext]);
+  }, [timerPaused, index, total, goNext]);
+
+  // Preload next photo/poster so advancing between slides feels instantaneous
+  useEffect(() => {
+    if (typeof window === "undefined" || total < 2) return;
+    const nextItem = items[(index + 1) % total];
+    const nextImgUrl =
+      nextItem?.kind === "photo" ? nextItem.src : nextItem?.thumb || nextItem?.poster;
+    if (nextImgUrl) {
+      const img = new Image();
+      img.src = nextImgUrl;
+    }
+  }, [index, total, items]);
+
+  // Reset buffering state on slide change so native videos wait cleanly until ready
+  useEffect(() => {
+    setBuffering(current?.kind === "video");
+  }, [index, current?.kind]);
 
   // Keep native video playback synchronized with pause/mute/tab visibility
   useEffect(() => {
@@ -231,11 +250,17 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
           <div className="mt-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="h-9 w-9 shrink-0 rounded-full p-[2px] bg-gradient-to-tr from-[var(--accent)] via-[var(--emerald)] to-emerald-200">
-                <img
-                  src={current.thumb || awardTrophyImg}
-                  alt=""
-                  className="h-full w-full rounded-full object-cover border border-black"
-                />
+                {current.thumb ? (
+                  <img
+                    src={current.thumb}
+                    alt=""
+                    className="h-full w-full rounded-full object-cover border border-black"
+                  />
+                ) : (
+                  <span className="h-full w-full rounded-full bg-[#0a0c10] border border-black grid place-items-center text-[var(--emerald)]">
+                    {isVideo || isEmbed ? <Film size={14} /> : <ImageIcon size={14} />}
+                  </span>
+                )}
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-white truncate leading-tight">
@@ -299,9 +324,9 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
           }}
         >
           {/* Blurred ambient background (desktop only to keep mobile GPU cool & hang-free) */}
-          {!isEmbed && (
+          {!isEmbed && current.thumb && (
             <img
-              src={current.thumb || current.src}
+              src={current.thumb}
               alt=""
               aria-hidden="true"
               className="hidden sm:block absolute inset-0 h-full w-full object-cover scale-110 blur-2xl opacity-35 pointer-events-none"
@@ -310,22 +335,39 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
 
           {!mediaError ? (
             isVideo ? (
-              <video
-                key={current.id}
-                ref={(el) => {
-                  videoRef.current = el;
-                  if (el && !paused) safePlay(el, muted);
-                }}
-                src={current.src}
-                poster={current.poster}
-                autoPlay
-                muted={muted}
-                playsInline
-                preload="metadata"
-                onEnded={goNext}
-                onError={() => setMediaError(true)}
-                className="relative z-10 max-h-full w-full object-contain"
-              />
+              <>
+                <video
+                  key={current.id}
+                  ref={(el) => {
+                    videoRef.current = el;
+                    if (el && !paused) safePlay(el, muted);
+                  }}
+                  src={current.src}
+                  poster={current.poster || undefined}
+                  autoPlay
+                  muted={muted}
+                  playsInline
+                  preload="auto"
+                  fetchPriority="high"
+                  onWaiting={() => setBuffering(true)}
+                  onCanPlay={() => setBuffering(false)}
+                  onPlaying={() => setBuffering(false)}
+                  onEnded={goNext}
+                  onError={() => {
+                    setBuffering(false);
+                    setMediaError(true);
+                  }}
+                  className="relative z-10 max-h-full w-full object-contain"
+                />
+                {buffering && (
+                  <div
+                    className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+                    aria-label="Loading video"
+                  >
+                    <span className="h-9 w-9 rounded-full border-2 border-white/25 border-t-[var(--emerald)] animate-spin" />
+                  </div>
+                )}
+              </>
             ) : isEmbed ? (
               <iframe
                 key={current.id}
@@ -471,13 +513,12 @@ export default function Gallery() {
       }
       const media = getReviewMedia(rawUrl);
       if (!media) return;
-      const thumb =
-        safePoster || getReviewThumbnail(media, g.poster) || galleryTradingDeskImg;
+      const thumb = safePoster || getReviewThumbnail(media, g.poster) || "";
       result.push({
         id: `admin-vid-${g.id || idx}`,
         kind: media.kind,
         src: media.url,
-        poster: thumb,
+        poster: thumb || undefined,
         thumb,
         title: g.title || `Gallery Video #${idx + 1}`,
         category: g.category || "Video Status",
@@ -495,12 +536,12 @@ export default function Gallery() {
     videoReviews.forEach((v, idx) => {
       const media = getReviewMedia(v.url);
       if (!media) return;
-      const thumb = getReviewThumbnail(media, v.poster) || galleryTradingDeskImg;
+      const thumb = getReviewThumbnail(media, v.poster) || "";
       result.push({
         id: `review-vid-${idx}`,
         kind: media.kind,
         src: media.url,
-        poster: thumb,
+        poster: thumb || undefined,
         thumb,
         title: v.name ? `${v.name} — Trader Story` : `Trader Story #${idx + 1}`,
         category: "Video Status",
@@ -512,90 +553,6 @@ export default function Gallery() {
           "Short video highlight shared by an IndiFunded trader. Plays automatically in popup for max 4 seconds.",
       });
     });
-
-    // 2. Built-in platform walkthrough video (only autoplays inside popup on click)
-    result.push({
-      id: "platform-clip",
-      kind: "video",
-      src: "/assets/aistudio/Screen_Recording_2026-12-17_134305_55070e09.mp4",
-      poster: galleryTradingDeskImg,
-      thumb: galleryTradingDeskImg,
-      title: "IndiFunded Platform Walkthrough",
-      category: "Platform Video",
-      date: "2026",
-      description:
-        "A quick inside look at the IndiFunded trading dashboard, real-time evaluation risk guardrails, and NIFTY / BANK NIFTY charting flow.",
-    });
-
-    // 3. Curated Award & Summit photos
-    result.push(
-      {
-        id: "award-ceremony-2024",
-        kind: "photo",
-        src: galleryAwardCeremonyImg,
-        thumb: galleryAwardCeremonyImg,
-        title: "Fintech Awards 2024 Stage Honor",
-        category: "Awards",
-        date: "2024",
-        description:
-          "Receiving recognition on stage for innovation in transparent Indian prop trading evaluations and structured risk management.",
-      },
-      {
-        id: "award-trophy",
-        kind: "photo",
-        src: awardTrophyImg,
-        thumb: awardTrophyImg,
-        title: "Excellence in Trader Payout Transparency",
-        category: "Awards",
-        date: "2026",
-        description:
-          "Crystal & brushed-gold recognition celebrating IndiFunded's verifiable Payout ID tracking and masked UTR reporting.",
-      },
-      {
-        id: "command-desk",
-        kind: "photo",
-        src: galleryTradingDeskImg,
-        thumb: galleryTradingDeskImg,
-        title: "Risk & Evaluation Monitoring Desk",
-        category: "Inside IndiFunded",
-        date: "2026",
-        description:
-          "Our analytics and risk operations environment monitoring simulated evaluation metrics, daily drawdown rules, and live market feeds.",
-      },
-      {
-        id: "community-meetup",
-        kind: "photo",
-        src: galleryTradersMeetupImg,
-        thumb: galleryTradersMeetupImg,
-        title: "Indian Traders Community Summit",
-        category: "Events",
-        date: "2025",
-        description:
-          "Live sessions with retail index traders covering position sizing, intraday discipline, and passing structured evaluation tracks.",
-      },
-      {
-        id: "cert-payout-1",
-        kind: "photo",
-        src: "/certificates/cert-1.png",
-        thumb: "/certificates/cert-1.png",
-        title: "Verified Funded Trader Certificate",
-        category: "Milestones",
-        date: "2026",
-        description:
-          "Official funded trader milestone certificate issued after meeting evaluation profit targets within drawdown limits.",
-      },
-      {
-        id: "cert-payout-2",
-        kind: "photo",
-        src: "/certificates/cert-2.png",
-        thumb: "/certificates/cert-2.png",
-        title: "Payout Achievement Certificate",
-        category: "Milestones",
-        date: "2026",
-        description:
-          "Approved profit-share payout certificate celebrated inside IndiFunded's growing community of disciplined Indian traders.",
-      },
-    );
 
     return result;
   }, [settings.gallery?.items, settings.video_reviews?.items]);
@@ -729,145 +686,191 @@ export default function Gallery() {
         </div>
       </div>
 
-      {/* Auto-scrolling WhatsApp Status Ring Strip */}
-      <div
-        ref={stripRef}
-        className={`whp-marquee-wrap mb-10 ${stripOffscreen || stripHover || activeIndex !== null ? "is-marquee-paused" : ""}`}
-        onMouseEnter={() => setStripHover(true)}
-        onMouseLeave={() => setStripHover(false)}
-        data-testid="gallery-status-strip"
-      >
-        <div
-          className="whp-marquee-track"
-          style={{ animationDuration: `${Math.max(22, loopItems.length * 6)}s` }}
-        >
-          {[0, 1].map((copy) =>
-            loopItems.map((item, i) => {
-              const isVid = item.kind !== "photo";
-              const realIdx = filteredItems.findIndex((x) => x.id === item.id);
-              return (
-                <button
-                  key={`ring-${copy}-${item.id}-${i}`}
-                  type="button"
-                  onClick={() => openStatusAt(realIdx >= 0 ? realIdx : 0)}
-                  tabIndex={copy > 0 ? -1 : 0}
-                  aria-hidden={copy > 0 || undefined}
-                  className="group flex flex-col items-center gap-1.5 sm:gap-2 w-[82px] sm:w-[96px] shrink-0 focus:outline-none touch-manipulation"
-                >
-                  <span className="relative flex h-[68px] w-[68px] sm:h-20 sm:w-20 items-center justify-center rounded-full p-[3px] bg-gradient-to-tr from-[var(--accent)] via-[var(--emerald)] to-emerald-200 transition-transform duration-300 group-hover:scale-105">
-                    <img
-                      src={item.thumb}
-                      alt={item.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full rounded-full object-cover border-2 border-[#060709]"
-                    />
-                    <span className="absolute bottom-0 right-0 flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-full border-2 border-[#060709] bg-[var(--accent)] text-white">
-                      {isVid ? <Play size={9} fill="currentColor" className="ml-0.5" /> : <ImageIcon size={9} />}
-                    </span>
-                  </span>
-                  <span className="text-[11px] font-medium text-[var(--muted)] group-hover:text-[var(--text)] truncate w-full text-center">
-                    {item.category}
-                  </span>
-                </button>
-              );
-            }),
-          )}
+      {filteredItems.length === 0 ? (
+        <div className="container-xl">
+          <div
+            className="rounded-2xl border border-dashed border-[var(--border-hi)] bg-[var(--surface)]/50 px-6 py-16 text-center"
+            data-testid="gallery-empty"
+          >
+            <ImageIcon size={30} className="mx-auto text-[var(--muted)] mb-3" />
+            <h2 className="font-display text-xl text-[var(--text)]">
+              {items.length === 0
+                ? "No gallery media published yet"
+                : `No ${filter === "videos" ? "videos" : "photos"} available yet`}
+            </h2>
+            <p className="text-sm text-[var(--muted)] mt-2 max-w-md mx-auto">
+              {items.length === 0
+                ? "Photos and status videos uploaded from the Admin Gallery manager will appear here automatically."
+                : "Try switching to another filter tab to browse available gallery items."}
+            </p>
+            {items.length > 0 && filter !== "all" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-5"
+                onClick={() => setFilter("all")}
+              >
+                Show All ({items.length})
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
-
-      {/* Auto-scrolling Movable Gallery Cards Rail */}
-      <div className="container-xl mb-4">
-        <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
-          Tap any card to play in WhatsApp Status popup
-        </div>
-      </div>
-      <div
-        ref={railRef}
-        className={`whp-marquee-wrap ${railOffscreen || marqueeHover || activeIndex !== null ? "is-marquee-paused" : ""}`}
-        onMouseEnter={() => setMarqueeHover(true)}
-        onMouseLeave={() => setMarqueeHover(false)}
-        data-testid="gallery-moving-cards"
-      >
-        <div
-          className="whp-marquee-track"
-          style={{
-            animationDuration: `${Math.max(28, loopItems.length * 8)}s`,
-            animationDirection: "reverse",
-          }}
-        >
-          {[0, 1].map((copy) =>
-            loopItems.map((item, i) => {
-              const isVid = item.kind !== "photo";
-              const realIdx = filteredItems.findIndex((x) => x.id === item.id);
-              return (
-                <article
-                  key={`card-${copy}-${item.id}-${i}`}
-                  aria-hidden={copy > 0 || undefined}
-                  className="group w-[228px] sm:w-[300px] shrink-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 overflow-hidden flex flex-col transition-all duration-300 hover:border-[var(--accent-hi)]/70 hover:-translate-y-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => openStatusAt(realIdx >= 0 ? realIdx : 0)}
-                    tabIndex={copy > 0 ? -1 : 0}
-                    data-testid={copy === 0 ? `gallery-card-${i}` : undefined}
-                    className="relative aspect-[9/12] w-full overflow-hidden bg-[#060709] text-left focus-visible:outline-none"
-                    aria-label={`Open ${item.title} in WhatsApp Status popup`}
-                  >
-                    <img
-                      src={item.thumb}
-                      alt={item.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30"
-                    />
-
-                    {/* Status ring accent badge */}
-                    <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full border border-[var(--emerald)]/50 bg-black/82 px-2.5 py-0.5 text-[10px] font-medium text-[var(--emerald)]">
-                      {isVid ? <Film size={10} /> : <ImageIcon size={10} />}
-                      {item.category}
-                    </span>
-
-                    <span className="absolute top-3 right-3 rounded-full border border-white/15 bg-black/82 px-2 py-0.5 font-mono text-[10px] text-white">
-                      4s
-                    </span>
-
-                    {/* Center play button overlay (video opens straight into popup) */}
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-0 flex items-center justify-center"
+      ) : (
+        <>
+          {/* Auto-scrolling WhatsApp Status Ring Strip */}
+          <div
+            ref={stripRef}
+            className={`whp-marquee-wrap mb-10 ${stripOffscreen || stripHover || activeIndex !== null ? "is-marquee-paused" : ""}`}
+            onMouseEnter={() => setStripHover(true)}
+            onMouseLeave={() => setStripHover(false)}
+            data-testid="gallery-status-strip"
+          >
+            <div
+              className="whp-marquee-track"
+              style={{ animationDuration: `${Math.max(22, loopItems.length * 6)}s` }}
+            >
+              {[0, 1].map((copy) =>
+                loopItems.map((item, i) => {
+                  const isVid = item.kind !== "photo";
+                  const realIdx = filteredItems.findIndex((x) => x.id === item.id);
+                  return (
+                    <button
+                      key={`ring-${copy}-${item.id}-${i}`}
+                      type="button"
+                      onClick={() => openStatusAt(realIdx >= 0 ? realIdx : 0)}
+                      tabIndex={copy > 0 ? -1 : 0}
+                      aria-hidden={copy > 0 || undefined}
+                      className="group flex flex-col items-center gap-1.5 sm:gap-2 w-[82px] sm:w-[96px] shrink-0 focus:outline-none touch-manipulation"
                     >
-                      <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/30 bg-black/60 text-white shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:bg-[var(--accent)]">
-                        {isVid ? (
-                          <Play size={20} className="ml-0.5" fill="currentColor" />
+                      <span className="relative flex h-[68px] w-[68px] sm:h-20 sm:w-20 items-center justify-center rounded-full p-[3px] bg-gradient-to-tr from-[var(--accent)] via-[var(--emerald)] to-emerald-200 transition-transform duration-300 group-hover:scale-105">
+                        {item.thumb ? (
+                          <img
+                            src={item.thumb}
+                            alt={item.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full rounded-full object-cover border-2 border-[#060709]"
+                          />
                         ) : (
-                          <Sparkles size={18} />
+                          <span className="h-full w-full rounded-full bg-gradient-to-br from-[#0e1e18] to-[#060709] border-2 border-[#060709] grid place-items-center text-[var(--emerald)]">
+                            {isVid ? <Film size={20} /> : <ImageIcon size={20} />}
+                          </span>
                         )}
+                        <span className="absolute bottom-0 right-0 flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-full border-2 border-[#060709] bg-[var(--accent)] text-white">
+                          {isVid ? <Play size={9} fill="currentColor" className="ml-0.5" /> : <ImageIcon size={9} />}
+                        </span>
                       </span>
-                    </span>
+                      <span className="text-[11px] font-medium text-[var(--muted)] group-hover:text-[var(--text)] truncate w-full text-center">
+                        {item.category}
+                      </span>
+                    </button>
+                  );
+                }),
+              )}
+            </div>
+          </div>
 
-                    <div className="absolute bottom-3 left-3.5 right-3.5">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--emerald)] mb-0.5">
-                        {isVid ? "Video · Tap to play popup" : "Photo · Tap to view status"}
-                      </div>
-                      <h2 className="font-display text-base text-white leading-snug line-clamp-2">
-                        {item.title}
-                      </h2>
-                      <p className="text-xs text-white/70 mt-1 line-clamp-2 leading-relaxed">
-                        {item.description}
-                      </p>
-                    </div>
-                  </button>
-                </article>
-              );
-            }),
-          )}
-        </div>
-      </div>
+          {/* Auto-scrolling Movable Gallery Cards Rail */}
+          <div className="container-xl mb-4">
+            <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
+              Tap any card to play in WhatsApp Status popup
+            </div>
+          </div>
+          <div
+            ref={railRef}
+            className={`whp-marquee-wrap ${railOffscreen || marqueeHover || activeIndex !== null ? "is-marquee-paused" : ""}`}
+            onMouseEnter={() => setMarqueeHover(true)}
+            onMouseLeave={() => setMarqueeHover(false)}
+            data-testid="gallery-moving-cards"
+          >
+            <div
+              className="whp-marquee-track"
+              style={{
+                animationDuration: `${Math.max(28, loopItems.length * 8)}s`,
+                animationDirection: "reverse",
+              }}
+            >
+              {[0, 1].map((copy) =>
+                loopItems.map((item, i) => {
+                  const isVid = item.kind !== "photo";
+                  const realIdx = filteredItems.findIndex((x) => x.id === item.id);
+                  return (
+                    <article
+                      key={`card-${copy}-${item.id}-${i}`}
+                      aria-hidden={copy > 0 || undefined}
+                      className="group w-[228px] sm:w-[300px] shrink-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 overflow-hidden flex flex-col transition-all duration-300 hover:border-[var(--accent-hi)]/70 hover:-translate-y-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openStatusAt(realIdx >= 0 ? realIdx : 0)}
+                        tabIndex={copy > 0 ? -1 : 0}
+                        data-testid={copy === 0 ? `gallery-card-${i}` : undefined}
+                        className="relative aspect-[9/12] w-full overflow-hidden bg-[#060709] text-left focus-visible:outline-none"
+                        aria-label={`Open ${item.title} in WhatsApp Status popup`}
+                      >
+                        {item.thumb ? (
+                          <img
+                            src={item.thumb}
+                            alt={item.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="h-full w-full bg-gradient-to-br from-[#0e2019] via-[#091114] to-[#060709] grid place-items-center text-[var(--emerald)]/40">
+                            {isVid ? <Film size={44} /> : <ImageIcon size={44} />}
+                          </div>
+                        )}
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30"
+                        />
+
+                        {/* Status ring accent badge */}
+                        <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full border border-[var(--emerald)]/50 bg-black/82 px-2.5 py-0.5 text-[10px] font-medium text-[var(--emerald)]">
+                          {isVid ? <Film size={10} /> : <ImageIcon size={10} />}
+                          {item.category}
+                        </span>
+
+                        <span className="absolute top-3 right-3 rounded-full border border-white/15 bg-black/82 px-2 py-0.5 font-mono text-[10px] text-white">
+                          4s
+                        </span>
+
+                        {/* Center play button overlay (video opens straight into popup) */}
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 flex items-center justify-center"
+                        >
+                          <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/30 bg-black/60 text-white shadow-lg transition-transform duration-300 group-hover:scale-110 group-hover:bg-[var(--accent)]">
+                            {isVid ? (
+                              <Play size={20} className="ml-0.5" fill="currentColor" />
+                            ) : (
+                              <Sparkles size={18} />
+                            )}
+                          </span>
+                        </span>
+
+                        <div className="absolute bottom-3 left-3.5 right-3.5">
+                          <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--emerald)] mb-0.5">
+                            {isVid ? "Video · Tap to play popup" : "Photo · Tap to view status"}
+                          </div>
+                          <h2 className="font-display text-base text-white leading-snug line-clamp-2">
+                            {item.title}
+                          </h2>
+                          <p className="text-xs text-white/70 mt-1 line-clamp-2 leading-relaxed">
+                            {item.description}
+                          </p>
+                        </div>
+                      </button>
+                    </article>
+                  );
+                }),
+              )}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* WhatsApp Status Popup Viewer */}
       {activeIndex !== null && filteredItems.length > 0 && (

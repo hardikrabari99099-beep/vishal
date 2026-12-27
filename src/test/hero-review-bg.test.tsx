@@ -154,14 +154,77 @@ describe("HeroReviewBg", () => {
       const videos = Array.from(container.querySelectorAll("video"));
       expect(videos.length).toBeGreaterThan(0);
       expect(videos.length).toBeLessThanOrEqual(2);
-      videos.forEach((v) => {
+      videos.forEach((v, idx) => {
         expect(v.muted).toBe(true);
         expect(v.loop).toBe(true);
         expect(v.playsInline).toBe(true);
-        expect(v.getAttribute("preload")).toBe("metadata");
+        expect(v.getAttribute("preload")).toBe(idx === 0 ? "auto" : "metadata");
       });
       expect(container.textContent).toContain("Aarav");
       expect(container.textContent).toContain("₹1,20,000 payout");
+    } finally {
+      playSpy.mockRestore();
+      await act(async () => {
+        root.unmount();
+      });
+      vi.useRealTimers();
+      container.remove();
+    }
+  });
+
+  it("respects settings.gallery.show_on_home independently from video_reviews.enabled", async () => {
+    vi.useFakeTimers();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue(undefined);
+
+    const makeSettings = (showOnHome: boolean) => ({
+      video_reviews: { enabled: false, items: [] },
+      gallery: {
+        enabled: true,
+        show_on_home: showOnHome,
+        items: [
+          {
+            id: "g-home-1",
+            kind: "photo",
+            title: "Surat Meetup",
+            url: "https://cdn.example.com/meetup.jpg",
+            show_on_home: true,
+          },
+        ],
+      },
+    });
+
+    try {
+      const renderCase = async (showOnHome: boolean) => {
+        const box = document.createElement("div");
+        document.body.appendChild(box);
+        const r = createRoot(box);
+        await act(async () => {
+          r.render(renderWithSettings(makeSettings(showOnHome)));
+        });
+        await act(async () => {
+          vi.advanceTimersByTime(300);
+        });
+        const text = box.textContent || "";
+        const hasBg = Boolean(box.querySelector(".hero-review-bg"));
+        await act(async () => {
+          r.unmount();
+        });
+        box.remove();
+        return { text, hasBg };
+      };
+
+      const offRes = await renderCase(false);
+      expect(offRes.hasBg).toBe(false);
+      expect(offRes.text).not.toContain("Surat Meetup");
+
+      const onRes = await renderCase(true);
+      expect(onRes.hasBg).toBe(true);
+      expect(onRes.text).toContain("Surat Meetup");
     } finally {
       playSpy.mockRestore();
       await act(async () => {

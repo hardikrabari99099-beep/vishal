@@ -21,8 +21,27 @@ export interface SupportChatContext {
   faqSummary: string;
 }
 
-const DEFAULT_SUPPORT_MODEL = "gemini-helium";
-const FALLBACK_SUPPORT_MODEL = "gemini-4-hydrogen";
+const DEFAULT_SUPPORT_MODEL = "gemini-3.5-flash-lite";
+const FALLBACK_SUPPORT_MODEL = "gemini-helium";
+
+let cachedClientKey = "";
+let cachedClient: GoogleGenAI | null = null;
+let cachedInstructionKey = "";
+let cachedInstructionValue = "";
+
+function getSupportAiClient(apiKey: string): GoogleGenAI {
+  if (cachedClient && cachedClientKey === apiKey) return cachedClient;
+  cachedClientKey = apiKey;
+  cachedClient = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+  return cachedClient;
+}
 
 function extractInteractionText(interaction: unknown): string {
   if (!interaction || typeof interaction !== "object") return "";
@@ -72,6 +91,22 @@ function getErrorStatus(err: unknown): number {
 }
 
 export function buildSupportSystemInstruction(ctx: SupportChatContext): string {
+  const key = JSON.stringify([
+    ctx.brandName || "",
+    ctx.tagline || "",
+    ctx.contactEmail || "",
+    ctx.contactPhone || "",
+    ctx.companyName || "",
+    ctx.officeAddress || "",
+    ctx.website || "",
+    ctx.plansSummary || "",
+    ctx.rulesSummary || "",
+    ctx.faqSummary || "",
+  ]);
+  if (cachedInstructionValue && cachedInstructionKey === key) {
+    return cachedInstructionValue;
+  }
+
   const brand = ctx.brandName || "IndiFunded";
   const kb = buildSupportKnowledgeBase({
     brandName: brand,
@@ -82,12 +117,12 @@ export function buildSupportSystemInstruction(ctx: SupportChatContext): string {
     website: ctx.website || "indifunded.com",
   });
 
-  return [
+  const instruction = [
     `You are the official AI support assistant for ${brand} (${ctx.tagline || "India's prop trading platform"}), operated by ${ctx.companyName || "BRVS Education Pvt Ltd"}.`,
     "",
     "Strict Answer Guidelines:",
     "- Always reply in the SAME language the user uses (English, Hindi, or Hinglish). Keep Hindi/Hinglish clear, natural, and respectful.",
-    "- Be concise, accurate, and directly answer the question in 2-5 short sentences (or short bullet points when listing rules/numbers).",
+    "- Be fast, concise, and direct: answer in 1-3 short sentences (or up to 5 brief bullet points for rules/numbers).",
     "- Use the Official Policies, Rules, Guides, FAQs, and Live Site Plans below as your single source of truth. Cover any question from Terms & Conditions, Privacy Policy, Refund & Cancellation Policy, Shipping & Delivery Policy, Programme Rules, FAQs, or Guides accurately.",
     `- Always refer to the brand as "${brand}" (never say "IndieFunded" or mention any other company's CIN/GSTIN/address/email/phone).`,
     "- If asked about a personal order, account credentials, payment UTR check, refund exception, or live human help, tell them to click 'Talk to a person' or 'Request a call' right below the chat so the team can help immediately.",
@@ -104,6 +139,43 @@ export function buildSupportSystemInstruction(ctx: SupportChatContext): string {
       : []),
     ...(ctx.faqSummary ? ["", "## Live Website FAQs", ctx.faqSummary] : []),
   ].join("\n");
+
+  cachedInstructionKey = key;
+  cachedInstructionValue = instruction;
+  return instruction;
+}
+
+function buildSupportInput(
+  message: string,
+  history: SupportChatTurn[],
+  visitorName?: string,
+): string {
+  const recentHistory = (history || [])
+    .filter((t) => t && typeof t.text === "string" && t.text.trim().length > 0)
+    .slice(-6);
+
+  const transcriptLines: string[] = [];
+  if (visitorName) {
+    transcriptLines.push(`Visitor name: ${visitorName}`);
+  }
+  if (recentHistory.length > 0) {
+    transcriptLines.push("Recent chat:");
+    for (const turn of recentHistory) {
+      const label = turn.role === "assistant" ? "Assistant" : "Visitor";
+      transcriptLines.push(`${label}: ${turn.text.trim().slice(0, 600)}`);
+    }
+    transcriptLines.push("");
+  }
+  transcriptLines.push(`Visitor: ${message.trim().slice(0, 1200)}`);
+  transcriptLines.push("Assistant:");
+  return transcriptLines.join("\n");
+}
+
+function getSupportAttempts() {
+  return [
+    { model: DEFAULT_SUPPORT_MODEL, waitMs: 0 },
+    { model: FALLBACK_SUPPORT_MODEL, waitMs: 100 },
+  ];
 }
 
 export async function generateSupportChatReply(options: {
@@ -121,41 +193,15 @@ export async function generateSupportChatReply(options: {
     );
   }
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
-
+  const ai = getSupportAiClient(apiKey);
   const systemInstruction = buildSupportSystemInstruction(options.context);
-  const recentHistory = (options.history || [])
-    .filter((t) => t && typeof t.text === "string" && t.text.trim().length > 0)
-    .slice(-12);
-
-  const transcriptLines: string[] = [];
-  if (options.visitorName) {
-    transcriptLines.push(`Visitor name: ${options.visitorName}`);
-  }
-  if (recentHistory.length > 0) {
-    transcriptLines.push("Conversation so far:");
-    for (const turn of recentHistory) {
-      const label = turn.role === "assistant" ? "Assistant" : "Visitor";
-      transcriptLines.push(`${label}: ${turn.text.trim().slice(0, 1200)}`);
-    }
-    transcriptLines.push("");
-  }
-  transcriptLines.push(`Visitor: ${options.message.trim().slice(0, 1500)}`);
-  transcriptLines.push("Assistant:");
-
-  const input = transcriptLines.join("\n");
-  const timeoutMs = options.timeoutMs ?? 18000;
-  const attempts = [
-    { model: DEFAULT_SUPPORT_MODEL, waitMs: 0 },
-    { model: FALLBACK_SUPPORT_MODEL, waitMs: 350 },
-  ];
+  const input = buildSupportInput(
+    options.message,
+    options.history,
+    options.visitorName,
+  );
+  const timeoutMs = options.timeoutMs ?? 12000;
+  const attempts = getSupportAttempts();
 
   let lastStatus = 502;
   let lastMessage = "AI assistant did not respond.";
@@ -173,7 +219,7 @@ export async function generateSupportChatReply(options: {
           input,
           system_instruction: systemInstruction,
           generation_config: {
-            thinking_level: "low",
+            thinking_level: "minimal",
           },
           store: false,
         }),
@@ -198,6 +244,127 @@ export async function generateSupportChatReply(options: {
       lastStatus = status || 502;
       lastMessage = msg || "AI assistant request failed.";
 
+      if (status === 401 || status === 403 || /API_KEY_INVALID/i.test(msg)) {
+        throw new GeminiClientError(
+          503,
+          "AI assistant is currently unavailable. Click 'Talk to a person' below to reach our team directly.",
+        );
+      }
+      if (status === 404 || status === 429 || status >= 500) {
+        continue;
+      }
+      break;
+    }
+  }
+
+  throw new GeminiClientError(
+    lastStatus >= 400 ? lastStatus : 502,
+    lastStatus === 429
+      ? "Our AI assistant is busy right now. Please retry in a moment or click 'Talk to a person' below."
+      : `Could not reach AI assistant (${lastMessage.slice(0, 120)}). You can click 'Talk to a person' below anytime.`,
+  );
+}
+
+export async function* streamSupportChatReply(options: {
+  message: string;
+  history: SupportChatTurn[];
+  visitorName?: string;
+  context: SupportChatContext;
+  timeoutMs?: number;
+}): AsyncGenerator<
+  { type: "delta"; text: string } | { type: "done"; model: string }
+> {
+  const apiKey = readGeminiApiKey();
+  if (!apiKey) {
+    throw new GeminiClientError(
+      503,
+      "AI assistant is temporarily unavailable. Click 'Talk to a person' below to message our support team directly.",
+    );
+  }
+
+  const ai = getSupportAiClient(apiKey);
+  const systemInstruction = buildSupportSystemInstruction(options.context);
+  const input = buildSupportInput(
+    options.message,
+    options.history,
+    options.visitorName,
+  );
+  const timeoutMs = options.timeoutMs ?? 12000;
+  const attempts = getSupportAttempts();
+
+  let lastStatus = 502;
+  let lastMessage = "AI assistant did not respond.";
+
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    if (!attempt) continue;
+    if (attempt.waitMs > 0) {
+      await new Promise((r) => setTimeout(r, attempt.waitMs));
+    }
+
+    let emittedAny = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const stream = await Promise.race([
+        ai.interactions.create({
+          model: attempt.model,
+          input,
+          system_instruction: systemInstruction,
+          generation_config: {
+            thinking_level: "minimal",
+          },
+          stream: true,
+          store: false,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new GeminiClientError(504, "AI assistant timed out.")),
+            timeoutMs,
+          );
+        }),
+      ]);
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+
+      for await (const event of stream as AsyncIterable<unknown>) {
+        if (!event || typeof event !== "object") continue;
+        const ev = event as Record<string, unknown>;
+        if (ev["event_type"] === "step.delta") {
+          const delta = ev["delta"] as Record<string, unknown> | undefined;
+          if (
+            delta &&
+            delta["type"] === "text" &&
+            typeof delta["text"] === "string" &&
+            delta["text"].length > 0
+          ) {
+            emittedAny = true;
+            yield { type: "delta", text: delta["text"] };
+          }
+        }
+      }
+
+      if (emittedAny) {
+        yield { type: "done", model: attempt.model };
+        return;
+      }
+      lastStatus = 502;
+      lastMessage = "AI assistant returned an empty response.";
+    } catch (err: unknown) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      const msg = err instanceof Error ? err.message : String(err || "");
+      const status = getErrorStatus(err);
+      lastStatus = status || 502;
+      lastMessage = msg || "AI assistant request failed.";
+
+      if (emittedAny) {
+        yield { type: "done", model: attempt.model };
+        return;
+      }
       if (status === 401 || status === 403 || /API_KEY_INVALID/i.test(msg)) {
         throw new GeminiClientError(
           503,

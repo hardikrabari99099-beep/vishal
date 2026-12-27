@@ -4526,56 +4526,147 @@ async function route(request, path) {
     }
 
     // AI assistant mode using Gemini Interactions API (server-side)
-    const [siteDoc, plansList] = await Promise.all([
-      db.get("settings", "site").catch(() => null),
-      db.all("plans").catch(() => []),
-    ]);
-    const mergedSettings = mergeSettings(DEFAULT_SETTINGS, siteDoc || {});
-    const plans =
-      Array.isArray(plansList) && plansList.length > 0
-        ? plansList
-        : DEFAULT_PLANS;
-    const plansSummary = plans
-      .slice(0, 12)
-      .map((pl) => {
-        const size = Number(pl.account_size || 0).toLocaleString("en-IN");
-        const fee = Number(pl.challenge_fee ?? pl.fee ?? 0).toLocaleString(
-          "en-IN",
-        );
-        const split =
-          pl.profit_share ?? pl.profit_split_pct ?? pl.profit_split ?? 70;
-        const maxLoss = pl.max_loss_limit ?? pl.max_dd_pct ?? pl.max_dd ?? 20;
-        const target =
-          pl.profit_target_points != null
-            ? `${pl.profit_target_points} pts`
-            : `${pl.profit_target_pct ?? pl.profit_target ?? 8}%`;
-        const daysInfo =
-          pl.min_trading_days && pl.total_trading_days
-            ? `, Min ${pl.min_trading_days} / Total ${pl.total_trading_days} trading days`
-            : "";
-        return `- ${pl.name || pl.id} (${pl.product_type || pl.type || "classic"}): Account ₹${size}, One-time Fee ₹${fee}, Profit Target ${target}, Max Loss ${maxLoss}%, Profit Split ${split}%${daysInfo}`;
-      })
-      .join("\n");
-    const ruleItems = Array.isArray(mergedSettings?.rules?.items)
-      ? mergedSettings.rules.items
-      : [];
-    const rulesSummary = ruleItems
-      .slice(0, 10)
-      .map((r) => `- ${str(r.t)}: ${str(r.d)}`)
-      .join("\n");
-    const faqGroups = Array.isArray(mergedSettings?.faq_groups)
-      ? mergedSettings.faq_groups
-      : [];
-    const faqItems =
-      faqGroups.length > 0
-        ? faqGroups.flatMap((g) => (Array.isArray(g?.items) ? g.items : []))
-        : Array.isArray(mergedSettings?.faqs?.items)
-          ? mergedSettings.faqs.items
-          : [];
-    const faqSummary = faqItems
-      .slice(0, 20)
-      .map((f) => `Q: ${str(f.q)}\nA: ${str(f.a)}`)
-      .join("\n");
+    const { readGeminiApiKey } = await import("./gemini-client");
+    if (!readGeminiApiKey()) {
+      fail(
+        503,
+        "AI assistant is temporarily unavailable. Click 'Talk to a person' below to message our support team directly.",
+      );
+    }
+
+    const ctxCache = globalThis.__indifundedSupportCtxCache;
+    let supportContext =
+      ctxCache && Date.now() - ctxCache.ts < 60_000 ? ctxCache.value : null;
+    if (!supportContext) {
+      const [siteDoc, plansList] = await Promise.all([
+        db.get("settings", "site").catch(() => null),
+        db.all("plans").catch(() => []),
+      ]);
+      const mergedSettings = mergeSettings(DEFAULT_SETTINGS, siteDoc || {});
+      const plans =
+        Array.isArray(plansList) && plansList.length > 0
+          ? plansList
+          : DEFAULT_PLANS;
+      const plansSummary = plans
+        .slice(0, 12)
+        .map((pl) => {
+          const size = Number(pl.account_size || 0).toLocaleString("en-IN");
+          const fee = Number(pl.challenge_fee ?? pl.fee ?? 0).toLocaleString(
+            "en-IN",
+          );
+          const split =
+            pl.profit_share ?? pl.profit_split_pct ?? pl.profit_split ?? 70;
+          const maxLoss = pl.max_loss_limit ?? pl.max_dd_pct ?? pl.max_dd ?? 20;
+          const target =
+            pl.profit_target_points != null
+              ? `${pl.profit_target_points} pts`
+              : `${pl.profit_target_pct ?? pl.profit_target ?? 8}%`;
+          const daysInfo =
+            pl.min_trading_days && pl.total_trading_days
+              ? `, Min ${pl.min_trading_days} / Total ${pl.total_trading_days} trading days`
+              : "";
+          return `- ${pl.name || pl.id} (${pl.product_type || pl.type || "classic"}): Account ₹${size}, One-time Fee ₹${fee}, Profit Target ${target}, Max Loss ${maxLoss}%, Profit Split ${split}%${daysInfo}`;
+        })
+        .join("\n");
+      const ruleItems = Array.isArray(mergedSettings?.rules?.items)
+        ? mergedSettings.rules.items
+        : [];
+      const rulesSummary = ruleItems
+        .slice(0, 10)
+        .map((r) => `- ${str(r.t)}: ${str(r.d)}`)
+        .join("\n");
+      const faqGroups = Array.isArray(mergedSettings?.faq_groups)
+        ? mergedSettings.faq_groups
+        : [];
+      const faqItems =
+        faqGroups.length > 0
+          ? faqGroups.flatMap((g) => (Array.isArray(g?.items) ? g.items : []))
+          : Array.isArray(mergedSettings?.faqs?.items)
+            ? mergedSettings.faqs.items
+            : [];
+      const faqSummary = faqItems
+        .slice(0, 20)
+        .map((f) => `Q: ${str(f.q)}\nA: ${str(f.a)}`)
+        .join("\n");
+
+      supportContext = {
+        brandName: str(mergedSettings?.brand?.name || "IndiFunded"),
+        tagline: str(mergedSettings?.brand?.tagline || ""),
+        contactEmail: str(
+          mergedSettings?.contact?.email || "support@indifunded.com",
+        ),
+        contactPhone: str(mergedSettings?.contact?.phone || "+91 78019 20564"),
+        companyName: str(
+          mergedSettings?.contact?.company || "BRVS Education Pvt Ltd",
+        ),
+        officeAddress: str(
+          mergedSettings?.contact?.address || "Surat, Gujarat, India",
+        ),
+        website: "indifunded.com",
+        plansSummary,
+        rulesSummary,
+        faqSummary,
+      };
+      globalThis.__indifundedSupportCtxCache = {
+        ts: Date.now(),
+        value: supportContext,
+      };
+    }
+
+    const wantsStream =
+      b.stream === true ||
+      String(request.headers.get("accept") || "").includes("text/event-stream");
+
+    if (wantsStream) {
+      const { streamSupportChatReply } = await import("./support-chat");
+      const encoder = new TextEncoder();
+      const readable = new ReadableStream({
+        async start(controller) {
+          const sendEvent = (payload) => {
+            try {
+              controller.enqueue(
+                encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
+              );
+            } catch {
+              // client closed stream
+            }
+          };
+          try {
+            for await (const part of streamSupportChatReply({
+              message,
+              history: cleanHistory,
+              visitorName: name,
+              context: supportContext,
+            })) {
+              sendEvent(part);
+            }
+          } catch (err) {
+            sendEvent({
+              type: "error",
+              status: typeof err?.status === "number" ? err.status : 502,
+              detail:
+                err?.message ||
+                "AI assistant is temporarily unavailable. Click 'Talk to a person' below to reach our team.",
+            });
+          } finally {
+            try {
+              controller.close();
+            } catch {
+              // already closed
+            }
+          }
+        },
+      });
+      return new Response(readable, {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+        },
+      });
+    }
 
     const { generateSupportChatReply } = await import("./support-chat");
     try {
@@ -4583,26 +4674,7 @@ async function route(request, path) {
         message,
         history: cleanHistory,
         visitorName: name,
-        context: {
-          brandName: str(mergedSettings?.brand?.name || "IndiFunded"),
-          tagline: str(mergedSettings?.brand?.tagline || ""),
-          contactEmail: str(
-            mergedSettings?.contact?.email || "support@indifunded.com",
-          ),
-          contactPhone: str(
-            mergedSettings?.contact?.phone || "+91 78019 20564",
-          ),
-          companyName: str(
-            mergedSettings?.contact?.company || "BRVS Education Pvt Ltd",
-          ),
-          officeAddress: str(
-            mergedSettings?.contact?.address || "Surat, Gujarat, India",
-          ),
-          website: "indifunded.com",
-          plansSummary,
-          rulesSummary,
-          faqSummary,
-        },
+        context: supportContext,
       });
       return json({
         ok: true,
@@ -7288,7 +7360,7 @@ async function route(request, path) {
               const m = range.match(/bytes=(\d+)-(\d*)/);
               if (m) {
                 const start = Math.min(total - 1, Number(m[1]) || 0);
-                const maxChunk = start === 0 ? 512 * 1024 : 1024 * 1024;
+                const maxChunk = 1024 * 1024;
                 const end = Math.min(
                   total - 1,
                   start + maxChunk - 1,
@@ -7343,8 +7415,8 @@ async function route(request, path) {
       const m = range.match(/bytes=(\d+)-(\d*)/);
       if (m) {
         const start = Math.min(total - 1, Number(m[1]) || 0);
-        // Snappy 512 KB initial chunk for instant video start, 1 MB thereafter
-        const maxChunk = start === 0 ? 512 * 1024 : 1024 * 1024;
+        // 1 MB chunks deliver moov + opening frames in a single round-trip
+        const maxChunk = 1024 * 1024;
         const end = Math.min(
           total - 1,
           start + maxChunk - 1,

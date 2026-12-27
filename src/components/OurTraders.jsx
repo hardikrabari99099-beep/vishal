@@ -104,7 +104,8 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
               muted
               loop
               playsInline
-              preload="metadata"
+              preload={isPrimary ? "auto" : "metadata"}
+              fetchPriority={isPrimary ? "high" : "auto"}
               suppressHydrationWarning
               onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
               onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}

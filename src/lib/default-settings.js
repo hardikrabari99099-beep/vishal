@@ -320,6 +320,7 @@ export const DEFAULT_SETTINGS = {
   },
   gallery: {
     enabled: true,
+    show_on_home: true,
     items: [],
   },
   testimonials: [

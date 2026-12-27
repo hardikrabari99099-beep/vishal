@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  Home,
   Image as ImageIcon,
   Images,
   Plus,
@@ -77,8 +78,13 @@ export default function AdminGallery() {
   const [uploadingPosterIdx, setUploadingPosterIdx] = useState(null);
   const dirtyRef = useRef(false);
 
-  const gallery = fullSettings.gallery || { enabled: true, items: [] };
+  const gallery = fullSettings.gallery || {
+    enabled: true,
+    show_on_home: true,
+    items: [],
+  };
   const enabled = gallery.enabled !== false;
+  const showOnHome = gallery.show_on_home !== false;
   const items = Array.isArray(gallery.items) ? gallery.items : [];
 
   useEffect(() => {
@@ -130,6 +136,7 @@ export default function AdminGallery() {
         id: makeItemId(),
         kind,
         enabled: true,
+        show_on_home: true,
         title: "",
         category: kind === "video" ? "Video Status" : "Awards",
         date: String(new Date().getFullYear()),
@@ -242,6 +249,16 @@ export default function AdminGallery() {
     await persist(next);
   };
 
+  const handleToggleShowOnHome = async (nextShow) => {
+    const next = deepClone(fullSettings);
+    next.gallery = {
+      ...(next.gallery || { items: [] }),
+      show_on_home: nextShow,
+    };
+    setFullSettings(next);
+    await persist(next);
+  };
+
   const activeCount = items.filter((it) => it && it.enabled !== false).length;
 
   return (
@@ -279,53 +296,104 @@ export default function AdminGallery() {
         </div>
       </div>
 
-      {/* Master ON / OFF Card */}
-      <div className="rounded-2xl border border-[var(--border-hi)] bg-[var(--bg-1)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div
-            className={`h-11 w-11 rounded-xl grid place-items-center shrink-0 border ${
-              enabled
-                ? "border-[var(--emerald)]/40 bg-[var(--accent-soft)] text-[var(--emerald)]"
-                : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]"
-            }`}
-          >
-            {enabled ? <Eye size={20} /> : <EyeOff size={20} />}
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-lg text-[var(--text)]">
-                Public Gallery Page
-              </h2>
-              <span
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-mono uppercase tracking-wider border ${
-                  enabled
-                    ? "border-[var(--emerald)]/40 bg-[var(--accent-soft)] text-[var(--emerald)]"
-                    : "border-[var(--rose)]/40 bg-red-500/10 text-[var(--rose)]"
-                }`}
-                data-testid="admin-gallery-status"
-              >
-                {enabled ? "ON · Live" : "OFF · Hidden"}
-              </span>
+      {/* Master ON / OFF Controls */}
+      <div className="grid lg:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-[var(--border-hi)] bg-[var(--bg-1)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className={`h-11 w-11 rounded-xl grid place-items-center shrink-0 border ${
+                enabled
+                  ? "border-[var(--emerald)]/40 bg-[var(--accent-soft)] text-[var(--emerald)]"
+                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]"
+              }`}
+            >
+              {enabled ? <Eye size={20} /> : <EyeOff size={20} />}
             </div>
-            <p className="text-xs sm:text-sm text-[var(--muted)] mt-1">
-              {enabled
-                ? "Gallery link is visible in the Header & Footer and visitors can open /gallery."
-                : "Gallery link is hidden from navigation and /gallery shows an unavailable message."}
-            </p>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-lg text-[var(--text)]">
+                  Public Gallery Page
+                </h2>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-mono uppercase tracking-wider border ${
+                    enabled
+                      ? "border-[var(--emerald)]/40 bg-[var(--accent-soft)] text-[var(--emerald)]"
+                      : "border-[var(--rose)]/40 bg-red-500/10 text-[var(--rose)]"
+                  }`}
+                  data-testid="admin-gallery-status"
+                >
+                  {enabled ? "ON · Live" : "OFF · Hidden"}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-[var(--muted)] mt-1">
+                {enabled
+                  ? "Gallery link is visible in navigation and /gallery is open."
+                  : "Gallery link is hidden and /gallery shows an unavailable notice."}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+            <span className="text-xs font-mono text-[var(--muted)]">
+              {enabled ? "Turn Off" : "Turn On"}
+            </span>
+            <Switch
+              checked={enabled}
+              onCheckedChange={handleToggleGalleryEnabled}
+              disabled={saving || loading}
+              aria-label="Toggle public Gallery page"
+              data-testid="admin-gallery-toggle"
+            />
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-          <span className="text-xs font-mono text-[var(--muted)]">
-            {enabled ? "Turn Off" : "Turn On"}
-          </span>
-          <Switch
-            checked={enabled}
-            onCheckedChange={handleToggleGalleryEnabled}
-            disabled={saving || loading}
-            aria-label="Toggle public Gallery page"
-            data-testid="admin-gallery-toggle"
-          />
+        <div className="rounded-2xl border border-[var(--border-hi)] bg-[var(--bg-1)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className={`h-11 w-11 rounded-xl grid place-items-center shrink-0 border ${
+                showOnHome
+                  ? "border-[var(--emerald)]/40 bg-[var(--accent-soft)] text-[var(--emerald)]"
+                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]"
+              }`}
+            >
+              <Home size={20} />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-lg text-[var(--text)]">
+                  Homepage Gallery
+                </h2>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-mono uppercase tracking-wider border ${
+                    showOnHome
+                      ? "border-[var(--emerald)]/40 bg-[var(--accent-soft)] text-[var(--emerald)]"
+                      : "border-[var(--rose)]/40 bg-red-500/10 text-[var(--rose)]"
+                  }`}
+                  data-testid="admin-gallery-home-status"
+                >
+                  {showOnHome ? "ON · Showing" : "OFF · Hidden"}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-[var(--muted)] mt-1">
+                {showOnHome
+                  ? "Gallery photos & videos appear in the Home page scrolling hero."
+                  : "Gallery items are hidden from the Home page scrolling hero."}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+            <span className="text-xs font-mono text-[var(--muted)]">
+              {showOnHome ? "Turn Off" : "Turn On"}
+            </span>
+            <Switch
+              checked={showOnHome}
+              onCheckedChange={handleToggleShowOnHome}
+              disabled={saving || loading}
+              aria-label="Toggle Homepage Gallery"
+              data-testid="admin-gallery-home-toggle"
+            />
+          </div>
         </div>
       </div>
 
@@ -558,15 +626,29 @@ export default function AdminGallery() {
 
                 {/* Actions bar */}
                 <div className="mt-4 pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Switch
-                      checked={item.enabled !== false}
-                      onCheckedChange={(v) => setItemField(idx, "enabled", v)}
-                      aria-label={`Show item ${idx + 1} in Gallery`}
-                    />
-                    <span className="text-xs text-[var(--muted)]">
-                      {item.enabled === false ? "Hidden" : "Visible in Gallery"}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={item.enabled !== false}
+                        onCheckedChange={(v) => setItemField(idx, "enabled", v)}
+                        aria-label={`Show item ${idx + 1} in Gallery`}
+                      />
+                      <span className="text-xs text-[var(--muted)]">
+                        {item.enabled === false ? "Hidden" : "Visible in Gallery"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={item.show_on_home !== false}
+                        onCheckedChange={(v) => setItemField(idx, "show_on_home", v)}
+                        disabled={item.enabled === false}
+                        aria-label={`Show item ${idx + 1} on Homepage`}
+                        data-testid={`admin-gallery-item-home-toggle-${idx}`}
+                      />
+                      <span className="text-xs text-[var(--muted)]">
+                        {item.show_on_home === false ? "Off Home" : "Show on Home"}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1.5">

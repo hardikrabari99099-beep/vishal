@@ -121,8 +121,8 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
           muted
           loop
           playsInline
-          preload="metadata"
-          fetchPriority="low"
+          preload={isPrimary ? "auto" : "metadata"}
+          fetchPriority={isPrimary ? "high" : "low"}
           tabIndex={-1}
           disableRemotePlayback
           suppressHydrationWarning
@@ -239,40 +239,45 @@ export default function HeroReviewBg() {
   const entries = useMemo(() => {
     const combined = [];
 
-    if (cfg.enabled !== false) {
-      // Include enabled custom Gallery items (managed from /admin/gallery)
-      if (settings.gallery?.enabled !== false && Array.isArray(settings.gallery?.items)) {
-        for (const item of settings.gallery.items) {
-          if (!item || item.enabled === false || !item.url) continue;
-          const rawUrl = String(item.url || "").trim();
-          const isLocal = /^\/(?!\/)/.test(rawUrl);
-          if (item.kind === "photo") {
-            const safeSrc = isLocal ? rawUrl : safeHttps(rawUrl);
-            if (!safeSrc) continue;
-            combined.push({
-              kind: "photo",
-              item,
-              src: safeSrc,
-            });
-            continue;
-          }
-          const media = getReviewMedia(rawUrl);
-          if (!media) continue;
-          const rawPoster = String(item.poster || "").trim();
-          const safePoster = /^\/(?!\/)/.test(rawPoster) ? rawPoster : safeHttps(rawPoster);
-          combined.push({
-            kind: "video",
-            item: {
-              ...item,
-              name: item.name || item.title || "IndiFunded Highlight",
-              rewards: item.rewards || item.category || item.date || "Gallery",
-            },
-            media,
-            thumb: safePoster || getReviewThumbnail(media, item.poster),
-          });
+    // Include enabled custom Gallery items controlled independently by Homepage Gallery setting
+    if (
+      settings.gallery?.show_on_home !== false &&
+      Array.isArray(settings.gallery?.items)
+    ) {
+      for (const item of settings.gallery.items) {
+        if (!item || item.enabled === false || item.show_on_home === false || !item.url) {
+          continue;
         }
+        const rawUrl = String(item.url || "").trim();
+        const isLocal = /^\/(?!\/)/.test(rawUrl);
+        if (item.kind === "photo") {
+          const safeSrc = isLocal ? rawUrl : safeHttps(rawUrl);
+          if (!safeSrc) continue;
+          combined.push({
+            kind: "photo",
+            item,
+            src: safeSrc,
+          });
+          continue;
+        }
+        const media = getReviewMedia(rawUrl);
+        if (!media) continue;
+        const rawPoster = String(item.poster || "").trim();
+        const safePoster = /^\/(?!\/)/.test(rawPoster) ? rawPoster : safeHttps(rawPoster);
+        combined.push({
+          kind: "video",
+          item: {
+            ...item,
+            name: item.name || item.title || "IndiFunded Highlight",
+            rewards: item.rewards || item.category || item.date || "Gallery",
+          },
+          media,
+          thumb: safePoster || getReviewThumbnail(media, item.poster),
+        });
       }
+    }
 
+    if (cfg.enabled !== false) {
       const items = Array.isArray(cfg.items) ? cfg.items : [];
       for (const item of items) {
         if (!item || item.enabled === false) continue;
@@ -305,7 +310,7 @@ export default function HeroReviewBg() {
   }, [
     cfg.enabled,
     cfg.items,
-    settings.gallery?.enabled,
+    settings.gallery?.show_on_home,
     settings.gallery?.items,
     settings.testimonials,
   ]);
@@ -343,24 +348,31 @@ export default function HeroReviewBg() {
     };
   }, []);
 
-  // Let hero text and payout photos paint cleanly before opening background video streams
+  // Start primary hero video promptly right after the first frame paints (no 3–4s idle lag, zero SSR storm)
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
     let timerId = 0;
-    let idleId = 0;
     const activate = () => {
-      if (!cancelled) setVideosReady(true);
+      if (cancelled) return;
+      cancelled = true;
+      setVideosReady(true);
     };
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(activate, { timeout: 600 });
-    } else {
-      timerId = window.setTimeout(activate, 300);
+    if (typeof window.requestAnimationFrame === "function") {
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(activate);
+      });
     }
+    timerId = window.setTimeout(activate, 150);
     return () => {
       cancelled = true;
-      if (idleId && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
+      if (raf1 && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(raf1);
+      }
+      if (raf2 && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(raf2);
       }
       if (timerId) window.clearTimeout(timerId);
     };

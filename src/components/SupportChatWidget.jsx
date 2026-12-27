@@ -212,27 +212,27 @@ export default function SupportChatWidget() {
     setSending(true);
 
     try {
-      const { data } = await api.post(
-        "/support-chat/message",
-        {
-          email: email.trim().toLowerCase(),
-          name: name.trim(),
-          phone: phone.trim(),
-          message: text,
-          mode,
-          request_type: handoffType || "person",
-          ticket_id: ticketId || undefined,
-          page_url: typeof window !== "undefined" ? window.location.href : "",
-          history: messages.slice(-16).map((m) => ({
-            role: m.role,
-            text: m.text,
-            time: m.time,
-          })),
-        },
-        { timeout: 45000 },
-      );
-
       if (mode === "team") {
+        const { data } = await api.post(
+          "/support-chat/message",
+          {
+            email: email.trim().toLowerCase(),
+            name: name.trim(),
+            phone: phone.trim(),
+            message: text,
+            mode,
+            request_type: handoffType || "person",
+            ticket_id: ticketId || undefined,
+            page_url:
+              typeof window !== "undefined" ? window.location.href : "",
+            history: messages.slice(-8).map((m) => ({
+              role: m.role,
+              text: m.text,
+              time: m.time,
+            })),
+          },
+          { timeout: 30000 },
+        );
         if (data?.ticket_id) setTicketId(data.ticket_id);
         setMessages((prev) => [
           ...prev,
@@ -244,17 +244,149 @@ export default function SupportChatWidget() {
           },
         ]);
       } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `m-ai-${Date.now()}`,
-            role: "assistant",
-            text:
-              data?.reply ||
-              "I couldn't generate an answer right now. Click 'Talk to a person' below to reach our team directly.",
-            time: formatClockTime(),
-          },
-        ]);
+        const aiMsgId = `m-ai-${Date.now()}`;
+        const aiTime = formatClockTime();
+        const controller = new AbortController();
+        const abortTimer = setTimeout(() => controller.abort(), 25000);
+        let resp;
+        try {
+          resp = await fetch("/api/support-chat/message", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "text/event-stream",
+            },
+            body: JSON.stringify({
+              email: email.trim().toLowerCase(),
+              name: name.trim(),
+              phone: phone.trim(),
+              message: text,
+              mode: "ai",
+              stream: true,
+              request_type: handoffType || "person",
+              ticket_id: ticketId || undefined,
+              page_url:
+                typeof window !== "undefined" ? window.location.href : "",
+              history: messages.slice(-8).map((m) => ({
+                role: m.role,
+                text: m.text,
+                time: m.time,
+              })),
+            }),
+            signal: controller.signal,
+          });
+        } catch (fetchErr) {
+          clearTimeout(abortTimer);
+          if (fetchErr?.name === "AbortError") {
+            const timeoutErr = new Error("timeout");
+            timeoutErr.code = "ECONNABORTED";
+            throw timeoutErr;
+          }
+          throw fetchErr;
+        }
+
+        const ctype = String(resp.headers.get("content-type") || "");
+        if (!resp.ok) {
+          clearTimeout(abortTimer);
+          let detail = "";
+          try {
+            const errJson = await resp.json();
+            detail = String(errJson?.detail || "");
+          } catch {
+            // ignore non-json error body
+          }
+          const httpErr = new Error(detail || "Request failed");
+          httpErr.response = { data: { detail } };
+          throw httpErr;
+        }
+
+        if (ctype.includes("text/event-stream") && resp.body?.getReader) {
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let acc = "";
+          let inserted = false;
+          let streamErr = "";
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const chunks = buffer.split("\n\n");
+              buffer = chunks.pop() || "";
+              for (const chunk of chunks) {
+                const line = chunk
+                  .split("\n")
+                  .find((l) => l.startsWith("data:"));
+                if (!line) continue;
+                let payload = null;
+                try {
+                  payload = JSON.parse(line.slice(5).trim());
+                } catch {
+                  continue;
+                }
+                if (payload?.type === "delta" && payload.text) {
+                  acc += payload.text;
+                  if (!inserted) {
+                    inserted = true;
+                    setSending(false);
+                    setMessages((prev) => [
+                      ...prev,
+                      {
+                        id: aiMsgId,
+                        role: "assistant",
+                        text: acc,
+                        time: aiTime,
+                      },
+                    ]);
+                  } else {
+                    const snapshot = acc;
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === aiMsgId ? { ...m, text: snapshot } : m,
+                      ),
+                    );
+                  }
+                } else if (payload?.type === "error") {
+                  streamErr = String(payload.detail || "");
+                }
+              }
+            }
+          } finally {
+            clearTimeout(abortTimer);
+          }
+
+          if (!inserted) {
+            if (streamErr) {
+              const sErr = new Error(streamErr);
+              sErr.response = { data: { detail: streamErr } };
+              throw sErr;
+            }
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: aiMsgId,
+                role: "assistant",
+                text: "I couldn't generate an answer right now. Click 'Talk to a person' below to reach our team directly.",
+                time: aiTime,
+              },
+            ]);
+          }
+        } else {
+          clearTimeout(abortTimer);
+          const data = await resp.json();
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: aiMsgId,
+              role: "assistant",
+              text:
+                data?.reply ||
+                "I couldn't generate an answer right now. Click 'Talk to a person' below to reach our team directly.",
+              time: aiTime,
+            },
+          ]);
+        }
       }
     } catch (err) {
       const isTimeout = err?.code === "ECONNABORTED";
