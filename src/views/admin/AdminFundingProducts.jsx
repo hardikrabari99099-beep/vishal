@@ -38,6 +38,7 @@ import {
   Eye,
   Clock,
   Search,
+  SlidersHorizontal,
 } from "lucide-react";
 
 const TABS = [
@@ -83,6 +84,23 @@ export default function AdminFundingProducts() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyDetail, setHistoryDetail] = useState(null);
+
+  const [ruleEditOpen, setRuleEditOpen] = useState(false);
+  const [ruleEditSaving, setRuleEditSaving] = useState(false);
+  const [ruleEditAcct, setRuleEditAcct] = useState(null);
+  const [ruleForm, setRuleForm] = useState({
+    status: "Active",
+    profit_target_pct: 10,
+    daily_loss_limit_pct: 3,
+    max_loss_limit: 5,
+    consistency_rule_pct: 100,
+    buffer_pct: 3,
+    drawdown_mode: "intraday",
+    min_trading_days: 3,
+    trades_per_day: 0,
+    profit_split: 80,
+    note: "",
+  });
 
   const loadConfig = useCallback(async () => {
     setLoadingCfg(true);
@@ -158,6 +176,89 @@ export default function AdminFundingProducts() {
       setHistoryOpen(false);
     } finally {
       setHistoryLoading(false);
+    }
+  };
+
+  const openRuleEditor = (acct) => {
+    const pType = getAccountProductType(acct);
+    setRuleEditAcct(acct);
+    setRuleForm({
+      status: acct.status || "Active",
+      profit_target_pct: Number(acct.profit_target_pct ?? (pType === PRODUCT_TYPES.INSTANT ? 0 : 10)),
+      daily_loss_limit_pct: Number(acct.daily_loss_limit_pct ?? 3),
+      max_loss_limit: Number(
+        pType === PRODUCT_TYPES.INSTANT
+          ? (acct.trailing_drawdown_pct ?? acct.max_loss_limit ?? 5)
+          : (acct.max_loss_limit ?? acct.overall_loss_limit_pct ?? 6),
+      ),
+      consistency_rule_pct: Number(acct.consistency_rule_pct ?? 100),
+      buffer_pct: Number(acct.buffer_pct ?? 3),
+      drawdown_mode: String(acct.drawdown_mode || "intraday").toLowerCase() === "eod" ? "eod" : "intraday",
+      min_trading_days: Number(acct.min_trading_days ?? (pType === PRODUCT_TYPES.INSTANT ? 0 : 3)),
+      trades_per_day: Number(acct.trades_per_day ?? 0),
+      profit_split: Number(acct.profit_split ?? 80),
+      note: acct.note || "",
+    });
+    setRuleEditOpen(true);
+  };
+
+  const saveTraderRules = async (e) => {
+    e.preventDefault();
+    if (!ruleEditAcct) return;
+    setRuleEditSaving(true);
+    try {
+      const pType = getAccountProductType(ruleEditAcct);
+      const rawConsistency = Number(ruleForm.consistency_rule_pct);
+      const consistencyVal =
+        !Number.isFinite(rawConsistency) || rawConsistency <= 0
+          ? 100
+          : Math.max(1, Math.min(100, Math.round(rawConsistency)));
+      const payload = {
+        status: ruleForm.status,
+        profit_target_pct: Number(ruleForm.profit_target_pct),
+        daily_loss_limit_pct: Number(ruleForm.daily_loss_limit_pct),
+        max_loss_limit: Number(ruleForm.max_loss_limit),
+        consistency_rule_pct: consistencyVal,
+        min_trading_days: Number(ruleForm.min_trading_days),
+        trades_per_day: Number(ruleForm.trades_per_day),
+        profit_split: Number(ruleForm.profit_split),
+        note: ruleForm.note,
+        custom_rules_override: true,
+      };
+      if (pType === PRODUCT_TYPES.INSTANT) {
+        payload.trailing_drawdown_pct = Number(ruleForm.max_loss_limit);
+        payload.buffer_pct = Number(ruleForm.buffer_pct);
+        payload.drawdown_mode = ruleForm.drawdown_mode;
+      }
+      await api.patch(`/admin/accounts/${ruleEditAcct.id}`, payload);
+      toast.success(
+        `Custom rules saved for ${ruleEditAcct.account_number || ruleEditAcct.user_email}`,
+      );
+      setRuleEditOpen(false);
+      await loadAccounts();
+    } catch (err) {
+      toast.error(
+        formatApiError(err?.response?.data?.detail, "Could not update trader rules"),
+      );
+    } finally {
+      setRuleEditSaving(false);
+    }
+  };
+
+  const clearTraderCustomLock = async () => {
+    if (!ruleEditAcct) return;
+    setRuleEditSaving(true);
+    try {
+      await api.patch(`/admin/accounts/${ruleEditAcct.id}`, {
+        custom_rules_override: false,
+      });
+      toast.success("Custom rule lock removed — future global updates will apply");
+      setRuleEditOpen(false);
+      await loadAccounts();
+    } catch (err) {
+      toast.error(formatApiError(err?.response?.data?.detail, "Could not clear custom lock"));
+    } finally {
+      setRuleEditSaving(false);
     }
   };
 
@@ -437,6 +538,30 @@ export default function AdminFundingProducts() {
                   <option value="cancel_and_fail">Cancel pending orders + Fail</option>
                 </select>
               </div>
+              <div>
+                <Label>Consistency Rule — Max Single Day (%)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={inst.consistency_rule_pct ?? 100}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    updateInstant({
+                      consistency_rule_pct:
+                        !Number.isFinite(raw) || raw <= 0
+                          ? 100
+                          : Math.max(1, Math.min(100, Math.round(raw))),
+                    });
+                  }}
+                  className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5"
+                  data-testid="instant-consistency-pct"
+                />
+                <div className="text-[11px] text-[var(--muted-2)] mt-1">
+                  0 or 100 = Off. Example: 40 caps any single day at 40% of total profit.
+                </div>
+              </div>
             </div>
 
             <div className="grid md:grid-cols-2 gap-4 pt-3 border-t border-[var(--border)]">
@@ -691,6 +816,31 @@ export default function AdminFundingProducts() {
                   <option value="cancel_and_fail">Cancel pending orders + Fail</option>
                 </select>
               </div>
+              <div>
+                <Label>Consistency Rule — Max Single Day (%)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={one.consistency_rule_pct ?? 100}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    updateOneStep({
+                      consistency_rule_pct:
+                        !Number.isFinite(raw) || raw <= 0
+                          ? 100
+                          : Math.max(1, Math.min(100, Math.round(raw))),
+                    });
+                  }}
+                  className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5"
+                  data-testid="one-step-consistency-pct"
+                />
+                <div className="text-[11px] text-[var(--muted-2)] mt-1">
+                  0 or 100 = Off. Example: 45 caps any single day at 45% of total profit before
+                  auto-pass.
+                </div>
+              </div>
             </div>
           </div>
 
@@ -893,6 +1043,12 @@ export default function AdminFundingProducts() {
                               <div className="text-[11px] text-[var(--emerald)]">
                                 Withdrawable {formatINR(a.withdrawable_profit || 0)}
                               </div>
+                              {Number(a.consistency_rule_pct || 100) < 100 && (
+                                <div className="text-[10px] text-[var(--muted-2)] mt-0.5">
+                                  Consistency ≤ {a.consistency_rule_pct}% (best{" "}
+                                  {a.best_day_share_pct || 0}%)
+                                </div>
+                              )}
                             </div>
                           ) : pType === PRODUCT_TYPES.ONE_STEP ? (
                             <div>
@@ -903,23 +1059,51 @@ export default function AdminFundingProducts() {
                               <div className="text-[11px] text-[var(--muted-2)]">
                                 Days {a.trading_days_done || 0} / {a.min_trading_days || 3} · ∞ time
                               </div>
+                              {Number(a.consistency_rule_pct || 100) < 100 && (
+                                <div className="text-[10px] text-[var(--muted-2)] mt-0.5">
+                                  Consistency ≤ {a.consistency_rule_pct}% (best{" "}
+                                  {a.best_day_share_pct || 0}%)
+                                </div>
+                              )}
                             </div>
                           ) : (
-                            <div className="text-[var(--muted)]">Classic rules</div>
+                            <div className="text-[var(--muted)]">
+                              Classic rules
+                              {Number(a.consistency_rule_pct || 100) < 100 && (
+                                <div className="text-[10px] text-[var(--muted-2)] mt-0.5">
+                                  Consistency ≤ {a.consistency_rule_pct}%
+                                </div>
+                              )}
+                            </div>
                           )}
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={a.status} />
+                          {a.custom_rules_override && (
+                            <div className="mt-1 text-[9px] font-mono uppercase tracking-wider text-amber-300">
+                              Custom rules
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
-                          <button
-                            type="button"
-                            onClick={() => openHistory(a.id)}
-                            className="btn-ghost rounded-lg px-2.5 py-1.5 text-xs inline-flex items-center gap-1"
-                            data-testid={`inspect-account-${a.id}`}
-                          >
-                            <Eye size={12} /> History
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openRuleEditor(a)}
+                              className="btn-ghost rounded-lg px-2.5 py-1.5 text-xs inline-flex items-center gap-1 text-[var(--emerald)] hover:text-white"
+                              data-testid={`edit-rules-${a.id}`}
+                            >
+                              <SlidersHorizontal size={12} /> Rules
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openHistory(a.id)}
+                              className="btn-ghost rounded-lg px-2.5 py-1.5 text-xs inline-flex items-center gap-1"
+                              data-testid={`inspect-account-${a.id}`}
+                            >
+                              <Eye size={12} /> History
+                            </button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -1248,6 +1432,227 @@ export default function AdminFundingProducts() {
                 </div>
               </div>
             </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Per-Trader Custom Rules Editor Dialog */}
+      <Dialog open={ruleEditOpen} onOpenChange={setRuleEditOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-[var(--bg-0)] border-[var(--border-hi)]">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl">
+              Edit Particular Trader&apos;s Rules
+            </DialogTitle>
+            <DialogDescription>
+              {ruleEditAcct
+                ? `${ruleEditAcct.account_number || ruleEditAcct.id} · ${ruleEditAcct.user_email} · ${productBadgeLabel(ruleEditAcct)}`
+                : "Customize rules exclusively for this account."}
+            </DialogDescription>
+          </DialogHeader>
+          {ruleEditAcct && (
+            <form onSubmit={saveTraderRules} className="space-y-4 text-xs">
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-amber-200 leading-relaxed">
+                Changes saved here apply <strong>only to this account</strong> and stay protected
+                from global rule updates.
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <Label>Account Status</Label>
+                  <select
+                    value={ruleForm.status}
+                    onChange={(e) => setRuleForm((p) => ({ ...p, status: e.target.value }))}
+                    className="input-dark mt-1.5 text-xs font-mono"
+                    data-testid="trader-rule-status"
+                  >
+                    {["Active", "Funded", "Passed", "Completed", "Failed"].map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <Label>Consistency Rule (%)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={ruleForm.consistency_rule_pct}
+                    onChange={(e) =>
+                      setRuleForm((p) => ({
+                        ...p,
+                        consistency_rule_pct: e.target.value,
+                      }))
+                    }
+                    className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                    data-testid="trader-rule-consistency"
+                  />
+                  <div className="text-[10px] text-[var(--muted-2)] mt-1">
+                    0 or 100 = Off (no cap)
+                  </div>
+                </div>
+                <div>
+                  <Label>Profit Split (%)</Label>
+                  <Input
+                    type="number"
+                    min="50"
+                    max="95"
+                    value={ruleForm.profit_split}
+                    onChange={(e) =>
+                      setRuleForm((p) => ({ ...p, profit_split: e.target.value }))
+                    }
+                    className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <Label>Daily Loss Limit (%)</Label>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="25"
+                    value={ruleForm.daily_loss_limit_pct}
+                    onChange={(e) =>
+                      setRuleForm((p) => ({ ...p, daily_loss_limit_pct: e.target.value }))
+                    }
+                    className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                    data-testid="trader-rule-daily-loss"
+                  />
+                </div>
+                <div>
+                  <Label>
+                    {getAccountProductType(ruleEditAcct) === PRODUCT_TYPES.INSTANT
+                      ? "Trailing Drawdown (%)"
+                      : "Max Overall Loss (%)"}
+                  </Label>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="50"
+                    value={ruleForm.max_loss_limit}
+                    onChange={(e) =>
+                      setRuleForm((p) => ({ ...p, max_loss_limit: e.target.value }))
+                    }
+                    className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                    data-testid="trader-rule-max-loss"
+                  />
+                </div>
+                {getAccountProductType(ruleEditAcct) !== PRODUCT_TYPES.INSTANT && (
+                  <div>
+                    <Label>Profit Target (%)</Label>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      max="100"
+                      value={ruleForm.profit_target_pct}
+                      onChange={(e) =>
+                        setRuleForm((p) => ({ ...p, profit_target_pct: e.target.value }))
+                      }
+                      className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                    />
+                  </div>
+                )}
+                {getAccountProductType(ruleEditAcct) === PRODUCT_TYPES.INSTANT && (
+                  <>
+                    <div>
+                      <Label>Drawdown Mode</Label>
+                      <select
+                        value={ruleForm.drawdown_mode}
+                        onChange={(e) =>
+                          setRuleForm((p) => ({ ...p, drawdown_mode: e.target.value }))
+                        }
+                        className="input-dark mt-1.5 text-xs font-mono"
+                      >
+                        <option value="intraday">Intraday Trailing</option>
+                        <option value="eod">EOD Trailing</option>
+                      </select>
+                    </div>
+                    <div>
+                      <Label>Reserved Profit Buffer (%)</Label>
+                      <Input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="25"
+                        value={ruleForm.buffer_pct}
+                        onChange={(e) =>
+                          setRuleForm((p) => ({ ...p, buffer_pct: e.target.value }))
+                        }
+                        className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                      />
+                    </div>
+                  </>
+                )}
+                <div>
+                  <Label>Min Trading Days</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={ruleForm.min_trading_days}
+                    onChange={(e) =>
+                      setRuleForm((p) => ({ ...p, min_trading_days: e.target.value }))
+                    }
+                    className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <Label>Max Trades / Day (0 = ∞)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={ruleForm.trades_per_day}
+                    onChange={(e) =>
+                      setRuleForm((p) => ({ ...p, trades_per_day: e.target.value }))
+                    }
+                    className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5 font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <Label>Admin Note (optional)</Label>
+                <Input
+                  type="text"
+                  value={ruleForm.note}
+                  onChange={(e) => setRuleForm((p) => ({ ...p, note: e.target.value }))}
+                  placeholder="e.g. Approved 35% consistency exception for trader"
+                  className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-1.5"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border)]">
+                {ruleEditAcct.custom_rules_override ? (
+                  <button
+                    type="button"
+                    onClick={clearTraderCustomLock}
+                    disabled={ruleEditSaving}
+                    className="btn-ghost rounded-full px-4 py-2 text-xs text-[var(--muted)] hover:text-white"
+                  >
+                    Allow Global Updates Again
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRuleEditOpen(false)}
+                    className="btn-ghost rounded-full px-4 py-2 text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={ruleEditSaving}
+                    className="btn-amber rounded-full px-5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                    data-testid="save-trader-rules"
+                  >
+                    <Save size={13} /> {ruleEditSaving ? "Saving…" : "Save Trader Rules"}
+                  </button>
+                </div>
+              </div>
+            </form>
           )}
         </DialogContent>
       </Dialog>

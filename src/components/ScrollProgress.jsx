@@ -5,7 +5,10 @@ export default function ScrollProgress() {
 
   useEffect(() => {
     let raf = 0;
-    let maxScroll = 1;
+    let maxScroll = 0;
+    let ro = null;
+    let idleId = 0;
+    let timerId = 0;
     const measureMax = () => {
       const h = document.documentElement;
       maxScroll = Math.max(1, h.scrollHeight - h.clientHeight);
@@ -14,6 +17,7 @@ export default function ScrollProgress() {
       raf = 0;
       const bar = barRef.current;
       if (!bar) return;
+      if (!maxScroll) measureMax();
       const y = window.scrollY || document.documentElement.scrollTop || 0;
       const ratio = Math.min(1, Math.max(0, y / maxScroll));
       bar.style.transform = `scaleX(${ratio})`;
@@ -22,20 +26,28 @@ export default function ScrollProgress() {
       if (!raf) raf = requestAnimationFrame(update);
     };
     const onResize = () => {
-      measureMax();
+      maxScroll = 0;
       schedule();
     };
-    measureMax();
-    update();
-    let ro = null;
-    if (typeof ResizeObserver !== "undefined" && document.body) {
-      ro = new ResizeObserver(onResize);
-      ro.observe(document.body);
+    const attachObserver = () => {
+      if (typeof ResizeObserver !== "undefined" && document.body) {
+        ro = new ResizeObserver(onResize);
+        ro.observe(document.body);
+      }
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      idleId = window.requestIdleCallback(attachObserver, { timeout: 1200 });
+    } else {
+      timerId = window.setTimeout(attachObserver, 600);
     }
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
+      if (idleId && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId) window.clearTimeout(timerId);
       ro?.disconnect();
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", onResize);

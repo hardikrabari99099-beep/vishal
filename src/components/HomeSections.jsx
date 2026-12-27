@@ -469,16 +469,17 @@ export function MonthlyLeaderboard({ initialRows } = {}) {
       alive = false;
     };
   }, [syncVersion, initialRows]);
-  const [monthLabel, setMonthLabel] = useState("");
-  useEffect(() => {
-    setMonthLabel(
-      new Date().toLocaleString("en-IN", {
+  const [monthLabel] = useState(() => {
+    try {
+      return new Date().toLocaleString("en-IN", {
         month: "long",
         year: "numeric",
         timeZone: "Asia/Kolkata",
-      }),
-    );
-  }, []);
+      });
+    } catch {
+      return "";
+    }
+  });
   const isLoading = rows === null;
   const sample = rows !== null && rows.length === 0;
   const list = sample ? SAMPLE_BOARD : Array.isArray(rows) ? rows : [];
@@ -492,7 +493,7 @@ export function MonthlyLeaderboard({ initialRows } = {}) {
       <div className="container-xl">
         <div className="home-section-heading">
           <div>
-            <div className="home-eyebrow">
+            <div className="home-eyebrow" suppressHydrationWarning>
               {hc.leaderboard_eyebrow_prefix || "Monthly leaderboard"}
               {monthLabel ? ` · ${monthLabel}` : ""}
             </div>

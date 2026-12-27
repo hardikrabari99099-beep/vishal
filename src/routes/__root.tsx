@@ -176,68 +176,43 @@ function buildReviewVideoPreloadLinks(settings: unknown) {
 
   const seenOrigins = new Set<string>();
   const seenUrls = new Set<string>();
-  let preloadedVideos = 0;
   let preloadedImages = 0;
 
+  // Never preload full MP4 video files globally with fetchPriority="high" —
+  // doing so saturates mobile connections and stalls payout photos, scripts, and fonts.
+  // Keep lightweight origin preconnect + at most 1 poster image hint.
   for (const item of cfg.items) {
     if (!item || item.enabled === false) continue;
     const media = getReviewMedia(item.url || "");
     if (!media) continue;
 
-    if (media.kind === "video" && preloadedVideos < 2) {
-      if (!seenUrls.has(media.url)) {
-        seenUrls.add(media.url);
-        preloadedVideos += 1;
-        links.push({
-          rel: "preload",
-          as: "video",
-          href: media.url,
-          fetchPriority: "high",
-        });
-      }
-      if (media.url.startsWith("https://")) {
-        try {
-          const origin = new URL(media.url).origin;
-          if (!seenOrigins.has(origin)) {
-            seenOrigins.add(origin);
-            links.push({
-              rel: "preconnect",
-              href: origin,
-              crossOrigin: "anonymous",
-            });
-          }
-        } catch {
-          // ignore malformed origins
+    if (media.kind === "video" && media.url.startsWith("https://")) {
+      try {
+        const origin = new URL(media.url).origin;
+        if (!seenOrigins.has(origin)) {
+          seenOrigins.add(origin);
+          links.push({
+            rel: "preconnect",
+            href: origin,
+            crossOrigin: "anonymous",
+          });
         }
+      } catch {
+        // ignore malformed origins
       }
     }
 
     const thumb = getReviewThumbnail(media, item.poster);
-    if (thumb && preloadedImages < 2 && !seenUrls.has(thumb)) {
+    if (thumb && preloadedImages < 1 && !seenUrls.has(thumb)) {
       seenUrls.add(thumb);
       preloadedImages += 1;
       links.push({
         rel: "preload",
         as: "image",
         href: thumb,
-        fetchPriority: "high",
       });
-      if (thumb.startsWith("https://")) {
-        try {
-          const origin = new URL(thumb).origin;
-          if (!seenOrigins.has(origin)) {
-            seenOrigins.add(origin);
-            links.push({
-              rel: "preconnect",
-              href: origin,
-              crossOrigin: "anonymous",
-            });
-          }
-        } catch {
-          // ignore malformed origins
-        }
-      }
     }
+    if (preloadedImages >= 1) break;
   }
 
   return links;
@@ -304,8 +279,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           crossOrigin: "anonymous",
         },
         {
-          rel: "preload",
-          as: "style",
+          rel: "stylesheet",
           href: GOOGLE_FONTS_URL,
         },
         ...buildReviewVideoPreloadLinks(loaderData?.settings),
@@ -357,21 +331,6 @@ function RootComponent() {
       configureSupabasePublicGlobals(supabasePublic);
     }
   }, [supabasePublic]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    if (
-      document.querySelector(
-        `link[rel="stylesheet"][href="${GOOGLE_FONTS_URL}"]`,
-      )
-    ) {
-      return;
-    }
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = GOOGLE_FONTS_URL;
-    document.head.appendChild(link);
-  }, []);
 
   return (
     <FirestoreErrorBoundary>

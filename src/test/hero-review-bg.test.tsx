@@ -75,7 +75,7 @@ describe("HeroReviewBg", () => {
     expect(html).toContain("Priya Sharma");
   });
 
-  it("emits preload=auto video tags and eager thumbnails directly in SSR HTML for instant startup", () => {
+  it("emits non-blocking eager thumbnails and zero preload=auto video storms in SSR HTML", () => {
     const html = renderToString(
       renderWithSettings({
         video_reviews: {
@@ -95,12 +95,13 @@ describe("HeroReviewBg", () => {
         },
       }),
     );
-    expect(html).toContain('preload="auto"');
+    expect(html).not.toContain('preload="auto"');
     expect(html).toContain('loading="eager"');
     expect(html).not.toContain("<iframe");
   });
 
-  it("renders rotating half-circle slots with YouTube thumbnails (no iframes) and capped muted MP4 videos after mount", async () => {
+  it("renders rotating half-circle slots with YouTube thumbnails (no iframes) and capped muted MP4 videos after idle mount", async () => {
+    vi.useFakeTimers();
     const playSpy = vi
       .spyOn(HTMLMediaElement.prototype, "play")
       .mockImplementation(() => Promise.resolve());
@@ -138,6 +139,10 @@ describe("HeroReviewBg", () => {
         );
       });
 
+      await act(async () => {
+        vi.advanceTimersByTime(650);
+      });
+
       const bg = container.querySelector(".hero-review-bg");
       expect(bg).not.toBeNull();
       expect(bg?.getAttribute("aria-hidden")).toBe("true");
@@ -148,11 +153,12 @@ describe("HeroReviewBg", () => {
 
       const videos = Array.from(container.querySelectorAll("video"));
       expect(videos.length).toBeGreaterThan(0);
-      expect(videos.length).toBeLessThanOrEqual(6);
+      expect(videos.length).toBeLessThanOrEqual(2);
       videos.forEach((v) => {
         expect(v.muted).toBe(true);
         expect(v.loop).toBe(true);
         expect(v.playsInline).toBe(true);
+        expect(v.getAttribute("preload")).toBe("metadata");
       });
       expect(container.textContent).toContain("Aarav");
       expect(container.textContent).toContain("₹1,20,000 payout");
@@ -161,6 +167,7 @@ describe("HeroReviewBg", () => {
       await act(async () => {
         root.unmount();
       });
+      vi.useRealTimers();
       container.remove();
     }
   });

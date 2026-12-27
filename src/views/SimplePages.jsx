@@ -9,6 +9,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs"
 import { Link, useParams } from "@/lib/router-compat";
 import { api, formatApiError, formatINR } from "../lib/api";
 import { DEFAULT_PLANS } from "../lib/default-plans";
+import {
+  DEFAULT_FUNDING_PRODUCTS,
+  normalizeConsistencyRulePct,
+  normalizeFundingProductsConfig,
+} from "../lib/funding-products";
 import { useSEO } from "../lib/useSEO";
 import { useSettings } from "../context/SettingsContext";
 import { Input } from "../components/ui/input";
@@ -316,6 +321,9 @@ const COMPARISON_ROWS = [
 export function Rules() {
   const { settings, syncVersion } = useSettings();
   const [plans, setPlans] = useState(DEFAULT_PLANS);
+  const [fpConfig, setFpConfig] = useState(() =>
+    normalizeFundingProductsConfig(DEFAULT_FUNDING_PRODUCTS),
+  );
   useEffect(() => {
     api
       .get("/plans")
@@ -323,10 +331,28 @@ export function Rules() {
         if (Array.isArray(r.data) && r.data.length > 0) setPlans(r.data);
       })
       .catch(() => {});
+    api
+      .get("/funding-products")
+      .then((r) => {
+        if (r.data) setFpConfig(normalizeFundingProductsConfig(r.data));
+      })
+      .catch(() => {});
   }, [syncVersion]);
   const rulePlans = buildClassicRuleCards(plans);
   const r = settings.rules || {};
   const b = settings.benefits || {};
+  const classicConsistency = normalizeConsistencyRulePct(
+    settings.evaluation_risk?.consistency_rule_pct,
+    100,
+  );
+  const instantConsistency = normalizeConsistencyRulePct(
+    fpConfig.instant_funding?.consistency_rule_pct,
+    100,
+  );
+  const oneStepConsistency = normalizeConsistencyRulePct(
+    fpConfig.one_step?.consistency_rule_pct,
+    100,
+  );
   useSEO({
     title: "Prop Trading Rules, Drawdown & Profit Split | IndiFunded",
     description:
@@ -674,6 +700,15 @@ export function Rules() {
                 <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>Profit split: 80% on Bi-Weekly payouts or 90% on Monthly payouts.</span>
               </li>
+              <li className="flex items-start gap-2" data-testid="rules-instant-consistency">
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
+                <span>
+                  Consistency rule:{" "}
+                  {instantConsistency < 100
+                    ? `Maximum ${instantConsistency}% of total profit from a single trading day.`
+                    : "No single-day consistency cap."}
+                </span>
+              </li>
             </ul>
           </div>
 
@@ -716,9 +751,31 @@ export function Rules() {
                   positions.
                 </span>
               </li>
+              <li className="flex items-start gap-2" data-testid="rules-one-step-consistency">
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
+                <span>
+                  Consistency rule:{" "}
+                  {oneStepConsistency < 100
+                    ? `Maximum ${oneStepConsistency}% of total profit from a single trading day before auto-pass.`
+                    : "No single-day consistency cap."}
+                </span>
+              </li>
             </ul>
           </div>
         </div>
+        {classicConsistency < 100 && (
+          <div
+            className="mt-5 rounded-xl border border-[var(--emerald)]/30 bg-[var(--accent-soft)] px-5 py-3.5 text-sm text-[var(--text)] flex items-start gap-2.5"
+            data-testid="rules-classic-consistency"
+          >
+            <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0 mt-0.5" />
+            <span>
+              <strong>Classic Challenge Consistency Rule:</strong> Maximum{" "}
+              <span className="font-mono">{classicConsistency}%</span> of total profit may come from
+              a single trading day.
+            </span>
+          </div>
+        )}
       </section>
 
       {b.items && b.items.length > 0 && (

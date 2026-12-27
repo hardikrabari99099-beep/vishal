@@ -1005,4 +1005,189 @@ describe("IndiFunded Instant Funding & 1-Step Challenge Automated Engine E2E", (
     expect(instantAcct.profit_split).toBe(80);
     expect(instantAcct.profit_target_pct).toBe(0);
   });
+
+  it("9. Per-trader custom rules override isolates individual accounts from global bulk syncs until unlocked", async () => {
+    const customClassic = await signupAndLogin("Custom Classic", 10);
+    await purchaseAndCompleteOrder({
+      adminToken,
+      email: customClassic.email,
+      name: "Custom Classic",
+      planId: "plan-starter",
+    });
+    const regularClassic = await signupAndLogin("Regular Classic", 11);
+    await purchaseAndCompleteOrder({
+      adminToken,
+      email: regularClassic.email,
+      name: "Regular Classic",
+      planId: "plan-starter",
+    });
+
+    const customInstant = await signupAndLogin("Custom Instant", 12);
+    await purchaseAndCompleteOrder({
+      adminToken,
+      email: customInstant.email,
+      name: "Custom Instant",
+      productType: PRODUCT_TYPES.INSTANT,
+      accountSize: 50000,
+      drawdownMode: "intraday",
+      payoutCycle: "biweekly",
+    });
+    const regularInstant = await signupAndLogin("Regular Instant", 13);
+    await purchaseAndCompleteOrder({
+      adminToken,
+      email: regularInstant.email,
+      name: "Regular Instant",
+      productType: PRODUCT_TYPES.INSTANT,
+      accountSize: 50000,
+      drawdownMode: "intraday",
+      payoutCycle: "biweekly",
+    });
+
+    const customClassicId = (
+      await apiCall("GET", "/me/accounts", { token: customClassic.token })
+    ).data.accounts[0].id;
+    const customInstantId = (
+      await apiCall("GET", "/me/accounts", { token: customInstant.token })
+    ).data.accounts[0].id;
+
+    // Admin customizes Classic account
+    const patchClassic = await apiCall(
+      "PATCH",
+      `/admin/accounts/${customClassicId}`,
+      {
+        token: adminToken,
+        body: {
+          consistency_rule_pct: 30,
+          daily_loss_limit_pct: 6,
+          max_loss_limit: 12,
+          profit_split: 85,
+          custom_rules_override: true,
+        },
+      },
+    );
+    expect(patchClassic.status).toBe(200);
+    expect(patchClassic.data.consistency_rule_pct).toBe(30);
+    expect(patchClassic.data.daily_loss_limit_pct).toBe(6);
+    expect(patchClassic.data.max_loss_limit).toBe(12);
+    expect(patchClassic.data.profit_split).toBe(85);
+    expect(patchClassic.data.custom_rules_override).toBe(true);
+
+    // Admin customizes Instant account
+    const patchInstant = await apiCall(
+      "PATCH",
+      `/admin/accounts/${customInstantId}`,
+      {
+        token: adminToken,
+        body: {
+          consistency_rule_pct: 25,
+          trailing_drawdown_pct: 7,
+          buffer_pct: 1,
+          drawdown_mode: "eod",
+          custom_rules_override: true,
+        },
+      },
+    );
+    expect(patchInstant.status).toBe(200);
+    expect(patchInstant.data.consistency_rule_pct).toBe(25);
+    expect(patchInstant.data.trailing_drawdown_pct).toBe(7);
+    expect(patchInstant.data.max_loss_limit).toBe(7);
+    expect(patchInstant.data.buffer_pct).toBe(1);
+    expect(patchInstant.data.drawdown_mode).toBe("eod");
+    expect(patchInstant.data.custom_rules_override).toBe(true);
+
+    // Global Classic update skips customized account, updates regular account
+    const globalClassic = await apiCall("PUT", "/settings", {
+      token: adminToken,
+      body: {
+        evaluation_risk: {
+          profit_target_pct: 14,
+          max_loss_limit: 20,
+          daily_loss_limit_pct: 3,
+          min_trading_days: 5,
+          total_trading_days: 15,
+          trades_per_day: 3,
+          profit_accuracy_pct: 65,
+          profit_split: 70,
+          consistency_rule_pct: 50,
+        },
+      },
+    });
+    expect(globalClassic.status).toBe(200);
+
+    const customClassicAfter = (
+      await apiCall("GET", "/me/accounts", { token: customClassic.token })
+    ).data.accounts[0];
+    expect(customClassicAfter.consistency_rule_pct).toBe(30);
+    expect(customClassicAfter.daily_loss_limit_pct).toBe(6);
+    expect(customClassicAfter.profit_split).toBe(85);
+
+    const regularClassicAfter = (
+      await apiCall("GET", "/me/accounts", { token: regularClassic.token })
+    ).data.accounts[0];
+    expect(regularClassicAfter.consistency_rule_pct).toBe(50);
+    expect(regularClassicAfter.daily_loss_limit_pct).toBe(3);
+    expect(regularClassicAfter.profit_split).toBe(70);
+
+    // Global Instant consistency update skips customized Instant account, updates regular Instant account
+    const cfgBefore = await apiCall("GET", "/admin/funding-products", {
+      token: adminToken,
+    });
+    const globalFp = await apiCall("PUT", "/admin/funding-products", {
+      token: adminToken,
+      body: {
+        instant_funding: {
+          ...cfgBefore.data.instant_funding,
+          consistency_rule_pct: 40,
+        },
+      },
+    });
+    expect(globalFp.status).toBe(200);
+
+    const customInstantAfter = (
+      await apiCall("GET", "/me/accounts", { token: customInstant.token })
+    ).data.accounts[0];
+    expect(customInstantAfter.consistency_rule_pct).toBe(25);
+    expect(customInstantAfter.trailing_drawdown_pct).toBe(7);
+
+    const regularInstantAfter = (
+      await apiCall("GET", "/me/accounts", { token: regularInstant.token })
+    ).data.accounts[0];
+    expect(regularInstantAfter.consistency_rule_pct).toBe(40);
+
+    // Unlocking custom_rules_override allows future global syncs to apply again
+    const unlock = await apiCall(
+      "PATCH",
+      `/admin/accounts/${customClassicId}`,
+      {
+        token: adminToken,
+        body: { custom_rules_override: false },
+      },
+    );
+    expect(unlock.status).toBe(200);
+    expect(unlock.data.custom_rules_override).toBe(false);
+
+    const globalClassic2 = await apiCall("PUT", "/settings", {
+      token: adminToken,
+      body: {
+        evaluation_risk: {
+          profit_target_pct: 14,
+          max_loss_limit: 20,
+          daily_loss_limit_pct: 3,
+          min_trading_days: 5,
+          total_trading_days: 15,
+          trades_per_day: 3,
+          profit_accuracy_pct: 65,
+          profit_split: 70,
+          consistency_rule_pct: 60,
+        },
+      },
+    });
+    expect(globalClassic2.status).toBe(200);
+
+    const unlockedClassicAfter = (
+      await apiCall("GET", "/me/accounts", { token: customClassic.token })
+    ).data.accounts[0];
+    expect(unlockedClassicAfter.consistency_rule_pct).toBe(60);
+    expect(unlockedClassicAfter.profit_split).toBe(70);
+  });
 });

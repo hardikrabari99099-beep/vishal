@@ -90,20 +90,28 @@ export function MotionOrchestrator() {
     });
   }, []);
 
-  // Sync FX flags to root element for CSS kinetic motion layers
+  // Sync FX flags to root element for CSS kinetic motion layers (desktop only to avoid mobile startup style recalc)
   useEffect(() => {
-    if (typeof document === "undefined") return;
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const isCoarseOrMobile =
+      window.matchMedia?.("(max-width: 900px)")?.matches ||
+      window.matchMedia?.("(pointer: coarse)")?.matches;
     const root = document.documentElement;
+    if (isCoarseOrMobile) {
+      root.classList.remove("fx-cursor-glow", "fx-tilt-3d", "fx-kinetic");
+      return;
+    }
     root.classList.toggle("fx-cursor-glow", Boolean(fxCfg.cursor_glow));
     root.classList.toggle("fx-tilt-3d", Boolean(fxCfg.tilt_3d));
     root.classList.toggle("fx-kinetic", Boolean(fxCfg.kinetic_motion));
   }, [fxCfg.cursor_glow, fxCfg.tilt_3d, fxCfg.kinetic_motion]);
 
-  // Ensure reveal-ready never hides content and only mark React-hydrated reveal nodes as visible
-  // so unhydrated <Lazy> / <Suspense> SSR HTML is never mutated mid-hydration.
+  // Ensure reveal-ready never hides content; only scan DOM if reveal-ready was actually set
   useEffect(() => {
     if (typeof document === "undefined" || isRoutePending) return undefined;
-    document.documentElement.classList.remove("reveal-ready");
+    const rootEl = document.documentElement;
+    if (!rootEl.classList.contains("reveal-ready")) return undefined;
+    rootEl.classList.remove("reveal-ready");
     const isReactHydrated = (el) => {
       if (!(el instanceof Element)) return false;
       const keys = Object.keys(el);

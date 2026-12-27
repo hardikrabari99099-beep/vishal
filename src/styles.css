@@ -5983,6 +5983,7 @@ footer[data-testid="site-footer"] {
   .site-header-drawer,
   .glass,
   .glass-strong,
+  .hero-float,
   .platform-mock--glass {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -5990,6 +5991,37 @@ footer[data-testid="site-footer"] {
 
   header.site-header {
     background: var(--bg);
+  }
+
+  .hero-aurora,
+  .hero-scanline,
+  .hero-grid,
+  .hero-orb,
+  .hero-spark,
+  .hero-candle-live rect.up,
+  .hero-line-beam,
+  .hero-apex-ring,
+  .hero-float,
+  .hero-float-dot,
+  .home-hero .home-status-dot,
+  .home-hero-stats > div::after,
+  .home-primary-cta::after,
+  .btn-amber::after,
+  .support-chat-trigger::after {
+    animation: none !important;
+  }
+
+  .hero-aurora,
+  .hero-scanline,
+  .hero-grid,
+  .hero-orb {
+    will-change: auto;
+  }
+
+  .hero-scanline,
+  .hero-sparks,
+  .hero-line-beam {
+    display: none;
   }
 
   .hero-orbit-slot {
@@ -6446,7 +6478,6 @@ footer[data-testid="site-footer"] {
 
 .hero-apex-dot {
   fill: #fde68a;
-  filter: drop-shadow(0 0 6px rgba(253, 230, 138, 0.9));
 }
 
 .hero-apex-ring {
@@ -6505,14 +6536,14 @@ footer[data-testid="site-footer"] {
 }
 
 @keyframes hero-dot-radar {
-  0% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65);
-  }
-  70% {
-    box-shadow: 0 0 0 7px rgba(52, 211, 153, 0);
-  }
+  0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.25);
   }
 }
 

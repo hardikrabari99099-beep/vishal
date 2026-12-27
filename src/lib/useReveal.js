@@ -17,7 +17,9 @@ export function useReveal(deps = []) {
   const ref = useRef(null);
   useEffect(() => {
     if (typeof document === "undefined") return undefined;
-    document.documentElement.classList.remove("reveal-ready");
+    const rootEl = document.documentElement;
+    if (!rootEl.classList.contains("reveal-ready")) return undefined;
+    rootEl.classList.remove("reveal-ready");
     const timer = setTimeout(() => {
       const root = ref.current || document;
       root.querySelectorAll?.("[data-reveal], [data-stagger]").forEach((el) => {

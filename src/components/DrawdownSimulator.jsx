@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@/lib/router-compat";
 import {
   AlertTriangle,
@@ -10,7 +10,13 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { formatINR } from "../lib/api";
+import { api, formatINR } from "../lib/api";
+import { useSettings } from "../context/SettingsContext";
+import {
+  DEFAULT_FUNDING_PRODUCTS,
+  normalizeConsistencyRulePct,
+  normalizeFundingProductsConfig,
+} from "../lib/funding-products";
 
 const TRACKS = {
   one_step: {
@@ -84,6 +90,23 @@ function buildDaysFromRatios(size, ratios) {
 }
 
 export default function DrawdownSimulator() {
+  const { settings, syncVersion } = useSettings();
+  const [fpConfig, setFpConfig] = useState(() =>
+    normalizeFundingProductsConfig(DEFAULT_FUNDING_PRODUCTS),
+  );
+  useEffect(() => {
+    let alive = true;
+    api
+      .get("/funding-products")
+      .then((r) => {
+        if (alive && r.data) setFpConfig(normalizeFundingProductsConfig(r.data));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [syncVersion]);
+
   const [trackId, setTrackId] = useState("one_step");
   const [accountSize, setAccountSize] = useState(500000);
   const [payoutCycle, setPayoutCycle] = useState("biweekly"); // biweekly (80%) | monthly (90%)
@@ -91,12 +114,50 @@ export default function DrawdownSimulator() {
     buildDaysFromRatios(500000, SCENARIOS[0].ratios),
   );
 
-  const track = TRACKS[trackId];
+  const track = useMemo(() => {
+    const base = TRACKS[trackId];
+    if (trackId === "one_step") {
+      return {
+        ...base,
+        targetPct: Number(fpConfig.one_step?.profit_target_pct ?? base.targetPct),
+        dailyDdPct: Number(fpConfig.one_step?.daily_loss_limit_pct ?? base.dailyDdPct),
+        maxDdPct: Number(fpConfig.one_step?.overall_loss_limit_pct ?? base.maxDdPct),
+        minDays: Number(fpConfig.one_step?.min_trading_days ?? base.minDays),
+        defaultSplit: Number(fpConfig.one_step?.profit_split ?? base.defaultSplit),
+        consistencyCapPct: normalizeConsistencyRulePct(
+          fpConfig.one_step?.consistency_rule_pct,
+          100,
+        ),
+      };
+    }
+    if (trackId === "instant") {
+      return {
+        ...base,
+        dailyDdPct: Number(fpConfig.instant_funding?.daily_loss_limit_pct ?? base.dailyDdPct),
+        maxDdPct: Number(fpConfig.instant_funding?.trailing_drawdown_pct ?? base.maxDdPct),
+        bufferPct: Number(fpConfig.instant_funding?.buffer_pct ?? base.bufferPct),
+        consistencyCapPct: normalizeConsistencyRulePct(
+          fpConfig.instant_funding?.consistency_rule_pct,
+          100,
+        ),
+      };
+    }
+    return {
+      ...base,
+      maxDdPct: Number(settings.evaluation_risk?.max_loss_limit ?? base.maxDdPct),
+      defaultSplit: Number(settings.evaluation_risk?.profit_split ?? base.defaultSplit),
+      consistencyCapPct: normalizeConsistencyRulePct(
+        settings.evaluation_risk?.consistency_rule_pct,
+        100,
+      ),
+    };
+  }, [fpConfig, settings.evaluation_risk, trackId]);
+
   const profitSplit =
     trackId === "instant"
       ? payoutCycle === "monthly"
-        ? 90
-        : 80
+        ? Number(fpConfig.instant_funding?.payout_cycles?.monthly?.profit_split ?? 90)
+        : Number(fpConfig.instant_funding?.payout_cycles?.biweekly?.profit_split ?? 80)
       : track.defaultSplit;
 
   const handleSizeChange = (nextSize) => {
@@ -649,6 +710,9 @@ export default function DrawdownSimulator() {
                   <span className="text-xs font-normal text-[var(--muted-2)]">
                     {" "}
                     best-day share
+                    {track.consistencyCapPct < 100
+                      ? ` (max ${track.consistencyCapPct}%)`
+                      : " (no cap)"}
                   </span>
                 </div>
                 <div className="text-[11px] text-[var(--muted-2)]">

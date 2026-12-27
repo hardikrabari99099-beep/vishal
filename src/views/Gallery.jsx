@@ -321,7 +321,7 @@ function WhatsAppStatusPopup({ items, startIndex, onClose }) {
                 autoPlay
                 muted={muted}
                 playsInline
-                preload="auto"
+                preload="metadata"
                 onEnded={goNext}
                 onError={() => setMediaError(true)}
                 className="relative z-10 max-h-full w-full object-contain"

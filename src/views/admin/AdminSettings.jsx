@@ -1470,6 +1470,29 @@ export default function AdminSettings() {
                   className={inputCls}
                 />
               </F>
+              <F label="Consistency Rule — Max Single Day Profit (%)">
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={s.evaluation_risk?.consistency_rule_pct ?? 100}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    const next =
+                      !Number.isFinite(raw) || raw <= 0
+                        ? 100
+                        : Math.max(1, Math.min(100, Math.round(raw)));
+                    set("evaluation_risk.consistency_rule_pct", next);
+                  }}
+                  className={inputCls}
+                  data-testid="admin-eval-consistency-pct"
+                />
+                <p className="text-[11px] text-[var(--muted-2)] mt-1">
+                  Max % of total profit allowed from one trading day (e.g. 40 = max 40% from a
+                  single day). Set to 0 or 100 to turn off.
+                </p>
+              </F>
             </Grid2>
           </Section>
         </TabsContent>

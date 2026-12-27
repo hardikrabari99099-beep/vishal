@@ -10,8 +10,8 @@ import { safeHttps } from "../lib/trust";
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 
 const ORBIT_SLOTS = 10;
-const MAX_ACTIVE_VIDEOS_DESKTOP = 4;
-const MAX_ACTIVE_VIDEOS_MOBILE = 2;
+const MAX_ACTIVE_VIDEOS_DESKTOP = 2;
+const MAX_ACTIVE_VIDEOS_MOBILE = 1;
 // Full cycle duration (ms) for cards gliding continuously along the curved ribbon
 const CYCLE_DURATION_MS = 38000;
 
@@ -121,8 +121,8 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
           muted
           loop
           playsInline
-          preload={isPrimary ? "auto" : "metadata"}
-          fetchPriority={isPrimary ? "high" : "low"}
+          preload="metadata"
+          fetchPriority="low"
           tabIndex={-1}
           disableRemotePlayback
           suppressHydrationWarning
@@ -136,7 +136,7 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary }) {
           src={thumb}
           alt=""
           loading={isPrimary ? "eager" : "lazy"}
-          decoding={isPrimary ? "sync" : "async"}
+          decoding="async"
           fetchPriority={isPrimary ? "high" : "low"}
           referrerPolicy="no-referrer"
           onError={() => setThumbFailed(true)}
@@ -168,7 +168,7 @@ function OrbitPhotoCard({ entry, isPrimary }) {
           src={src}
           alt=""
           loading={isPrimary ? "eager" : "lazy"}
-          decoding={isPrimary ? "sync" : "async"}
+          decoding="async"
           fetchPriority={isPrimary ? "high" : "low"}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
@@ -230,6 +230,7 @@ export default function HeroReviewBg() {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [saveData, setSaveData] = useState(false);
+  const [videosReady, setVideosReady] = useState(false);
   const slotRefs = useRef([]);
   const lastZRef = useRef([]);
   const phaseRef = useRef(0);
@@ -342,9 +343,38 @@ export default function HeroReviewBg() {
     };
   }, []);
 
-  // Smooth continuous concave cylinder carousel animation (pauses off-screen & during active scroll for zero lag)
+  // Let hero text and payout photos paint cleanly before opening background video streams
   useEffect(() => {
-    if (!hasEntries || paused || reducedMotion || typeof window === "undefined") {
+    if (typeof window === "undefined") return undefined;
+    let cancelled = false;
+    let timerId = 0;
+    let idleId = 0;
+    const activate = () => {
+      if (!cancelled) setVideosReady(true);
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      idleId = window.requestIdleCallback(activate, { timeout: 600 });
+    } else {
+      timerId = window.setTimeout(activate, 300);
+    }
+    return () => {
+      cancelled = true;
+      if (idleId && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId) window.clearTimeout(timerId);
+    };
+  }, []);
+
+  // Smooth continuous concave cylinder carousel animation (waits for idle paint, pauses rAF off-screen & during active scroll)
+  useEffect(() => {
+    if (
+      !hasEntries ||
+      !videosReady ||
+      paused ||
+      reducedMotion ||
+      typeof window === "undefined"
+    ) {
       return undefined;
     }
     let rafId = 0;
@@ -353,24 +383,9 @@ export default function HeroReviewBg() {
     let isScrolling = false;
     let scrollTimer = 0;
 
-    const onScroll = () => {
-      isScrolling = true;
-      if (scrollTimer) window.clearTimeout(scrollTimer);
-      scrollTimer = window.setTimeout(() => {
-        isScrolling = false;
-        lastTime = performance.now();
-        scrollTimer = 0;
-      }, 140);
-    };
-
-    window.addEventListener("scroll", onScroll, { passive: true });
-
     const frame = (now) => {
-      if (isScrolling) {
-        lastTime = now;
-        rafId = window.requestAnimationFrame(frame);
-        return;
-      }
+      rafId = 0;
+      if (isScrolling) return;
       const mobile = isMobileRef.current;
       // Cap mobile ribbon updates to ~30fps so GPU stays cool and scroll stays buttery
       if (mobile && now - lastPaintTime < 32) {
@@ -396,19 +411,35 @@ export default function HeroReviewBg() {
       rafId = window.requestAnimationFrame(frame);
     };
 
+    const onScroll = () => {
+      isScrolling = true;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (scrollTimer) window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => {
+        isScrolling = false;
+        lastTime = performance.now();
+        scrollTimer = 0;
+        if (!rafId) rafId = window.requestAnimationFrame(frame);
+      }, 160);
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
     rafId = window.requestAnimationFrame(frame);
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       if (scrollTimer) window.clearTimeout(scrollTimer);
       window.removeEventListener("scroll", onScroll);
     };
-  }, [hasEntries, paused, reducedMotion]);
+  }, [hasEntries, videosReady, paused, reducedMotion]);
 
   const slots = useMemo(() => fillOrbitSlots(entries), [entries]);
 
   if (!hasEntries) return null;
 
-  const canPlayVideos = !reducedMotion && !paused && !saveData;
+  const canPlayVideos = videosReady && !reducedMotion && !paused && !saveData;
   const maxActiveVideos = saveData
     ? 0
     : isMobile

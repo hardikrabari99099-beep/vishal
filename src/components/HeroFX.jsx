@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   TrendingUp,
   TrendingDown,
@@ -153,7 +154,30 @@ const TICKER_SYMBOLS = [
 ];
 
 export function Ticker() {
+  const [quotesReady, setQuotesReady] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    let cancelled = false;
+    let timerId = 0;
+    let idleId = 0;
+    const activate = () => {
+      if (!cancelled) setQuotesReady(true);
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      idleId = window.requestIdleCallback(activate, { timeout: 1200 });
+    } else {
+      timerId = window.setTimeout(activate, 700);
+    }
+    return () => {
+      cancelled = true;
+      if (idleId && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId) window.clearTimeout(timerId);
+    };
+  }, []);
   const { quotes, flashMap, marketStatus } = useLiveMarketQuotes(TICKER_SYMBOLS, {
+    enabled: quotesReady,
     pollMs: 6000,
     microTick: true,
   });

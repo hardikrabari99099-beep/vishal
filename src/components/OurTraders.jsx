@@ -15,7 +15,7 @@ import {
 import { useOffscreenPause } from "../lib/useOffscreenPause";
 import { useIsMobile } from "@/hooks/use-mobile";
 
-const MAX_INLINE_PLAYERS_DESKTOP = 2;
+const MAX_INLINE_PLAYERS_DESKTOP = 1;
 const MAX_INLINE_PLAYERS_MOBILE = 1;
 
 function safePlayMedia(el, mutedFallback = false) {
@@ -104,7 +104,7 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
               muted
               loop
               playsInline
-              preload={isPrimary ? "auto" : "metadata"}
+              preload="metadata"
               suppressHydrationWarning
               onLoadedMetadata={(e) => safePlayMedia(e.currentTarget, true)}
               onLoadedData={(e) => safePlayMedia(e.currentTarget, true)}

@@ -92,12 +92,17 @@ const TRACKING_PARAM_RE = /^(?:utm_[a-z_]+|gclid|fbclid|srsltid|msclkid)$/i;
 type CachedPage = {
   raw: Uint8Array;
   gzip: Uint8Array | null;
+  byteSize: number;
   contentType: string;
   cachedAt: number;
 };
 
 const PAGE_CACHE = new Map<string, CachedPage>();
-const MAX_CACHED_PAGES = 60;
+let pageCacheTotalBytes = 0;
+const MAX_CACHED_PAGES = 20;
+const MAX_SINGLE_PAGE_BYTES = 512_000;
+const MAX_CACHE_BYTES = 6 * 1024 * 1024;
+const MAX_COMPRESS_RESPONSE_BYTES = 2 * 1024 * 1024;
 const FRESH_TTL_MS = 15_000;
 const STALE_TTL_MS = 300_000;
 const SSR_RENDER_TIMEOUT_MS = 8_000;
@@ -153,11 +158,26 @@ async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array | null> {
 }
 
 function setCachedPage(key: string, entry: CachedPage) {
-  if (PAGE_CACHE.size >= MAX_CACHED_PAGES && !PAGE_CACHE.has(key)) {
-    const oldest = PAGE_CACHE.keys().next().value;
-    if (oldest !== undefined) PAGE_CACHE.delete(oldest);
+  const existing = PAGE_CACHE.get(key);
+  if (existing) {
+    pageCacheTotalBytes -= existing.byteSize;
+    PAGE_CACHE.delete(key);
   }
-  PAGE_CACHE.set(key, entry);
+  while (
+    PAGE_CACHE.size > 0 &&
+    (PAGE_CACHE.size >= MAX_CACHED_PAGES ||
+      pageCacheTotalBytes + entry.byteSize > MAX_CACHE_BYTES)
+  ) {
+    const oldestKey = PAGE_CACHE.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = PAGE_CACHE.get(oldestKey);
+    if (oldest) pageCacheTotalBytes -= oldest.byteSize;
+    PAGE_CACHE.delete(oldestKey);
+  }
+  if (entry.byteSize <= MAX_CACHE_BYTES) {
+    PAGE_CACHE.set(key, entry);
+    pageCacheTotalBytes += entry.byteSize;
+  }
 }
 
 function buildCachedResponse(entry: CachedPage, useGzip: boolean): Response {
@@ -193,7 +213,17 @@ async function maybeCompressResponse(
   ) {
     return response;
   }
+  const declaredLen = Number(response.headers.get("content-length") || "0");
+  if (declaredLen > MAX_COMPRESS_RESPONSE_BYTES) {
+    return response;
+  }
   const raw = new Uint8Array(await response.arrayBuffer());
+  if (raw.byteLength > MAX_COMPRESS_RESPONSE_BYTES) {
+    return new Response(raw as BodyInit, {
+      status: response.status,
+      headers: response.headers,
+    });
+  }
   const gzip = await gzipBytes(raw);
   const headers = new Headers(response.headers);
   headers.set("vary", "Accept-Encoding");
@@ -245,11 +275,13 @@ async function renderAndCachePublicPage(
           return null;
         }
         const raw = new Uint8Array(await normalized.arrayBuffer());
-        if (raw.byteLength === 0 || raw.byteLength > 2_000_000) return null;
+        if (raw.byteLength === 0 || raw.byteLength > MAX_SINGLE_PAGE_BYTES)
+          return null;
         const gzip = await gzipBytes(raw);
         const entry: CachedPage = {
           raw,
           gzip,
+          byteSize: raw.byteLength + (gzip ? gzip.byteLength : 0),
           contentType,
           cachedAt: Date.now(),
         };

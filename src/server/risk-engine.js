@@ -757,7 +757,8 @@ export async function evaluateAccountRisk({
     isChallengeAccount &&
     snapshot.profit_target_amt > 0 &&
     snapshot.net_profit >= snapshot.profit_target_amt - 0.01 &&
-    snapshot.trading_days >= snapshot.min_trading_days
+    snapshot.trading_days >= snapshot.min_trading_days &&
+    snapshot.consistency_ok !== false
   ) {
     return triggerChallengePass({
       db,
@@ -790,6 +791,10 @@ export async function evaluateAccountRisk({
     profit_target_progress_pct: snapshot.profit_target_progress_pct,
     trading_days_done: snapshot.trading_days,
     profitable_days_done: snapshot.profitable_days,
+    best_day_profit: snapshot.best_day_profit,
+    best_day_share_pct: snapshot.best_day_share_pct,
+    consistency_rule_pct: snapshot.consistency_rule_pct,
+    consistency_ok: snapshot.consistency_ok,
     buffer_amount: snapshot.buffer_amount,
     buffer_satisfied: snapshot.buffer_satisfied,
     withdrawable_profit: snapshot.withdrawable_profit,
@@ -813,6 +818,10 @@ export async function evaluateAccountRisk({
     account.profit_target_progress_pct !== updated.profit_target_progress_pct ||
     account.trading_days_done !== updated.trading_days_done ||
     account.profitable_days_done !== updated.profitable_days_done ||
+    account.best_day_profit !== updated.best_day_profit ||
+    account.best_day_share_pct !== updated.best_day_share_pct ||
+    account.consistency_rule_pct !== updated.consistency_rule_pct ||
+    account.consistency_ok !== updated.consistency_ok ||
     account.buffer_amount !== updated.buffer_amount ||
     account.buffer_satisfied !== updated.buffer_satisfied ||
     account.withdrawable_profit !== updated.withdrawable_profit ||

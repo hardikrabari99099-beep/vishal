@@ -94,7 +94,7 @@ function resolveImage(url, idx) {
  */
 export default function OurAwards({ className = "" }) {
   const { settings } = useSettings();
-  const [marqueeRef, offscreenPaused] = useOffscreenPause();
+  const [marqueeRef, offscreenPaused] = useOffscreenPause("320px 0px", true);
   const [hoverPaused, setHoverPaused] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
   const galleryEnabled = settings.gallery?.enabled !== false;

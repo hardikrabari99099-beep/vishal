@@ -13,7 +13,7 @@ export default function WeeklyHighestPayout({ initialRows } = {}) {
   const [rows, setRows] = useState(() =>
     Array.isArray(initialRows) ? initialRows : cachedWeeklyPayouts || [],
   );
-  const [marqueeRef, marqueePaused] = useOffscreenPause();
+  const [marqueeRef, marqueePaused] = useOffscreenPause("320px 0px", true);
   useEffect(() => {
     let alive = true;
     const hasInitial = Array.isArray(initialRows);

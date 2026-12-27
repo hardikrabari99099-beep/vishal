@@ -1,26 +1,56 @@
-// @lovable.dev/vite-tanstack-config already includes the following — do NOT add them manually
-// or the app will break with duplicate plugins:
-//   - TanStack devtools (dev-only, first), tanstackStart, viteReact, tailwindcss, tsConfigPaths,
-//     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
-//     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
-// You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { fileURLToPath, URL } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
+import { nitro } from "nitro/vite";
+import { defineConfig } from "vite";
 
-export default defineConfig({
-  // Use Nitro's node-server preset so `vite build` outputs `.output/server/index.mjs`
-  // and `vite dev` runs directly on Node.js port 3000 without Netlify local DB emulation.
-  nitro: {
-    preset: "node-server",
-    compressPublicAssets: { gzip: true, brotli: true },
-  },
-  plugins: [],
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
-  },
-  vite: {
+const SRC_DIR = fileURLToPath(new URL("./src", import.meta.url));
+
+// Server-side & heavy browser-only packages listed in package.json "dependencies".
+// Externalizing them keeps Nitro/Rolldown from parsing and bundling thousands of
+// node_modules files during `vite build`, dramatically cutting build RAM and time.
+// Node resolves them directly from node_modules/ at runtime (present on Render).
+const SSR_EXTERNAL_PACKAGES = [
+  "@google/genai",
+  "@lovable.dev/ai-gateway",
+  "@netlify/blobs",
+  "@supabase/server",
+  "@supabase/supabase-js",
+  "axios",
+  "firebase",
+  "jsqr",
+  "lightweight-charts",
+  "lucide-react",
+  "nodemailer",
+  "qrcode",
+  "qrcode.react",
+  "razorpay",
+  "recharts",
+  "three",
+  "ws",
+];
+
+const EXTERNAL_RE = new RegExp(
+  `^(?:${SSR_EXTERNAL_PACKAGES.map((p) =>
+    p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  ).join("|")})(?:/|$)`,
+);
+
+export default defineConfig(({ command }) => {
+  const isBuild = command === "build";
+  const disableHmr = process.env["DISABLE_HMR"] === "true";
+
+  return {
+    css: {
+      transformer: "lightningcss",
+    },
     resolve: {
+      // Native Vite 8 tsconfig path resolution replaces vite-tsconfig-paths plugin.
+      tsconfigPaths: true,
+      alias: {
+        "@": SRC_DIR,
+      },
       dedupe: [
         "react",
         "react-dom",
@@ -37,6 +67,45 @@ export default defineConfig({
         "use-sync-external-store/shim",
       ],
     },
+    plugins: [
+      tailwindcss(),
+      tanstackStart({
+        server: { entry: "server" },
+        importProtection: {
+          behavior: "error",
+          client: {
+            files: ["**/server/**"],
+            specifiers: ["server-only"],
+          },
+        },
+      }),
+      ...(isBuild
+        ? [
+            nitro({
+              preset: "node-server",
+              // Skip build-time Brotli/Gzip asset pre-compression to prevent large RAM spikes on Render Free (512 MB).
+              // Render's edge compresses static assets and src/server.ts handles SSR gzip dynamically.
+              compressPublicAssets: false,
+              sourcemap: false,
+              minify: false,
+              noExternals: false,
+              rolldownConfig: {
+                external: EXTERNAL_RE,
+              },
+            }),
+          ]
+        : []),
+      viteReact(),
+    ],
+    build: {
+      sourcemap: false,
+      // Avoid gzip-compressing every emitted bundle solely for console size reporting.
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 1200,
+    },
+    ssr: {
+      external: SSR_EXTERNAL_PACKAGES,
+    },
     optimizeDeps: {
       include: [
         "react",
@@ -49,7 +118,6 @@ export default defineConfig({
         "@tanstack/react-router",
         "@tanstack/react-router/ssr/client",
         "@tanstack/react-store",
-        "@tanstack/react-router > @tanstack/react-store",
         "@tanstack/router-core",
         "@tanstack/router-core/ssr/client",
         "@tanstack/router-core/isServer",
@@ -57,66 +125,15 @@ export default defineConfig({
         "@tanstack/query-core",
         "seroval",
         "axios",
-        "class-variance-authority",
         "clsx",
-        "cmdk",
-        "date-fns",
-        "embla-carousel-react",
-        "firebase/app",
-        "firebase/auth",
-        "firebase/firestore",
-        "input-otp",
-        "jsqr",
-        "lightweight-charts",
         "lucide-react",
-        "qrcode",
-        "qrcode.react",
-        "@radix-ui/react-accordion",
-        "@radix-ui/react-alert-dialog",
-        "@radix-ui/react-aspect-ratio",
-        "@radix-ui/react-avatar",
-        "@radix-ui/react-checkbox",
-        "@radix-ui/react-collapsible",
-        "@radix-ui/react-context-menu",
-        "@radix-ui/react-dialog",
-        "@radix-ui/react-dropdown-menu",
-        "@radix-ui/react-hover-card",
-        "@radix-ui/react-label",
-        "@radix-ui/react-menubar",
-        "@radix-ui/react-navigation-menu",
-        "@radix-ui/react-popover",
-        "@radix-ui/react-progress",
-        "@radix-ui/react-radio-group",
-        "@radix-ui/react-scroll-area",
-        "@radix-ui/react-select",
-        "@radix-ui/react-separator",
-        "@radix-ui/react-slider",
-        "@radix-ui/react-slot",
-        "@radix-ui/react-switch",
-        "@radix-ui/react-tabs",
-        "@radix-ui/react-toggle",
-        "@radix-ui/react-toggle-group",
-        "@radix-ui/react-tooltip",
-        "react-day-picker",
-        "react-hook-form",
-        "@hookform/resolvers",
-        "@hookform/resolvers/zod",
-        "react-resizable-panels",
-        "recharts",
         "sonner",
-        "@supabase/supabase-js",
         "tailwind-merge",
-        "vaul",
-        "zod",
-        "three",
-        "@react-three/fiber",
-        "@react-three/drei",
       ],
       exclude: [
         "@google/genai",
         "@lovable.dev/ai-gateway",
         "@netlify/blobs",
-        "@netlify/database",
         "@supabase/server",
         "@supabase/server/core",
         "drizzle-orm",
@@ -125,13 +142,14 @@ export default defineConfig({
         "razorpay",
         "ws",
       ],
+      ignoreOutdatedRequests: true,
     },
     server: {
       host: "0.0.0.0",
       port: 3000,
       allowedHosts: true,
-      hmr: process.env["DISABLE_HMR"] !== "true",
-      watch: process.env["DISABLE_HMR"] === "true" ? null : {},
+      hmr: !disableHmr,
+      watch: disableHmr ? null : {},
     },
-  },
+  };
 });

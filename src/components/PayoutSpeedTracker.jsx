@@ -155,7 +155,7 @@ export default function PayoutSpeedTracker({
   );
   const [sizeFilter, setSizeFilter] = useState("All");
   const [railFilter, setRailFilter] = useState("All");
-  const [marqueeRef, marqueePaused] = useOffscreenPause();
+  const [marqueeRef, marqueePaused] = useOffscreenPause("320px 0px", true);
 
   useEffect(() => {
     if (hasInitialWeekly) return undefined;

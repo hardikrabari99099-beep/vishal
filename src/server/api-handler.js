@@ -9,8 +9,9 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
-import QRCode from "qrcode";
+import os from "node:os";
+import path, { join as pathJoin } from "node:path";
+import { Readable } from "node:stream";
 import firebaseConfig from "../../firebase-applet-config.json";
 import { DEFAULT_SETTINGS } from "../lib/default-settings";
 import { DEFAULT_PLANS } from "../lib/default-plans";
@@ -22,6 +23,7 @@ import {
   getAccountProductType,
   getIstDateKey,
   isClassicProduct,
+  normalizeConsistencyRulePct,
   normalizeFundingProductsConfig,
   resolveFundingProductSelection,
 } from "../lib/funding-products";
@@ -1349,17 +1351,26 @@ function markRzpQrFeatureDisabled(keyId, errText) {
   }
 }
 
+let _qrCodeModPromise = null;
+async function getQrCode() {
+  if (!_qrCodeModPromise) {
+    _qrCodeModPromise = import("qrcode").then((m) => m.default || m);
+  }
+  return _qrCodeModPromise;
+}
+
 async function generateFastQrDataUrl(upiString) {
   const key = str(upiString);
   const cached = upiQrDataUrlCache.get(key);
   if (cached) return cached;
+  const QRCode = await getQrCode();
   const dataUrl = await QRCode.toDataURL(key, {
     width: QR_IMG_WIDTH,
     margin: 2,
     errorCorrectionLevel: "M",
     color: { dark: "#0b0d10", light: "#ffffff" },
   });
-  setBoundedMap(upiQrDataUrlCache, key, dataUrl, 128);
+  setBoundedMap(upiQrDataUrlCache, key, dataUrl, 48);
   return dataUrl;
 }
 
@@ -6261,13 +6272,52 @@ async function route(request, path) {
         isClassicProduct(upd) ? 1 : 0,
         num(b.profit_target_pct),
       );
-    if (b.max_loss_limit != null)
-      upd.max_loss_limit = Math.max(1, Math.min(50, num(b.max_loss_limit)));
+    if (b.max_loss_limit != null && Number.isFinite(Number(b.max_loss_limit))) {
+      const nextMax = Math.max(0.5, Math.min(50, num(b.max_loss_limit)));
+      upd.max_loss_limit = nextMax;
+      if (getAccountProductType(upd) === PRODUCT_TYPES.INSTANT) {
+        upd.trailing_drawdown_pct = nextMax;
+      } else if (
+        getAccountProductType(upd) === PRODUCT_TYPES.ONE_STEP ||
+        getAccountProductType(upd) === PRODUCT_TYPES.ONE_STEP_FUNDED
+      ) {
+        upd.overall_loss_limit_pct = nextMax;
+      }
+    }
+    if (
+      b.trailing_drawdown_pct != null &&
+      Number.isFinite(Number(b.trailing_drawdown_pct))
+    ) {
+      const nextTrail = Math.max(
+        0.5,
+        Math.min(50, num(b.trailing_drawdown_pct)),
+      );
+      upd.trailing_drawdown_pct = nextTrail;
+      if (getAccountProductType(upd) === PRODUCT_TYPES.INSTANT) {
+        upd.max_loss_limit = nextTrail;
+      }
+    }
+    if (
+      b.drawdown_mode != null &&
+      ["intraday", "eod"].includes(String(b.drawdown_mode).toLowerCase()) &&
+      getAccountProductType(upd) === PRODUCT_TYPES.INSTANT
+    ) {
+      upd.drawdown_mode = String(b.drawdown_mode).toLowerCase();
+    }
+    if (b.buffer_pct != null && Number.isFinite(Number(b.buffer_pct))) {
+      upd.buffer_pct = Math.max(0, Math.min(25, num(b.buffer_pct)));
+    }
     if (b.daily_loss_limit_pct != null)
       upd.daily_loss_limit_pct = Math.max(
         0.5,
         Math.min(25, num(b.daily_loss_limit_pct)),
       );
+    if (b.consistency_rule_pct != null) {
+      upd.consistency_rule_pct = normalizeConsistencyRulePct(
+        b.consistency_rule_pct,
+        100,
+      );
+    }
     if (b.min_trading_days != null)
       upd.min_trading_days = Math.max(0, int(b.min_trading_days));
     if (b.total_trading_days != null)
@@ -6291,6 +6341,9 @@ async function route(request, path) {
       upd.trading_days_done = Math.max(0, int(b.trading_days_done));
     if (b.days_elapsed != null)
       upd.days_elapsed = Math.max(0, int(b.days_elapsed));
+    if (typeof b.custom_rules_override === "boolean") {
+      upd.custom_rules_override = b.custom_rules_override;
+    }
     if (b.status) {
       upd.trading_enabled = !["Failed", "Passed", "Completed"].includes(
         upd.status,
@@ -7083,88 +7136,249 @@ async function route(request, path) {
       /\.(?:mp4|m4v|webm|mov|jpg|jpeg|png|webp)$/i,
       "",
     );
-    let asset = null;
-    try {
-      asset = await db.get("media_assets", assetId);
-    } catch {
-      asset = null;
-    }
-    if (!asset) {
-      asset = readLocalMediaAsset(assetId);
-    }
-    if (!asset && isNetlifyRuntime()) {
-      const { getStore } = await import("@netlify/blobs");
-      const blob = await getStore({
-        name: "review-media",
-        consistency: "strong",
-      }).get(assetId, { type: "arrayBuffer" });
-      if (blob) {
-        const ext = str(p.filename).split(".").pop()?.toLowerCase() || "mp4";
-        asset = {
-          data_base64: Buffer.from(blob).toString("base64"),
-          content_type: MEDIA_EXT_TO_MIME[ext] || "video/mp4",
-        };
-      }
-    }
-    if (!asset || !asset.data_base64) fail(404, "Media not found");
-    const mediaCache =
+    const safeAssetId = assetId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 96);
+    const diskCacheDir = pathJoin(os.tmpdir(), "indifunded-media-cache");
+    const DISK_CACHE_MAX_BYTES = 150 * 1024 * 1024;
+    const RAM_CACHE_MAX_ITEM_BYTES = 512 * 1024;
+    const RAM_CACHE_MAX_BYTES = 4 * 1024 * 1024;
+
+    const mediaMetaCache =
+      globalThis.__indifundedMediaMetaCache ||
+      (globalThis.__indifundedMediaMetaCache = new Map());
+    const mediaRamCache =
       globalThis.__indifundedMediaBufferCache ||
       (globalThis.__indifundedMediaBufferCache = new Map());
-    const cacheKey = `${assetId}:${asset.data_base64.length}`;
-    let buf = mediaCache.get(cacheKey);
-    if (!buf) {
-      buf = Buffer.from(asset.data_base64, "base64");
-      if (mediaCache.size >= 8) {
-        const oldestKey = mediaCache.keys().next().value;
-        if (oldestKey !== undefined) mediaCache.delete(oldestKey);
+
+    const ensureDiskCacheDir = () => {
+      try {
+        if (!fs.existsSync(diskCacheDir)) {
+          fs.mkdirSync(diskCacheDir, { recursive: true });
+        }
+      } catch {
+        // ignore mkdir errors
       }
-      mediaCache.set(cacheKey, buf);
+    };
+
+    const pruneDiskCache = () => {
+      try {
+        const files = fs
+          .readdirSync(diskCacheDir)
+          .map((name) => {
+            const fp = pathJoin(diskCacheDir, name);
+            try {
+              const st = fs.statSync(fp);
+              return { fp, size: st.size, mtimeMs: st.mtimeMs };
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean);
+        let total = files.reduce((s, f) => s + f.size, 0);
+        if (total <= DISK_CACHE_MAX_BYTES) return;
+        files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+        for (const f of files) {
+          if (total <= DISK_CACHE_MAX_BYTES * 0.8) break;
+          try {
+            fs.unlinkSync(f.fp);
+            total -= f.size;
+          } catch {
+            // ignore unlink errors
+          }
+        }
+      } catch {
+        // ignore prune errors
+      }
+    };
+
+    const putRamCache = (key, buf) => {
+      if (buf.length > RAM_CACHE_MAX_ITEM_BYTES) return;
+      let totalBytes = 0;
+      for (const v of mediaRamCache.values()) totalBytes += v.length;
+      while (
+        mediaRamCache.size > 0 &&
+        totalBytes + buf.length > RAM_CACHE_MAX_BYTES
+      ) {
+        const oldestKey = mediaRamCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldest = mediaRamCache.get(oldestKey);
+        if (oldest) totalBytes -= oldest.length;
+        mediaRamCache.delete(oldestKey);
+      }
+      mediaRamCache.set(key, buf);
+    };
+
+    // Fast path: serve already-cached media metadata + disk/RAM file WITHOUT hitting Supabase!
+    let meta = mediaMetaCache.get(safeAssetId);
+    if (meta && !fs.existsSync(meta.filePath) && !mediaRamCache.has(meta.key)) {
+      mediaMetaCache.delete(safeAssetId);
+      meta = null;
     }
-    const total = buf.length;
-    const range = request.headers.get("range");
-    const mime =
-      normalizeMediaMime(asset.content_type, p.filename) || "video/mp4";
+
+    if (!meta) {
+      let asset = null;
+      try {
+        asset = await db.get("media_assets", assetId);
+      } catch {
+        asset = null;
+      }
+      if (!asset) {
+        asset = readLocalMediaAsset(assetId);
+      }
+      if (!asset && isNetlifyRuntime()) {
+        const { getStore } = await import("@netlify/blobs");
+        const blob = await getStore({
+          name: "review-media",
+          consistency: "strong",
+        }).get(assetId, { type: "arrayBuffer" });
+        if (blob) {
+          const ext = str(p.filename).split(".").pop()?.toLowerCase() || "mp4";
+          asset = {
+            data_base64: Buffer.from(blob).toString("base64"),
+            content_type: MEDIA_EXT_TO_MIME[ext] || "video/mp4",
+          };
+        }
+      }
+      if (!asset || !asset.data_base64) fail(404, "Media not found");
+
+      const mime =
+        normalizeMediaMime(asset.content_type, p.filename) || "video/mp4";
+      const key = `${safeAssetId}-${asset.data_base64.length}`;
+      const filePath = pathJoin(diskCacheDir, `${key}.bin`);
+      let total = 0;
+
+      if (fs.existsSync(filePath)) {
+        try {
+          total = fs.statSync(filePath).size;
+        } catch {
+          total = 0;
+        }
+      }
+
+      if (!total) {
+        const buf = Buffer.from(asset.data_base64, "base64");
+        total = buf.length;
+        if (total <= RAM_CACHE_MAX_ITEM_BYTES) {
+          putRamCache(key, buf);
+        }
+        try {
+          ensureDiskCacheDir();
+          const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+          fs.writeFileSync(tmpPath, buf);
+          fs.renameSync(tmpPath, filePath);
+          pruneDiskCache();
+        } catch {
+          // If disk write fails, keep buffer in RAM cache for this request fallback
+          if (!mediaRamCache.has(key)) putRamCache(key, buf);
+          if (!fs.existsSync(filePath)) {
+            const fallbackHeaders = {
+              "content-type": mime,
+              "accept-ranges": "bytes",
+              "content-length": String(total),
+              "cache-control": "public, max-age=31536000, immutable",
+              etag: `W/"${key}"`,
+            };
+            if (method === "HEAD") {
+              return new Response(null, {
+                status: 200,
+                headers: fallbackHeaders,
+              });
+            }
+            const range = request.headers.get("range");
+            if (range) {
+              const m = range.match(/bytes=(\d+)-(\d*)/);
+              if (m) {
+                const start = Math.min(total - 1, Number(m[1]) || 0);
+                const maxChunk = start === 0 ? 512 * 1024 : 1024 * 1024;
+                const end = Math.min(
+                  total - 1,
+                  start + maxChunk - 1,
+                  m[2] ? Number(m[2]) : total - 1,
+                );
+                const chunk = buf.subarray(start, end + 1);
+                return new Response(chunk, {
+                  status: 206,
+                  headers: {
+                    ...fallbackHeaders,
+                    "content-range": `bytes ${start}-${end}/${total}`,
+                    "content-length": String(chunk.length),
+                  },
+                });
+              }
+            }
+            return new Response(buf, { status: 200, headers: fallbackHeaders });
+          }
+        }
+      }
+
+      meta = { key, filePath, total, mime };
+      if (mediaMetaCache.size >= 120) {
+        const oldest = mediaMetaCache.keys().next().value;
+        if (oldest !== undefined) mediaMetaCache.delete(oldest);
+      }
+      mediaMetaCache.set(safeAssetId, meta);
+    }
+
+    const { key, filePath, total, mime } = meta;
+    const etag = `W/"${key}"`;
+    const baseHeaders = {
+      "content-type": mime,
+      "accept-ranges": "bytes",
+      "cache-control": "public, max-age=31536000, immutable",
+      etag,
+    };
+
+    if (request.headers.get("if-none-match") === etag) {
+      return new Response(null, { status: 304, headers: baseHeaders });
+    }
     if (method === "HEAD") {
       return new Response(null, {
         status: 200,
-        headers: {
-          "content-type": mime,
-          "accept-ranges": "bytes",
-          "content-length": String(total),
-          "cache-control": "public, max-age=31536000, immutable",
-        },
+        headers: { ...baseHeaders, "content-length": String(total) },
       });
     }
+
+    const ramBuf = mediaRamCache.get(key);
+    const range = request.headers.get("range");
     if (range) {
       const m = range.match(/bytes=(\d+)-(\d*)/);
       if (m) {
         const start = Math.min(total - 1, Number(m[1]) || 0);
+        // Snappy 512 KB initial chunk for instant video start, 1 MB thereafter
+        const maxChunk = start === 0 ? 512 * 1024 : 1024 * 1024;
         const end = Math.min(
           total - 1,
-          start + 2 * 1024 * 1024 - 1,
+          start + maxChunk - 1,
           m[2] ? Number(m[2]) : total - 1,
         );
-        const chunk = buf.subarray(start, end + 1);
-        return new Response(chunk, {
-          status: 206,
-          headers: {
-            "content-type": mime,
-            "content-range": `bytes ${start}-${end}/${total}`,
-            "accept-ranges": "bytes",
-            "content-length": String(chunk.length),
-            "cache-control": "public, max-age=31536000, immutable",
-          },
-        });
+        const chunkLen = end - start + 1;
+        const rangeHeaders = {
+          ...baseHeaders,
+          "content-range": `bytes ${start}-${end}/${total}`,
+          "content-length": String(chunkLen),
+        };
+        if (ramBuf) {
+          return new Response(ramBuf.subarray(start, end + 1), {
+            status: 206,
+            headers: rangeHeaders,
+          });
+        }
+        const stream = Readable.toWeb(
+          fs.createReadStream(filePath, { start, end }),
+        );
+        return new Response(stream, { status: 206, headers: rangeHeaders });
       }
     }
-    return new Response(buf, {
+
+    if (ramBuf) {
+      return new Response(ramBuf, {
+        status: 200,
+        headers: { ...baseHeaders, "content-length": String(total) },
+      });
+    }
+    const stream = Readable.toWeb(fs.createReadStream(filePath));
+    return new Response(stream, {
       status: 200,
-      headers: {
-        "content-type": mime,
-        "accept-ranges": "bytes",
-        "content-length": String(total),
-        "cache-control": "public, max-age=31536000, immutable",
-      },
+      headers: { ...baseHeaders, "content-length": String(total) },
     });
   }
 
@@ -7584,7 +7798,7 @@ async function route(request, path) {
       const er = { ...DEFAULT_SETTINGS.evaluation_risk, ...b.evaluation_risk };
       const allAccts = await db.all("trader_accounts");
       for (const acct of allAccts) {
-        if (!isClassicProduct(acct)) continue;
+        if (!isClassicProduct(acct) || acct.custom_rules_override) continue;
         await db.put("trader_accounts", {
           ...acct,
           profit_target_pct: num(er.profit_target_pct, 8),
@@ -7595,6 +7809,10 @@ async function route(request, path) {
           trades_per_day: int(er.trades_per_day, 5),
           profit_accuracy_pct: num(er.profit_accuracy_pct, 70),
           profit_split: int(er.profit_split, 70),
+          consistency_rule_pct: normalizeConsistencyRulePct(
+            er.consistency_rule_pct,
+            100,
+          ),
           updated_at: now(),
         });
       }
@@ -7741,7 +7959,7 @@ async function route(request, path) {
       };
       const allAccts = await db.all("trader_accounts");
       for (const acct of allAccts) {
-        if (!isClassicProduct(acct)) continue;
+        if (!isClassicProduct(acct) || acct.custom_rules_override) continue;
         await db.put("trader_accounts", {
           ...acct,
           profit_target_pct: num(er.profit_target_pct, 8),
@@ -7752,6 +7970,10 @@ async function route(request, path) {
           trades_per_day: int(er.trades_per_day, 5),
           profit_accuracy_pct: num(er.profit_accuracy_pct, 70),
           profit_split: int(er.profit_split, 70),
+          consistency_rule_pct: normalizeConsistencyRulePct(
+            er.consistency_rule_pct,
+            100,
+          ),
           updated_at: now(),
         });
       }
@@ -7903,7 +8125,7 @@ async function route(request, path) {
           ...rev.settings_snapshot.evaluation_risk,
         };
         for (const acct of await db.all("trader_accounts")) {
-          if (!isClassicProduct(acct)) continue;
+          if (!isClassicProduct(acct) || acct.custom_rules_override) continue;
           await db.put("trader_accounts", {
             ...acct,
             profit_target_pct: num(er.profit_target_pct, 8),
@@ -7914,6 +8136,10 @@ async function route(request, path) {
             trades_per_day: int(er.trades_per_day, 5),
             profit_accuracy_pct: num(er.profit_accuracy_pct, 70),
             profit_split: int(er.profit_split, 70),
+            consistency_rule_pct: normalizeConsistencyRulePct(
+              er.consistency_rule_pct,
+              100,
+            ),
             updated_at: now(),
           });
         }
@@ -8003,6 +8229,44 @@ async function route(request, path) {
       updated_at: now(),
     });
     await db.put("settings", merged);
+    const instantConsistencyChanged =
+      b.instant_funding &&
+      Object.prototype.hasOwnProperty.call(
+        b.instant_funding,
+        "consistency_rule_pct",
+      );
+    const oneStepConsistencyChanged =
+      b.one_step &&
+      Object.prototype.hasOwnProperty.call(b.one_step, "consistency_rule_pct");
+    if (instantConsistencyChanged || oneStepConsistencyChanged) {
+      const allAccts = await db.all("trader_accounts");
+      for (const acct of allAccts) {
+        if (
+          ["Failed", "Passed"].includes(String(acct.status || "")) ||
+          acct.custom_rules_override
+        ) {
+          continue;
+        }
+        const pType = getAccountProductType(acct);
+        if (instantConsistencyChanged && pType === PRODUCT_TYPES.INSTANT) {
+          await db.put("trader_accounts", {
+            ...acct,
+            consistency_rule_pct: merged.instant_funding.consistency_rule_pct,
+            updated_at: now(),
+          });
+        } else if (
+          oneStepConsistencyChanged &&
+          (pType === PRODUCT_TYPES.ONE_STEP ||
+            pType === PRODUCT_TYPES.ONE_STEP_FUNDED)
+        ) {
+          await db.put("trader_accounts", {
+            ...acct,
+            consistency_rule_pct: merged.one_step.consistency_rule_pct,
+            updated_at: now(),
+          });
+        }
+      }
+    }
     bumpSync("funding_products");
     return json(merged);
   }
@@ -8406,12 +8670,14 @@ async function route(request, path) {
         rawImg.slice("data:image/png;base64,".length),
         "base64",
       );
-      setBoundedMap(
-        rzpProxyPngCache,
-        p.id,
-        { buffer: buf, contentType: "image/png" },
-        64,
-      );
+      if (buf.length <= 256 * 1024) {
+        setBoundedMap(
+          rzpProxyPngCache,
+          p.id,
+          { buffer: buf, contentType: "image/png" },
+          24,
+        );
+      }
       return new Response(buf, {
         status: 200,
         headers: {
@@ -8423,12 +8689,14 @@ async function route(request, path) {
     if (isAllowedRazorpayImageUrl(rawImg)) {
       const fetched = await fetchRazorpayQrImageSafely(rawImg);
       if (fetched.kind === "image") {
-        setBoundedMap(
-          rzpProxyPngCache,
-          p.id,
-          { buffer: fetched.buffer, contentType: fetched.contentType },
-          64,
-        );
+        if (fetched.buffer.length <= 256 * 1024) {
+          setBoundedMap(
+            rzpProxyPngCache,
+            p.id,
+            { buffer: fetched.buffer, contentType: fetched.contentType },
+            24,
+          );
+        }
         return new Response(fetched.buffer, {
           status: 200,
           headers: {
@@ -8447,6 +8715,7 @@ async function route(request, path) {
             })
             .catch(() => null);
         }
+        const QRCode = await getQrCode();
         const png = await QRCode.toBuffer(fetched.upiLink, {
           width: QR_IMG_WIDTH,
           margin: 2,
@@ -8457,7 +8726,7 @@ async function route(request, path) {
           rzpProxyPngCache,
           p.id,
           { buffer: png, contentType: "image/png" },
-          64,
+          24,
         );
         return new Response(png, {
           status: 200,
@@ -8469,6 +8738,7 @@ async function route(request, path) {
       }
     }
     if (order.upi_link) {
+      const QRCode = await getQrCode();
       const png = await QRCode.toBuffer(str(order.upi_link), {
         width: QR_IMG_WIDTH,
         margin: 2,
@@ -8479,7 +8749,7 @@ async function route(request, path) {
         rzpProxyPngCache,
         p.id,
         { buffer: png, contentType: "image/png" },
-        64,
+        24,
       );
       return new Response(png, {
         status: 200,
@@ -8497,6 +8767,7 @@ async function route(request, path) {
       amount: order.amount,
       note: `IndiFunded ${order.plan_name || "Challenge"}`,
     });
+    const QRCode = await getQrCode();
     const fallbackPng = await QRCode.toBuffer(upiLink, {
       width: QR_IMG_WIDTH,
       margin: 2,
@@ -8507,7 +8778,7 @@ async function route(request, path) {
       rzpProxyPngCache,
       p.id,
       { buffer: fallbackPng, contentType: "image/png" },
-      64,
+      24,
     );
     return new Response(fallbackPng, {
       status: 200,

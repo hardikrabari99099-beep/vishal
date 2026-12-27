@@ -45,6 +45,7 @@ import { toast } from "sonner";
 import {
   DEFAULT_FUNDING_PRODUCTS,
   PRODUCT_TYPES,
+  getAccountProductType,
   normalizeFundingProductsConfig,
 } from "../../lib/funding-products";
 import {
@@ -4457,6 +4458,9 @@ export function AdminUsers() {
     profit_target_pct: 8,
     max_loss_limit: 20,
     daily_loss_limit_pct: 5,
+    consistency_rule_pct: 100,
+    buffer_pct: 3,
+    drawdown_mode: "intraday",
     min_trading_days: 10,
     total_trading_days: 30,
     trades_per_day: 5,
@@ -4484,6 +4488,12 @@ export function AdminUsers() {
       profit_target_pct: acct.profit_target_pct ?? 8,
       max_loss_limit: acct.max_loss_limit ?? 20,
       daily_loss_limit_pct: acct.daily_loss_limit_pct ?? 5,
+      consistency_rule_pct: acct.consistency_rule_pct ?? 100,
+      buffer_pct: acct.buffer_pct ?? 3,
+      drawdown_mode:
+        String(acct.drawdown_mode || "intraday").toLowerCase() === "eod"
+          ? "eod"
+          : "intraday",
       min_trading_days: acct.min_trading_days ?? 10,
       total_trading_days: acct.total_trading_days ?? 30,
       trades_per_day: acct.trades_per_day ?? 5,
@@ -4705,17 +4715,35 @@ export function AdminUsers() {
     }
     setSaving(true);
     try {
+      const rawConsistency = Number(evalForm.consistency_rule_pct);
+      const consistencyVal =
+        !Number.isFinite(rawConsistency) || rawConsistency <= 0
+          ? 100
+          : Math.max(1, Math.min(100, Math.round(rawConsistency)));
+      const selectedAcctObj = ledger?.accounts?.find(
+        (a) => a.id === evalForm.account_id,
+      );
       const payload = {
         status: evalForm.status,
         profit_target_pct: Number(evalForm.profit_target_pct),
         max_loss_limit: Number(evalForm.max_loss_limit),
         daily_loss_limit_pct: Number(evalForm.daily_loss_limit_pct),
+        consistency_rule_pct: consistencyVal,
         min_trading_days: Number(evalForm.min_trading_days),
         total_trading_days: Number(evalForm.total_trading_days),
         trades_per_day: Number(evalForm.trades_per_day),
         profit_accuracy_pct: Number(evalForm.profit_accuracy_pct),
         profit_split: Number(evalForm.profit_split),
+        custom_rules_override: true,
       };
+      if (
+        selectedAcctObj &&
+        getAccountProductType(selectedAcctObj) === PRODUCT_TYPES.INSTANT
+      ) {
+        payload.trailing_drawdown_pct = Number(evalForm.max_loss_limit);
+        payload.buffer_pct = Number(evalForm.buffer_pct);
+        payload.drawdown_mode = evalForm.drawdown_mode;
+      }
       if (evalForm.trading_days_done !== "") {
         payload.trading_days_done = Number(evalForm.trading_days_done);
       }
@@ -4723,7 +4751,9 @@ export function AdminUsers() {
         payload.days_elapsed = Number(evalForm.days_elapsed);
       }
       await api.patch(`/admin/accounts/${evalForm.account_id}`, payload);
-      toast.success("Account evaluation & risk rules updated");
+      toast.success(
+        "Custom rules saved for this trader (protected from global updates)",
+      );
       await refreshLedger(fundingUser.id);
     } catch (err) {
       toast.error(
@@ -6462,6 +6492,76 @@ export function AdminUsers() {
                             className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2 font-mono"
                           />
                         </div>
+                        <div>
+                          <Label>Consistency Rule (%)</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="1"
+                            value={evalForm.consistency_rule_pct}
+                            onChange={(e) =>
+                              setEvalForm({
+                                ...evalForm,
+                                consistency_rule_pct: e.target.value,
+                              })
+                            }
+                            className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2 font-mono"
+                            data-testid="admin-user-consistency-pct"
+                          />
+                          <div className="text-[10px] text-[var(--muted-2)] mt-1">
+                            0 or 100 = Off (no cap)
+                          </div>
+                        </div>
+                        {(() => {
+                          const acctObj = ledger.accounts.find(
+                            (a) => a.id === evalForm.account_id,
+                          );
+                          const isInst =
+                            acctObj &&
+                            getAccountProductType(acctObj) ===
+                              PRODUCT_TYPES.INSTANT;
+                          if (!isInst) return null;
+                          return (
+                            <>
+                              <div>
+                                <Label>Drawdown Mode</Label>
+                                <select
+                                  value={evalForm.drawdown_mode}
+                                  onChange={(e) =>
+                                    setEvalForm({
+                                      ...evalForm,
+                                      drawdown_mode: e.target.value,
+                                    })
+                                  }
+                                  className="input-dark mt-2 text-xs font-mono"
+                                >
+                                  <option value="intraday">
+                                    Intraday Trailing
+                                  </option>
+                                  <option value="eod">EOD Trailing</option>
+                                </select>
+                              </div>
+                              <div>
+                                <Label>Profit Buffer (%)</Label>
+                                <Input
+                                  type="number"
+                                  step="0.5"
+                                  min="0"
+                                  max="25"
+                                  value={evalForm.buffer_pct}
+                                  onChange={(e) =>
+                                    setEvalForm({
+                                      ...evalForm,
+                                      buffer_pct: +e.target.value,
+                                    })
+                                  }
+                                  className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2 font-mono"
+                                />
+                              </div>
+                            </>
+                          );
+                        })()}
                         <div>
                           <Label>Days Done (override)</Label>
                           <Input

@@ -6,7 +6,7 @@ services:
     name: indifunded
     runtime: node
     region: singapore          # closest Render region to India
-    plan: starter              # the free plan "sleeps" and would interrupt payments/webhooks
+    plan: free                 # Render Free (512 MB RAM); sleeps after idle periods
     buildCommand: npx --yes bun@1 install --frozen-lockfile && npx --yes bun@1 run build:render
     startCommand: npm run start:render
     healthCheckPath: /api/health
@@ -16,6 +16,12 @@ services:
         value: "22"
       - key: NODE_ENV
         value: production
+      - key: NODE_OPTIONS
+        value: "--max-old-space-size=384"
+      - key: UV_THREADPOOL_SIZE
+        value: "2"
+      - key: WEB_CONCURRENCY
+        value: "1"
       - key: HOST
         value: 0.0.0.0
       # ---- Supabase: public values (safe to be visible) ----

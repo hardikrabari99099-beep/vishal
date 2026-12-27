@@ -274,6 +274,12 @@ export default function UserAccounts() {
               : `Bi-Weekly (${snap.profit_split}% split · every 14d)`,
           ],
           ["Withdrawable share", formatINR(snap.withdrawable_profit)],
+          [
+            "Consistency rule",
+            snap.consistency_enforced
+              ? `Max ${snap.consistency_rule_pct}% best day (now ${snap.best_day_share_pct}% · ${snap.consistency_ok ? "OK" : "Exceeded"})`
+              : "None (no cap)",
+          ],
           ["Max trades per day", tradesPerDayLimit > 0 ? `${tradesPerDayLimit}` : "Unlimited"],
           [
             "Started",
@@ -293,6 +299,12 @@ export default function UserAccounts() {
             ["Max time limit", "No limit (∞)"],
             ["Funded transition", "Automatic upon passing"],
             ["Funded split", `${snap.profit_split}%`],
+            [
+              "Consistency rule",
+              snap.consistency_enforced
+                ? `Max ${snap.consistency_rule_pct}% best day (now ${snap.best_day_share_pct}% · ${snap.consistency_ok ? "OK" : "Exceeded"})`
+                : "None (no cap)",
+            ],
             ["Max trades per day", tradesPerDayLimit > 0 ? `${tradesPerDayLimit}` : "Unlimited"],
             [
               "Started",
@@ -308,6 +320,12 @@ export default function UserAccounts() {
             ["Max daily loss", `${dailyLossPct}% (${formatINR((cap * dailyLossPct) / 100)})`],
             ["Max overall loss", `${maxLossPct}% (${formatINR((cap * maxLossPct) / 100)})`],
             ["Min trading days", minDays > 0 ? `${minDays} days` : "None"],
+            [
+              "Consistency rule",
+              snap.consistency_enforced
+                ? `Max ${snap.consistency_rule_pct}% best day (now ${snap.best_day_share_pct}% · ${snap.consistency_ok ? "OK" : "Exceeded"})`
+                : "None (no cap)",
+            ],
             ["Max trades per day", tradesPerDayLimit > 0 ? `${tradesPerDayLimit}` : "Unlimited"],
             ["Profit split", `${selectedAcct.profit_split ?? snap.profit_split}%`],
             [

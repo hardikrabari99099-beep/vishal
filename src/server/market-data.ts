@@ -868,7 +868,18 @@ function scheduleCorePrewarm(): void {
     "HDFCBANK",
     "TCS",
   ].map((s) => resolveInstrument(s));
+  const MAX_QUOTE_CACHE = 150;
+  const MAX_CANDLE_CACHE = 80;
+  const pruneMap = <K, V>(m: Map<K, V>, max: number) => {
+    while (m.size > max) {
+      const oldest = m.keys().next().value;
+      if (oldest === undefined) break;
+      m.delete(oldest);
+    }
+  };
   const runWarm = () => {
+    pruneMap(quoteCache, MAX_QUOTE_CACHE);
+    pruneMap(candleCache, MAX_CANDLE_CACHE);
     refreshBaseInstruments(core).catch(() => {});
     for (let idx = 0; idx < core.length; idx++) {
       const inst = core[idx]!;

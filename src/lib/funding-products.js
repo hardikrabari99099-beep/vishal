@@ -29,6 +29,7 @@ export const DEFAULT_FUNDING_PRODUCTS = {
     buffer_pct: 3,
     breach_policy: "close_all_and_fail",
     trades_per_day: 0,
+    consistency_rule_pct: 100,
     no_time_limit: true,
     payout_cycles: {
       biweekly: {
@@ -110,6 +111,7 @@ export const DEFAULT_FUNDING_PRODUCTS = {
     auto_activate_funded: true,
     breach_policy: "close_all_and_fail",
     trades_per_day: 0,
+    consistency_rule_pct: 100,
     tiers: [
       {
         size: 100000,
@@ -157,6 +159,17 @@ const n = (v, fb = 0) => {
 };
 
 /**
+ * Normalizes consistency cap percentage (0 or 100 = disabled / no cap; 1–99 = max single-day share %).
+ * @param {any} v
+ * @param {number} [fb]
+ */
+export function normalizeConsistencyRulePct(v, fb = 100) {
+  const raw = n(v, fb);
+  if (raw <= 0) return 100;
+  return Math.max(1, Math.min(100, Math.round(raw)));
+}
+
+/**
  * @typedef {{
  *   size: number;
  *   label: string;
@@ -191,6 +204,7 @@ const n = (v, fb = 0) => {
  *   total_trading_days: number;
  *   no_time_limit: boolean;
  *   trades_per_day: number;
+ *   consistency_rule_pct?: number;
  *   breach_policy: string;
  *   trailing_drawdown_pct?: number;
  *   drawdown_mode?: string;
@@ -285,6 +299,10 @@ export function normalizeFundingProductsConfig(raw) {
     trades_per_day: Math.max(
       0,
       Math.round(n(sInst.trades_per_day, dInst.trades_per_day)),
+    ),
+    consistency_rule_pct: normalizeConsistencyRulePct(
+      sInst.consistency_rule_pct,
+      dInst.consistency_rule_pct,
     ),
     breach_policy: ["close_all_and_fail", "cancel_and_fail"].includes(
       sInst.breach_policy,
@@ -409,6 +427,10 @@ export function normalizeFundingProductsConfig(raw) {
       0,
       Math.round(n(sOne.trades_per_day, dOne.trades_per_day)),
     ),
+    consistency_rule_pct: normalizeConsistencyRulePct(
+      sOne.consistency_rule_pct,
+      dOne.consistency_rule_pct,
+    ),
     breach_policy: ["close_all_and_fail", "cancel_and_fail"].includes(
       sOne.breach_policy,
     )
@@ -485,6 +507,7 @@ export function resolveFundingProductSelection(rawConfig, selection = {}) {
         total_trading_days: 0,
         no_time_limit: true,
         trades_per_day: prod.trades_per_day,
+        consistency_rule_pct: prod.consistency_rule_pct,
         breach_policy: prod.breach_policy,
       },
     };
@@ -523,6 +546,7 @@ export function resolveFundingProductSelection(rawConfig, selection = {}) {
         profit_split: prod.profit_split,
         auto_activate_funded: Boolean(prod.auto_activate_funded),
         trades_per_day: prod.trades_per_day,
+        consistency_rule_pct: prod.consistency_rule_pct,
         breach_policy: prod.breach_policy,
       },
     };
@@ -653,6 +677,7 @@ export function computeAccountRiskSnapshot({
   const profitableDaysDone = [...dayPnlMap.values()].filter(
     (v) => v > 0,
   ).length;
+  const bestDayProfit = +Math.max(0, ...dayPnlMap.values()).toFixed(2);
 
   // Daily starting balance & daily loss
   const storedDay = String(acct.current_trading_day || "");
@@ -802,6 +827,25 @@ export function computeAccountRiskSnapshot({
     100
   ).toFixed(2);
 
+  const consistencyRulePct =
+    productType === PRODUCT_TYPES.CLASSIC
+      ? normalizeConsistencyRulePct(
+          acct.consistency_rule_pct ?? evaluationRisk.consistency_rule_pct,
+          100,
+        )
+      : normalizeConsistencyRulePct(acct.consistency_rule_pct, 100);
+  const consistencyEnforced =
+    consistencyRulePct > 0 && consistencyRulePct < 100;
+  const totalProfitForConsistency = Math.max(closedPnl, netProfit);
+  const bestDaySharePct =
+    totalProfitForConsistency > 0 && bestDayProfit > 0
+      ? Math.round((bestDayProfit / totalProfitForConsistency) * 100)
+      : 0;
+  const consistencyOk =
+    !consistencyEnforced ||
+    totalProfitForConsistency <= 0 ||
+    bestDaySharePct <= consistencyRulePct;
+
   const isFunded =
     String(acct.status || "") === "Funded" || acct.account_type === "Funded";
   const payoutCycle = String(
@@ -814,7 +858,8 @@ export function computeAccountRiskSnapshot({
     isFunded &&
     String(acct.status || "") !== "Failed" &&
     withdrawableProfit > 0 &&
-    bufferSatisfied;
+    bufferSatisfied &&
+    consistencyOk;
 
   const minTradingDays =
     productType === PRODUCT_TYPES.INSTANT
@@ -858,6 +903,11 @@ export function computeAccountRiskSnapshot({
     min_trading_days: minTradingDays,
     trading_days: tradingDaysDone,
     profitable_days: profitableDaysDone,
+    best_day_profit: bestDayProfit,
+    best_day_share_pct: bestDaySharePct,
+    consistency_rule_pct: consistencyRulePct,
+    consistency_enforced: consistencyEnforced,
+    consistency_ok: consistencyOk,
     buffer_pct: bufferPct,
     buffer_amount: bufferAmount,
     buffer_progress_pct: bufferProgressPct,

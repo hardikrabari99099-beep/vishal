@@ -1296,7 +1296,7 @@ export default function Challenges() {
                           src={activeQrSrc}
                           alt="UPI Payment QR Code"
                           loading="eager"
-                          decoding="sync"
+                          decoding="async"
                           fetchPriority="high"
                           onError={() => {
                             if (

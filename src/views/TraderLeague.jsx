@@ -413,7 +413,7 @@ export default function TraderLeague() {
               src={qrOrder.qr_image}
               alt="Trader League UPI QR"
               loading="eager"
-              decoding="sync"
+              decoding="async"
               fetchPriority="high"
               className="w-full max-w-[16rem] sm:max-w-[18rem] aspect-square object-contain mx-auto"
               data-testid="league-qr-img"

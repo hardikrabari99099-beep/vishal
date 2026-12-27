@@ -253,6 +253,7 @@ export const DEFAULT_SETTINGS = {
     trades_per_day: 5,
     profit_accuracy_pct: 70,
     profit_split: 70,
+    consistency_rule_pct: 100,
   },
   // Trust & Transparency — every value and label is managed by the admin (Site Settings → Trust).
   trust: {

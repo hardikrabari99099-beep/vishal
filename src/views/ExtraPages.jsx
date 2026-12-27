@@ -1533,17 +1533,11 @@ export function TraderStories() {
                       <video
                         src={media.url}
                         controls
-                        autoPlay
                         muted
                         loop
                         playsInline
-                        preload="auto"
+                        preload="metadata"
                         suppressHydrationWarning
-                        onLoadedData={(e) => {
-                          e.currentTarget.defaultMuted = true;
-                          e.currentTarget.muted = true;
-                          e.currentTarget.play?.().catch(() => {});
-                        }}
                         className="w-full h-full object-cover"
                       />
                     ) : (
