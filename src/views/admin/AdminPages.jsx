@@ -50,6 +50,7 @@ import {
 } from "../../lib/funding-products";
 import {
   Pencil,
+  Sliders,
   Plus,
   Trash2,
   Package,
@@ -3119,10 +3120,17 @@ export function AdminOrders() {
     }
   };
 
+  const orderStatusLabels = {
+    pending_payment: "Awaiting Payment",
+    pending_verification: "Pending Verification",
+    completed: "Payment Complete",
+    rejected: "Rejected",
+  };
+
   const setStatus = async (id, status) => {
     try {
-      await api.patch(`/orders/${id}/status?status=${status}`);
-      toast.success(`Marked ${status}`);
+      await api.patch(`/orders/${id}/status`, { status });
+      toast.success(`Marked as ${orderStatusLabels[status] || status}`);
       load();
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail));
@@ -3145,17 +3153,17 @@ export function AdminOrders() {
       pending_verification: {
         bg: "rgba(245,182,56,0.15)",
         text: "#ffd166",
-        label: "Pending",
+        label: "Pending Verification",
       },
       pending_payment: {
         bg: "rgba(245,182,56,0.12)",
         text: "#ffd166",
-        label: "Awaiting Pay",
+        label: "Awaiting Payment",
       },
       completed: {
         bg: "rgba(41,211,154,0.15)",
         text: "#29d39a",
-        label: "Verified",
+        label: "Payment Complete",
       },
       rejected: {
         bg: "rgba(255,85,116,0.15)",
@@ -3260,24 +3268,31 @@ export function AdminOrders() {
                         ? "Assign Challenge"
                         : "Verify & Assign"}
                   </button>
-                  {o.status === "pending_verification" && (
-                    <>
-                      <button
-                        onClick={() => setStatus(o.id, "completed")}
-                        className="btn-ghost rounded-full px-3 py-1.5 text-xs mr-2"
-                        data-testid={`order-approve-${o.id}`}
-                      >
-                        Verify Only
-                      </button>
-                      <button
-                        onClick={() => setStatus(o.id, "rejected")}
-                        className="btn-ghost rounded-full px-3 py-1.5 text-xs mr-2 text-[var(--rose)]"
-                        data-testid={`order-reject-${o.id}`}
-                      >
-                        Reject
-                      </button>
-                    </>
+                  {(o.status === "pending_payment" ||
+                    o.status === "pending_verification") && (
+                    <button
+                      type="button"
+                      onClick={() => setStatus(o.id, "completed")}
+                      className="btn-ghost rounded-full px-3 py-1.5 text-xs mr-2 text-[var(--emerald)]"
+                      data-testid={`order-approve-${o.id}`}
+                    >
+                      Payment Complete
+                    </button>
                   )}
+                  <select
+                    aria-label="Change order status"
+                    value={o.status || "pending_payment"}
+                    onChange={(e) => setStatus(o.id, e.target.value)}
+                    data-testid={`order-status-select-${o.id}`}
+                    className="rounded-full px-2.5 py-1.5 text-xs mr-2 bg-[var(--bg-1)] border border-[var(--border)] text-white focus:outline-none"
+                  >
+                    <option value="pending_payment">Awaiting Payment</option>
+                    <option value="pending_verification">
+                      Pending Verification
+                    </option>
+                    <option value="completed">Payment Complete</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
                   <ConfirmDeleteButton
                     onDelete={() => del(o.id)}
                     ariaLabel="Delete order"
@@ -4426,6 +4441,8 @@ export function AdminUsers() {
     plan_name: "",
     starting_capital: 0,
     balance: 0,
+    consistency_rule_pct: 100,
+    initial_consistency_rule_pct: 100,
     note: "",
   });
 
@@ -4786,7 +4803,33 @@ export function AdminUsers() {
     }
   };
 
+  const updateOrderStatus = async (orderId, status) => {
+    if (!fundingUser || !orderId) return;
+    const labels = {
+      pending_payment: "Awaiting Payment",
+      pending_verification: "Pending Verification",
+      completed: "Payment Complete",
+      rejected: "Rejected",
+    };
+    setSaving(true);
+    try {
+      await api.patch(`/orders/${orderId}/status`, { status });
+      toast.success(`Order marked as ${labels[status] || status}`);
+      await refreshLedger(fundingUser.id);
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          "Failed to update order status",
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const startEditAccount = (acct) => {
+    const curConsistency = Number(acct.consistency_rule_pct ?? 100);
     setEditingAcctId(acct.id);
     setAcctEditForm({
       status: acct.status || "Active",
@@ -4794,6 +4837,8 @@ export function AdminUsers() {
       plan_name: acct.plan_name || "",
       starting_capital: Number(acct.starting_capital || 0),
       balance: Number(acct.balance || 0),
+      consistency_rule_pct: curConsistency,
+      initial_consistency_rule_pct: curConsistency,
       note: acct.note || "",
     });
   };
@@ -4801,20 +4846,52 @@ export function AdminUsers() {
   const saveAccountEdit = async (acctId) => {
     setSaving(true);
     try {
+      const rawConsistency = Number(acctEditForm.consistency_rule_pct);
+      const consistencyVal =
+        !Number.isFinite(rawConsistency) || rawConsistency <= 0
+          ? 100
+          : Math.max(1, Math.min(100, Math.round(rawConsistency)));
+      const consistencyChanged =
+        consistencyVal !==
+        Number(acctEditForm.initial_consistency_rule_pct ?? 100);
       await api.patch(`/admin/accounts/${acctId}`, {
         status: acctEditForm.status,
         account_type: acctEditForm.account_type,
         plan_name: acctEditForm.plan_name,
         starting_capital: Number(acctEditForm.starting_capital),
         balance: Number(acctEditForm.balance),
+        consistency_rule_pct: consistencyVal,
+        ...(consistencyChanged ? { custom_rules_override: true } : {}),
         note: acctEditForm.note,
       });
-      toast.success("Account updated");
+      toast.success(
+        consistencyChanged
+          ? `Account updated (Consistency rule set to ${consistencyVal >= 100 ? "Off" : `${consistencyVal}%`})`
+          : "Account updated",
+      );
       setEditingAcctId("");
       await refreshLedger(fundingUser.id);
     } catch (err) {
       toast.error(
         formatApiError(err?.response?.data?.detail, "Failed to update account"),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const unlockAccountRules = async (acctId) => {
+    if (!fundingUser || !acctId) return;
+    setSaving(true);
+    try {
+      await api.patch(`/admin/accounts/${acctId}`, {
+        custom_rules_override: false,
+      });
+      toast.success("Account unlocked — it will follow global rules again");
+      await refreshLedger(fundingUser.id);
+    } catch (err) {
+      toast.error(
+        formatApiError(err?.response?.data?.detail, "Failed to unlock rules"),
       );
     } finally {
       setSaving(false);
@@ -5315,6 +5392,10 @@ export function AdminUsers() {
                       <div className="text-xs font-medium">{a.plan_name}</div>
                       <div className="text-[10px] font-mono uppercase text-[var(--muted-2)]">
                         {a.account_type}
+                        {Number(a.consistency_rule_pct || 100) < 100
+                          ? ` · Consistency ≤ ${a.consistency_rule_pct}%`
+                          : ""}
+                        {a.custom_rules_override ? " · Custom" : ""}
                       </div>
                     </TableCell>
                     <TableCell>
@@ -5621,30 +5702,89 @@ export function AdminUsers() {
                       Challenge Orders ({ledger.orders?.length || 0})
                     </div>
                     {ledger.orders?.length ? (
-                      <div className="max-h-40 overflow-y-auto rounded-xl border border-[var(--border)] divide-y divide-[var(--border)] bg-[var(--bg-1)]">
-                        {ledger.orders.map((o) => (
-                          <div
-                            key={o.id}
-                            className="p-2.5 flex items-center justify-between text-xs"
-                          >
-                            <div>
-                              <div className="font-medium text-white">
-                                {o.plan_name}
+                      <div className="max-h-56 overflow-y-auto rounded-xl border border-[var(--border)] divide-y divide-[var(--border)] bg-[var(--bg-1)]">
+                        {ledger.orders.map((o) => {
+                          const statusLabels = {
+                            pending_payment: "Awaiting Payment",
+                            pending_verification: "Pending Verification",
+                            completed: "Payment Complete",
+                            rejected: "Rejected",
+                          };
+                          const isPaid = o.status === "completed";
+                          const isRejected = o.status === "rejected";
+                          return (
+                            <div
+                              key={o.id}
+                              className="p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                              data-testid={`admin-user-order-${o.id}`}
+                            >
+                              <div>
+                                <div className="font-medium text-white">
+                                  {o.plan_name}
+                                </div>
+                                <div className="text-[10px] font-mono text-[var(--muted-2)]">
+                                  {o.id} · UTR: {o.utr || "—"}
+                                </div>
                               </div>
-                              <div className="text-[10px] font-mono text-[var(--muted-2)]">
-                                {o.id} · UTR: {o.utr || "—"}
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <span className="font-mono text-[var(--accent)]">
+                                  {formatINR(o.amount || 0)}
+                                </span>
+                                <span
+                                  className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full"
+                                  style={{
+                                    background: isPaid
+                                      ? "rgba(41,211,154,0.15)"
+                                      : isRejected
+                                        ? "rgba(255,85,116,0.15)"
+                                        : "rgba(245,182,56,0.15)",
+                                    color: isPaid
+                                      ? "#29d39a"
+                                      : isRejected
+                                        ? "#ff5574"
+                                        : "#ffd166",
+                                  }}
+                                >
+                                  {statusLabels[o.status] || o.status}
+                                </span>
+                                {!isPaid && (
+                                  <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() =>
+                                      updateOrderStatus(o.id, "completed")
+                                    }
+                                    data-testid={`admin-user-order-complete-${o.id}`}
+                                    className="btn-amber rounded-full px-2.5 py-1 text-[10px] font-semibold"
+                                  >
+                                    Payment Complete
+                                  </button>
+                                )}
+                                <select
+                                  aria-label="Change challenge order status"
+                                  disabled={saving}
+                                  value={o.status || "pending_payment"}
+                                  onChange={(e) =>
+                                    updateOrderStatus(o.id, e.target.value)
+                                  }
+                                  data-testid={`admin-user-order-status-${o.id}`}
+                                  className="rounded-full px-2 py-1 text-[10px] bg-[var(--bg-2)] border border-[var(--border)] text-white focus:outline-none"
+                                >
+                                  <option value="pending_payment">
+                                    Awaiting Payment
+                                  </option>
+                                  <option value="pending_verification">
+                                    Pending Verification
+                                  </option>
+                                  <option value="completed">
+                                    Payment Complete
+                                  </option>
+                                  <option value="rejected">Rejected</option>
+                                </select>
                               </div>
                             </div>
-                            <div className="text-right">
-                              <div className="font-mono text-[var(--accent)]">
-                                {formatINR(o.amount || 0)}
-                              </div>
-                              <div className="text-[10px] font-mono text-[var(--emerald)]">
-                                {o.status}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="text-xs text-[var(--muted)]">
@@ -5679,6 +5819,17 @@ export function AdminUsers() {
                               </span>
                               <button
                                 type="button"
+                                onClick={() => {
+                                  syncEvalFormFromAccount(a);
+                                  setTab("eval");
+                                }}
+                                className="btn-ghost rounded-full px-3 py-1 text-[11px] text-[var(--emerald)] inline-flex items-center gap-1"
+                                data-testid={`admin-rules-acct-${a.id}`}
+                              >
+                                <Sliders size={11} /> Rules
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => startEditAccount(a)}
                                 className="btn-ghost rounded-full px-3 py-1 text-[11px] inline-flex items-center gap-1"
                                 data-testid={`admin-edit-acct-${a.id}`}
@@ -5696,7 +5847,7 @@ export function AdminUsers() {
                               </button>
                             </div>
                           </div>
-                          <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                             <div>
                               <span className="text-[var(--muted-2)]">
                                 Balance:
@@ -5725,6 +5876,21 @@ export function AdminUsers() {
                                   Math.abs(Number(a.realized_pnl || 0)),
                                 )}
                               </strong>
+                            </div>
+                            <div>
+                              <span className="text-[var(--muted-2)]">
+                                Consistency:
+                              </span>{" "}
+                              <strong className="text-white font-mono">
+                                {Number(a.consistency_rule_pct ?? 100) < 100
+                                  ? `≤ ${a.consistency_rule_pct}%`
+                                  : "Off"}
+                              </strong>
+                              {a.custom_rules_override && (
+                                <span className="ml-1.5 text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[rgba(245,182,56,0.16)] text-[#ffd166]">
+                                  Custom
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -5822,7 +5988,30 @@ export function AdminUsers() {
                                   data-testid={`admin-edit-balance-input-${a.id}`}
                                 />
                               </div>
-                              <div className="flex items-end gap-2">
+                              <div>
+                                <Label className="text-[11px]">
+                                  Consistency Rule (%)
+                                </Label>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  value={acctEditForm.consistency_rule_pct}
+                                  onChange={(e) =>
+                                    setAcctEditForm({
+                                      ...acctEditForm,
+                                      consistency_rule_pct: e.target.value,
+                                    })
+                                  }
+                                  className="bg-[var(--bg-2)] border-[var(--border-hi)] mt-1 text-xs font-mono"
+                                  data-testid={`admin-edit-consistency-input-${a.id}`}
+                                />
+                                <div className="text-[10px] text-[var(--muted-2)] mt-0.5">
+                                  0 or 100 = Off (no cap)
+                                </div>
+                              </div>
+                              <div className="flex items-end gap-2 sm:col-span-3">
                                 <button
                                   type="button"
                                   disabled={saving}
@@ -6509,9 +6698,34 @@ export function AdminUsers() {
                             className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2 font-mono"
                             data-testid="admin-user-consistency-pct"
                           />
-                          <div className="text-[10px] text-[var(--muted-2)] mt-1">
-                            0 or 100 = Off (no cap)
-                          </div>
+                          {(() => {
+                            const acctObj = ledger.accounts.find(
+                              (a) => a.id === evalForm.account_id,
+                            );
+                            return (
+                              <div className="text-[10px] text-[var(--muted-2)] mt-1 space-y-0.5">
+                                <div>
+                                  0 or 100 = Off (no cap)
+                                  {acctObj?.best_day_share_pct != null
+                                    ? ` · Best day: ${acctObj.best_day_share_pct}%`
+                                    : ""}
+                                </div>
+                                {acctObj?.custom_rules_override && (
+                                  <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() =>
+                                      unlockAccountRules(acctObj.id)
+                                    }
+                                    className="text-[#ffd166] hover:underline font-medium"
+                                    data-testid="admin-unlock-custom-rules-btn"
+                                  >
+                                    Custom rules locked — follow global rules
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                         {(() => {
                           const acctObj = ledger.accounts.find(

@@ -9159,15 +9159,43 @@ async function route(request, path) {
 
   if ((p = is("PATCH", "/orders/:id/status"))) {
     await currentAdmin();
-    const status = url.searchParams.get("status") || str((await body()).status);
-    if (!["pending_verification", "completed", "rejected"].includes(status))
+    const rawStatus =
+      url.searchParams.get("status") ||
+      (await body().catch(() => ({})))?.status;
+    const status = str(rawStatus).trim().toLowerCase();
+    if (
+      ![
+        "pending_payment",
+        "pending_verification",
+        "completed",
+        "rejected",
+      ].includes(status)
+    )
       fail(400, "Invalid status");
     const o = await db.get("orders", p.id);
     if (!o) fail(404, "Order not found");
-    const updatedOrder = { ...o, status };
+    const ts = now();
+    let updatedOrder = {
+      ...o,
+      status,
+      updated_at: ts,
+      ...(status === "completed" ? { paid_at: o.paid_at || ts } : {}),
+    };
     await db.put("orders", updatedOrder);
     if (status === "completed") {
-      await provisionAccountForOrder(updatedOrder).catch(() => null);
+      const provisioned = await provisionAccountForOrder(updatedOrder).catch(
+        () => null,
+      );
+      if (provisioned?.id) {
+        updatedOrder = {
+          ...updatedOrder,
+          assigned_account_id:
+            updatedOrder.assigned_account_id || provisioned.id,
+          assigned_account_number: provisioned.account_number,
+          assigned_account_status: provisioned.status,
+        };
+        await db.put("orders", updatedOrder);
+      }
     }
     return json(updatedOrder);
   }

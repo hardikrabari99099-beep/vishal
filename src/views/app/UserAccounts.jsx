@@ -144,7 +144,7 @@ export default function UserAccounts() {
     const map = {
       pending_payment: { bg: "rgba(245,182,56,0.15)", text: "#e8b04a", label: "Awaiting payment" },
       pending_verification: { bg: "rgba(245,182,56,0.15)", text: "#e8b04a", label: "Pending" },
-      completed: { bg: "rgba(41,211,154,0.15)", text: "var(--emerald)", label: "Active" },
+      completed: { bg: "rgba(41,211,154,0.15)", text: "var(--emerald)", label: "Payment complete" },
       rejected: { bg: "rgba(255,85,116,0.15)", text: "var(--rose)", label: "Rejected" },
     };
     const m = map[s] || map.pending_verification;

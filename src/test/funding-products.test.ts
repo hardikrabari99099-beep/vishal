@@ -1190,4 +1190,62 @@ describe("IndiFunded Instant Funding & 1-Step Challenge Automated Engine E2E", (
     expect(unlockedClassicAfter.consistency_rule_pct).toBe(60);
     expect(unlockedClassicAfter.profit_split).toBe(70);
   });
+
+  it("lets admins transition awaiting payment orders to completed and blocks non-admins", async () => {
+    const trader = await signupAndLogin("Order Status Trader", 99);
+    const order = await apiCall("POST", "/orders/upi", {
+      body: {
+        customer_name: "Order Status Trader",
+        customer_email: trader.email,
+        customer_phone: "9876543210",
+        utr: "UTR998877665",
+        product_type: PRODUCT_TYPES.ONE_STEP,
+        account_size: 100000,
+      },
+    });
+    expect(order.status).toBe(200);
+    const orderId = order.data.id;
+
+    // Seed order back to pending_payment via admin (simulating Awaiting payment)
+    const setPending = await apiCall("PATCH", `/orders/${orderId}/status`, {
+      token: adminToken,
+      body: { status: "pending_payment" },
+    });
+    expect(setPending.status).toBe(200);
+    expect(setPending.data.status).toBe("pending_payment");
+
+    // Non-admin trader cannot approve their own order
+    const traderAttempt = await apiCall("PATCH", `/orders/${orderId}/status`, {
+      token: trader.token,
+      body: { status: "completed" },
+    });
+    expect([401, 403]).toContain(traderAttempt.status);
+
+    // Invalid status rejected
+    const badStatus = await apiCall("PATCH", `/orders/${orderId}/status`, {
+      token: adminToken,
+      body: { status: "free_account" },
+    });
+    expect(badStatus.status).toBe(400);
+
+    // Admin marks Payment Complete -> provisions account & records paid_at
+    const completed = await apiCall("PATCH", `/orders/${orderId}/status`, {
+      token: adminToken,
+      body: { status: "completed" },
+    });
+    expect(completed.status).toBe(200);
+    expect(completed.data.status).toBe("completed");
+    expect(completed.data.paid_at).toBeTruthy();
+    expect(completed.data.assigned_account_id).toBeTruthy();
+
+    const traderMe = await apiCall("GET", "/me/accounts", {
+      token: trader.token,
+    });
+    expect(traderMe.status).toBe(200);
+    const updatedOrder = traderMe.data.orders.find(
+      (o: { id: string }) => o.id === orderId,
+    );
+    expect(updatedOrder?.status).toBe("completed");
+    expect(traderMe.data.accounts.length).toBeGreaterThanOrEqual(1);
+  });
 });
