@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { markLiveTickActivity } from "./dom-locks";
 import { getChartFeedConfig, subscribeWidgetsConfig } from "./live-feed-config";
+import { getUpcomingMonthlyFutures } from "./options-chain";
 
 export const EXCHANGE_INDEX_SYMBOLS = [
   "NIFTY",
@@ -12,6 +13,37 @@ export const EXCHANGE_INDEX_SYMBOLS = [
   "BANKEX",
   "NIFTYNEXT50",
   "INDIAVIX",
+];
+
+export const DEFAULT_FUTURE_SYMBOLS = [
+  "NIFTYFUT",
+  ...getUpcomingMonthlyFutures("NIFTY", 6).map((f) => f.symbol),
+  "BANKNIFTYFUT",
+  "FINNIFTYFUT",
+  "MIDCPNIFTYFUT",
+  "NIFTYNEXT50FUT",
+  "SENSEXFUT",
+  "BANKEXFUT",
+  "RELIANCEFUT",
+  "HDFCBANKFUT",
+  "TCSFUT",
+  "INFYFUT",
+  "ICICIBANKFUT",
+  "SBINFUT",
+  "TATAMOTORSFUT",
+  "ITCFUT",
+  "BHARTIARTLFUT",
+  "AXISBANKFUT",
+  "KOTAKBANKFUT",
+  "LTFUT",
+  "BAJFINANCEFUT",
+  "ADANIENTFUT",
+  "HALFUT",
+  "BELFUT",
+  "MARUTIFUT",
+  "SUNPHARMAFUT",
+  "TATASTEELFUT",
+  "WIPROFUT",
 ];
 
 export const DEFAULT_OPTION_SYMBOLS = [
@@ -32,6 +64,7 @@ export const DEFAULT_MARKET_SYMBOLS = [
   "BANKEX",
   "NIFTYNEXT50",
   "INDIAVIX",
+  ...DEFAULT_FUTURE_SYMBOLS,
   ...DEFAULT_OPTION_SYMBOLS,
   "RELIANCE",
   "HDFCBANK",
@@ -687,6 +720,7 @@ export function useLiveMarketQuotes(
       enabled &&
       isMarketLive &&
       microTick === true &&
+      pollMs >= 1000 &&
       chartFeedCfg.enabled &&
       chartFeedCfg.fallback_last3_digits !== false;
     if (!shouldTick) {
@@ -740,13 +774,11 @@ export function useLiveMarketQuotes(
           ? liveWorkingQuotesRef.current
           : prevQuotesRef.current;
       if (!curList || !curList.length) return;
-      if (!pendingSymbolsRef.current.size) return;
 
       let anyTicked = false;
       const nextList = curList.map((q) => {
         if (!q?.symbol) return q;
         const sym = q.symbol.toUpperCase();
-        if (!pendingSymbolsRef.current.has(sym)) return q;
         const authQ = authoritativeQuotesRef.current[sym] || q;
         const baseLtp = Number(authQ.ltp);
         if (!Number.isFinite(baseLtp) || baseLtp <= 0) return q;
@@ -779,6 +811,11 @@ export function useLiveMarketQuotes(
         now - lastUiCommitRef.current >= uiTickThrottleMs
       ) {
         lastUiCommitRef.current = now;
+        for (const tickedQ of nextList) {
+          if (tickedQ?.symbol && tickedQ.tickLive) {
+            emitLiveTick(tickedQ.symbol.toUpperCase(), tickedQ);
+          }
+        }
         triggerFlashes(nextList, flashMs);
         prevQuotesRef.current = nextList;
         setQuotes(nextList);

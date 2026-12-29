@@ -26,7 +26,7 @@ import {
   isFirebaseAdminUser,
   savePublicSiteConfigToFirestore,
 } from "@/lib/firebase";
-import { uploadAdminMedia } from "@/lib/media-upload";
+import { captureVideoPosterFile, uploadAdminMedia } from "@/lib/media-upload";
 import { getReviewMedia, getReviewThumbnail } from "@/lib/review-media";
 import { safeHttps } from "@/lib/trust";
 import { useVideoPoster } from "@/lib/video-poster";
@@ -36,10 +36,7 @@ import { Switch } from "@/components/ui/switch";
 function AdminItemThumb({ item, thumb }) {
   const isVid = item?.kind === "video";
   const url = String(item?.url || "").trim();
-  const autoPoster = useVideoPoster(
-    isVid && url ? url : "",
-    thumb || "",
-  );
+  const autoPoster = useVideoPoster(isVid && url ? url : "", thumb || "");
   if (autoPoster) {
     return (
       <img
@@ -212,8 +209,25 @@ export default function AdminGallery() {
         toast.success("Thumbnail uploaded");
       } else {
         setItemField(index, "url", res.url);
+        if (kind === "video") {
+          try {
+            const posterFile = await captureVideoPosterFile(file);
+            if (posterFile) {
+              const posterRes = await uploadAdminMedia(posterFile, {
+                kind: "image",
+              });
+              if (posterRes?.url) {
+                setItemField(index, "poster", posterRes.url);
+              }
+            }
+          } catch {
+            // Optional auto-poster — never fail video upload
+          }
+        }
         toast.success(
-          kind === "video" ? "Video uploaded — click Save to publish" : "Photo uploaded — click Save to publish",
+          kind === "video"
+            ? "Video uploaded — click Save to publish"
+            : "Photo uploaded — click Save to publish",
         );
       }
     } catch (e) {
@@ -302,7 +316,8 @@ export default function AdminGallery() {
             Gallery Page &amp; Status Media
           </h1>
           <p className="text-sm text-[var(--muted)] mt-1">
-            Control Gallery visibility (ON / OFF) and manage photos &amp; short status videos shown on{" "}
+            Control Gallery visibility (ON / OFF) and manage photos &amp; short
+            status videos shown on{" "}
             <span className="font-mono text-[var(--text)]">/gallery</span>.
           </p>
         </div>
@@ -467,14 +482,24 @@ export default function AdminGallery() {
             No custom gallery items yet
           </h3>
           <p className="text-sm text-[var(--muted)] mt-1.5 max-w-md mx-auto">
-            Add your own photos or short videos here to display them at the top of the Gallery
-            WhatsApp Status strip and popup viewer.
+            Add your own photos or short videos here to display them at the top
+            of the Gallery WhatsApp Status strip and popup viewer.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-            <Button type="button" size="sm" className="btn-amber" onClick={() => addItem("video")}>
+            <Button
+              type="button"
+              size="sm"
+              className="btn-amber"
+              onClick={() => addItem("video")}
+            >
               <Film size={14} /> Add First Video
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => addItem("photo")}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => addItem("photo")}
+            >
               <ImageIcon size={14} /> Add First Photo
             </Button>
           </div>
@@ -517,7 +542,9 @@ export default function AdminGallery() {
                       <input
                         type="text"
                         value={item.title || ""}
-                        onChange={(e) => setItemField(idx, "title", e.target.value)}
+                        onChange={(e) =>
+                          setItemField(idx, "title", e.target.value)
+                        }
                         placeholder="e.g. Trader Summit Highlight"
                         className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-hi)]"
                       />
@@ -530,7 +557,9 @@ export default function AdminGallery() {
                         </label>
                         <select
                           value={item.kind || "video"}
-                          onChange={(e) => setItemField(idx, "kind", e.target.value)}
+                          onChange={(e) =>
+                            setItemField(idx, "kind", e.target.value)
+                          }
                           className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-2.5 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-hi)]"
                         >
                           <option value="video">Video</option>
@@ -544,7 +573,9 @@ export default function AdminGallery() {
                         <input
                           type="text"
                           value={item.date || ""}
-                          onChange={(e) => setItemField(idx, "date", e.target.value)}
+                          onChange={(e) =>
+                            setItemField(idx, "date", e.target.value)
+                          }
                           placeholder="2026"
                           className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-2.5 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-hi)]"
                         />
@@ -553,13 +584,17 @@ export default function AdminGallery() {
 
                     <div className="sm:col-span-2">
                       <label className="block text-[11px] font-mono uppercase text-[var(--muted-2)] mb-1">
-                        {isVid ? "Video URL (HTTPS MP4/WebM, YouTube, Vimeo) or Upload" : "Photo URL (HTTPS) or Upload"}
+                        {isVid
+                          ? "Video URL (HTTPS MP4/WebM, YouTube, Vimeo) or Upload"
+                          : "Photo URL (HTTPS) or Upload"}
                       </label>
                       <div className="flex flex-col sm:flex-row gap-2">
                         <input
                           type="text"
                           value={item.url || ""}
-                          onChange={(e) => setItemField(idx, "url", e.target.value)}
+                          onChange={(e) =>
+                            setItemField(idx, "url", e.target.value)
+                          }
                           placeholder={
                             isVid
                               ? "https://... or upload MP4/WebM"
@@ -569,7 +604,11 @@ export default function AdminGallery() {
                         />
                         <label className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hi)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--text)] hover:border-[var(--accent-hi)] cursor-pointer shrink-0">
                           <Upload size={13} />
-                          {isUploading ? `${uploadPct}%` : isVid ? "Upload Video" : "Upload Photo"}
+                          {isUploading
+                            ? `${uploadPct}%`
+                            : isVid
+                              ? "Upload Video"
+                              : "Upload Photo"}
                           <input
                             type="file"
                             accept={
@@ -582,7 +621,12 @@ export default function AdminGallery() {
                             onChange={(e) => {
                               const file = e.target.files?.[0];
                               e.target.value = "";
-                              if (file) void handleUpload(idx, file, isVid ? "video" : "image");
+                              if (file)
+                                void handleUpload(
+                                  idx,
+                                  file,
+                                  isVid ? "video" : "image",
+                                );
                             }}
                           />
                         </label>
@@ -596,7 +640,9 @@ export default function AdminGallery() {
                       <input
                         type="text"
                         value={item.category || ""}
-                        onChange={(e) => setItemField(idx, "category", e.target.value)}
+                        onChange={(e) =>
+                          setItemField(idx, "category", e.target.value)
+                        }
                         placeholder={isVid ? "Video Status" : "Awards"}
                         className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-hi)]"
                       />
@@ -611,7 +657,9 @@ export default function AdminGallery() {
                           <input
                             type="text"
                             value={item.poster || ""}
-                            onChange={(e) => setItemField(idx, "poster", e.target.value)}
+                            onChange={(e) =>
+                              setItemField(idx, "poster", e.target.value)
+                            }
                             placeholder="https://... or upload"
                             className="flex-1 min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-hi)]"
                           />
@@ -625,7 +673,8 @@ export default function AdminGallery() {
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
                                 e.target.value = "";
-                                if (file) void handleUpload(idx, file, "poster");
+                                if (file)
+                                  void handleUpload(idx, file, "poster");
                               }}
                             />
                           </label>
@@ -640,7 +689,9 @@ export default function AdminGallery() {
                       <textarea
                         rows={2}
                         value={item.description || ""}
-                        onChange={(e) => setItemField(idx, "description", e.target.value)}
+                        onChange={(e) =>
+                          setItemField(idx, "description", e.target.value)
+                        }
                         placeholder="Short caption displayed below the 4-second status preview…"
                         className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-2)] px-3 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-hi)] resize-none"
                       />
@@ -658,19 +709,25 @@ export default function AdminGallery() {
                         aria-label={`Show item ${idx + 1} in Gallery`}
                       />
                       <span className="text-xs text-[var(--muted)]">
-                        {item.enabled === false ? "Hidden" : "Visible in Gallery"}
+                        {item.enabled === false
+                          ? "Hidden"
+                          : "Visible in Gallery"}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
                       <Switch
                         checked={item.show_on_home !== false}
-                        onCheckedChange={(v) => setItemField(idx, "show_on_home", v)}
+                        onCheckedChange={(v) =>
+                          setItemField(idx, "show_on_home", v)
+                        }
                         disabled={item.enabled === false}
                         aria-label={`Show item ${idx + 1} on Homepage`}
                         data-testid={`admin-gallery-item-home-toggle-${idx}`}
                       />
                       <span className="text-xs text-[var(--muted)]">
-                        {item.show_on_home === false ? "Off Home" : "Show on Home"}
+                        {item.show_on_home === false
+                          ? "Off Home"
+                          : "Show on Home"}
                       </span>
                     </div>
                   </div>

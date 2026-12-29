@@ -11,13 +11,28 @@ import { useAuth } from "../../context/AuthContext";
 import { toast } from "sonner";
 import { Button } from "../../components/ui/button";
 import { getReviewMedia } from "../../lib/review-media";
-import { uploadAdminMedia } from "../../lib/media-upload";
+import {
+  captureVideoPosterFile,
+  uploadAdminMedia,
+} from "../../lib/media-upload";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 import { Textarea } from "../../components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
-import { useSettings, DEFAULT_SETTINGS, mergeSettings } from "../../context/SettingsContext";
-import { CHART_SPEED_PRESETS, clampTickIntervalMs } from "../../lib/live-feed-config";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "../../components/ui/tabs";
+import {
+  useSettings,
+  DEFAULT_SETTINGS,
+  mergeSettings,
+} from "../../context/SettingsContext";
+import {
+  CHART_SPEED_PRESETS,
+  clampTickIntervalMs,
+} from "../../lib/live-feed-config";
 import { computeLast3DigitTick, formatPrice } from "../../lib/useLiveMarket";
 import { QRCodeSVG } from "qrcode.react";
 import { utrLast4 } from "../../lib/trust";
@@ -86,7 +101,11 @@ export default function AdminSettings() {
       const serverSaved = response?.headers?.["x-settings-saved"] === "true";
       let combined = response?.data || settings || {};
       if (cloudConfig && typeof cloudConfig === "object") {
-        const { id: _cid, updatedAt: cloudUpdatedAt, ...cloudFields } = cloudConfig;
+        const {
+          id: _cid,
+          updatedAt: cloudUpdatedAt,
+          ...cloudFields
+        } = cloudConfig;
         if (Object.keys(cloudFields).length > 0) {
           if (!serverSaved) {
             combined = mergeSettings(combined, cloudFields);
@@ -115,13 +134,19 @@ export default function AdminSettings() {
         (item) => item.enabled !== false && !getReviewMedia(item.url || ""),
       )
     ) {
-      toast.error("Each enabled review needs a valid HTTPS MP4, WebM, YouTube or Vimeo link.");
+      toast.error(
+        "Each enabled review needs a valid HTTPS MP4, WebM, YouTube or Vimeo link.",
+      );
       return;
     }
     setSaving(true);
     try {
       const payload = deepClone(s);
-      if (payload.contact && typeof payload.contact === "object" && "upi_id" in payload.contact) {
+      if (
+        payload.contact &&
+        typeof payload.contact === "object" &&
+        "upi_id" in payload.contact
+      ) {
         payload.contact.upi_id = String(payload.contact.upi_id || "").trim();
       }
       const response = await api.put("/settings", payload);
@@ -156,9 +181,13 @@ export default function AdminSettings() {
       setCloudReady(isFirebaseAdminUser());
       if (isFirebaseAdminUser()) {
         await savePublicSiteConfigToFirestore(s);
-        toast.success("Google Cloud Sync connected & current settings backed up");
+        toast.success(
+          "Google Cloud Sync connected & current settings backed up",
+        );
       } else {
-        toast.info("Signed in with Google. Use your verified admin Google email to write cloud settings.");
+        toast.info(
+          "Signed in with Google. Use your verified admin Google email to write cloud settings.",
+        );
       }
     } catch (err) {
       toast.error(err?.message || "Could not connect Google Cloud Sync");
@@ -169,10 +198,15 @@ export default function AdminSettings() {
     try {
       const { data } = await api.get("/admin/database/export");
       const res = await syncCollectionsToFirestore(data?.collections || {}, s);
-      toast.success(`Synced ${res.syncedCount} database records to your Google Cloud Firestore`);
+      toast.success(
+        `Synced ${res.syncedCount} database records to your Google Cloud Firestore`,
+      );
     } catch (err) {
       toast.error(
-        formatApiError(err?.response?.data?.detail, err?.message || "Full DB sync failed"),
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Full DB sync failed",
+        ),
       );
     } finally {
       setSaving(false);
@@ -204,7 +238,8 @@ export default function AdminSettings() {
                 className="btn-ghost rounded-full px-4 py-2 text-xs inline-flex items-center gap-2 border-[var(--border-hi)] text-[var(--muted)] hover:text-white disabled:opacity-50"
                 data-testid="settings-sync-full-db"
               >
-                <CloudUpload size={14} className="text-[var(--accent)]" /> Sync Full DB
+                <CloudUpload size={14} className="text-[var(--accent)]" /> Sync
+                Full DB
               </button>
             </>
           ) : (
@@ -213,7 +248,8 @@ export default function AdminSettings() {
               onClick={enableCloudSync}
               className="btn-ghost rounded-full px-4 py-2 text-xs inline-flex items-center gap-2 border-[var(--border-hi)] text-[var(--muted)] hover:text-white"
             >
-              <Cloud size={14} className="text-[var(--accent)]" /> Connect Google Cloud Sync
+              <Cloud size={14} className="text-[var(--accent)]" /> Connect
+              Google Cloud Sync
             </button>
           )}
           <Link
@@ -357,12 +393,15 @@ export default function AdminSettings() {
                   Automate Business Gmail Welcome Emails
                 </div>
                 <div className="text-xs text-[var(--muted)]">
-                  Connect your Gmail App Password to send welcome emails automatically on signup and
-                  login.
+                  Connect your Gmail App Password to send welcome emails
+                  automatically on signup and login.
                 </div>
               </div>
             </div>
-            <Link to="/admin/email" className="btn-amber rounded-full px-4 py-2 text-xs">
+            <Link
+              to="/admin/email"
+              className="btn-amber rounded-full px-4 py-2 text-xs"
+            >
               Configure Business Gmail →
             </Link>
           </div>
@@ -498,7 +537,9 @@ export default function AdminSettings() {
               <input
                 type="checkbox"
                 checked={s.widgets?.scroll_progress?.enabled ?? true}
-                onChange={(e) => set("widgets.scroll_progress.enabled", e.target.checked)}
+                onChange={(e) =>
+                  set("widgets.scroll_progress.enabled", e.target.checked)
+                }
               />
               <span>Scroll progress bar (top of page)</span>
             </label>
@@ -520,12 +561,16 @@ export default function AdminSettings() {
                 <input
                   type="checkbox"
                   checked={s.widgets?.fx?.cursor_glow ?? true}
-                  onChange={(e) => set("widgets.fx.cursor_glow", e.target.checked)}
+                  onChange={(e) =>
+                    set("widgets.fx.cursor_glow", e.target.checked)
+                  }
                   data-testid="fx-cursor-glow"
                   className="mt-0.5"
                 />
                 <span>
-                  <strong className="block text-[var(--text)]">Cursor Glow Spotlight</strong>
+                  <strong className="block text-[var(--text)]">
+                    Cursor Glow Spotlight
+                  </strong>
                   <span className="text-xs text-[var(--muted)]">
                     Emerald & amber pointer glow across cards and borders
                   </span>
@@ -540,7 +585,9 @@ export default function AdminSettings() {
                   className="mt-0.5"
                 />
                 <span>
-                  <strong className="block text-[var(--text)]">3D Card Tilt</strong>
+                  <strong className="block text-[var(--text)]">
+                    3D Card Tilt
+                  </strong>
                   <span className="text-xs text-[var(--muted)]">
                     Smooth GPU perspective tilt on pointer hover
                   </span>
@@ -550,12 +597,16 @@ export default function AdminSettings() {
                 <input
                   type="checkbox"
                   checked={s.widgets?.fx?.kinetic_motion ?? true}
-                  onChange={(e) => set("widgets.fx.kinetic_motion", e.target.checked)}
+                  onChange={(e) =>
+                    set("widgets.fx.kinetic_motion", e.target.checked)
+                  }
                   data-testid="fx-kinetic-motion"
                   className="mt-0.5"
                 />
                 <span>
-                  <strong className="block text-[var(--text)]">Kinetic CTA & Reveals</strong>
+                  <strong className="block text-[var(--text)]">
+                    Kinetic CTA & Reveals
+                  </strong>
                   <span className="text-xs text-[var(--muted)]">
                     Light sweeps, parallax scroll layers & staggered reveals
                   </span>
@@ -729,7 +780,9 @@ export default function AdminSettings() {
                     <F label="Platform (e.g. Trustpilot)">
                       <Input
                         value={it.platform}
-                        onChange={(e) => upd({ ...it, platform: e.target.value })}
+                        onChange={(e) =>
+                          upd({ ...it, platform: e.target.value })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -750,7 +803,9 @@ export default function AdminSettings() {
                         min="0"
                         max="5"
                         value={it.rating}
-                        onChange={(e) => upd({ ...it, rating: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          upd({ ...it, rating: Number(e.target.value) || 0 })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -761,7 +816,9 @@ export default function AdminSettings() {
                         min="1"
                         max="10"
                         value={it.out_of}
-                        onChange={(e) => upd({ ...it, out_of: Number(e.target.value) || 5 })}
+                        onChange={(e) =>
+                          upd({ ...it, out_of: Number(e.target.value) || 5 })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -771,7 +828,9 @@ export default function AdminSettings() {
                       <Input
                         type="number"
                         value={it.reviews}
-                        onChange={(e) => upd({ ...it, reviews: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          upd({ ...it, reviews: Number(e.target.value) || 0 })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -884,7 +943,9 @@ export default function AdminSettings() {
               <F label="Section Chip">
                 <Input
                   value={s.how_it_works?.section_chip || ""}
-                  onChange={(e) => set("how_it_works.section_chip", e.target.value)}
+                  onChange={(e) =>
+                    set("how_it_works.section_chip", e.target.value)
+                  }
                   className={inputCls}
                 />
               </F>
@@ -898,21 +959,27 @@ export default function AdminSettings() {
               <F label="Section Heading">
                 <Input
                   value={s.how_it_works?.section_title || ""}
-                  onChange={(e) => set("how_it_works.section_title", e.target.value)}
+                  onChange={(e) =>
+                    set("how_it_works.section_title", e.target.value)
+                  }
                   className={inputCls}
                 />
               </F>
               <F label="Primary CTA Label">
                 <Input
                   value={s.how_it_works?.cta_primary || ""}
-                  onChange={(e) => set("how_it_works.cta_primary", e.target.value)}
+                  onChange={(e) =>
+                    set("how_it_works.cta_primary", e.target.value)
+                  }
                   className={inputCls}
                 />
               </F>
               <F label="Secondary CTA Label">
                 <Input
                   value={s.how_it_works?.cta_secondary || ""}
-                  onChange={(e) => set("how_it_works.cta_secondary", e.target.value)}
+                  onChange={(e) =>
+                    set("how_it_works.cta_secondary", e.target.value)
+                  }
                   className={inputCls}
                 />
               </F>
@@ -928,7 +995,9 @@ export default function AdminSettings() {
             <F label="Section Subtitle">
               <Input
                 value={s.how_it_works?.section_subtitle || ""}
-                onChange={(e) => set("how_it_works.section_subtitle", e.target.value)}
+                onChange={(e) =>
+                  set("how_it_works.section_subtitle", e.target.value)
+                }
                 className={inputCls}
               />
             </F>
@@ -972,7 +1041,9 @@ export default function AdminSettings() {
             <F label="Process Box Heading">
               <Input
                 value={s.how_it_works?.process_heading || ""}
-                onChange={(e) => set("how_it_works.process_heading", e.target.value)}
+                onChange={(e) =>
+                  set("how_it_works.process_heading", e.target.value)
+                }
                 className={inputCls}
                 data-testid="admin-hiw-process-heading"
               />
@@ -1038,7 +1109,9 @@ export default function AdminSettings() {
                       <Input
                         type="number"
                         value={it.value}
-                        onChange={(e) => upd({ ...it, value: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          upd({ ...it, value: Number(e.target.value) || 0 })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -1179,14 +1252,16 @@ export default function AdminSettings() {
         <TabsContent value="payouts">
           <Section title="Payouts Page (/payouts)">
             <p className="text-xs text-[var(--muted)] mb-2">
-              The /payouts page displays the Payout Request form (recent payouts feed has been
-              removed from /payouts).
+              The /payouts page displays the Payout Request form (recent payouts
+              feed has been removed from /payouts).
             </p>
             <label className="flex items-center gap-2 text-sm mb-4">
               <input
                 type="checkbox"
                 checked={s.payouts_page?.show_request_form !== false}
-                onChange={(e) => set("payouts_page.show_request_form", e.target.checked)}
+                onChange={(e) =>
+                  set("payouts_page.show_request_form", e.target.checked)
+                }
               />
               <span>Show Payout Request form on /payouts</span>
             </label>
@@ -1212,7 +1287,13 @@ export default function AdminSettings() {
             <ListEditor
               items={s.payouts_page?.items || []}
               onChange={(arr) => set("payouts_page.items", arr)}
-              empty={{ name: "", plan: "Standard", amount: 0, city: "", days_ago: 1 }}
+              empty={{
+                name: "",
+                plan: "Standard",
+                amount: 0,
+                city: "",
+                days_ago: 1,
+              }}
               addLabel="Add payout"
               render={(it, upd) => (
                 <>
@@ -1239,7 +1320,9 @@ export default function AdminSettings() {
                         min="5000"
                         max="55000"
                         value={it.amount}
-                        onChange={(e) => upd({ ...it, amount: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          upd({ ...it, amount: Number(e.target.value) || 0 })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -1255,7 +1338,9 @@ export default function AdminSettings() {
                     <Input
                       type="number"
                       value={it.days_ago}
-                      onChange={(e) => upd({ ...it, days_ago: Number(e.target.value) || 0 })}
+                      onChange={(e) =>
+                        upd({ ...it, days_ago: Number(e.target.value) || 0 })
+                      }
                       className={inputCls}
                     />
                   </F>
@@ -1287,7 +1372,9 @@ export default function AdminSettings() {
                   <input
                     type="checkbox"
                     checked={s.home_sections?.[key] !== false}
-                    onChange={(e) => set(`home_sections.${key}`, e.target.checked)}
+                    onChange={(e) =>
+                      set(`home_sections.${key}`, e.target.checked)
+                    }
                   />
                   {label}
                 </label>
@@ -1339,7 +1426,9 @@ export default function AdminSettings() {
               <Textarea
                 rows={2}
                 value={s.home_copy?.platform_subtitle || ""}
-                onChange={(e) => set("home_copy.platform_subtitle", e.target.value)}
+                onChange={(e) =>
+                  set("home_copy.platform_subtitle", e.target.value)
+                }
                 className={inputCls}
               />
             </F>
@@ -1347,14 +1436,18 @@ export default function AdminSettings() {
               <Textarea
                 rows={2}
                 value={s.home_copy?.weekly_subtitle || ""}
-                onChange={(e) => set("home_copy.weekly_subtitle", e.target.value)}
+                onChange={(e) =>
+                  set("home_copy.weekly_subtitle", e.target.value)
+                }
                 className={inputCls}
               />
             </F>
             <F label="Closing Banner Subtitle">
               <Input
                 value={s.home_copy?.closing_subtitle || ""}
-                onChange={(e) => set("home_copy.closing_subtitle", e.target.value)}
+                onChange={(e) =>
+                  set("home_copy.closing_subtitle", e.target.value)
+                }
                 className={inputCls}
               />
             </F>
@@ -1363,8 +1456,9 @@ export default function AdminSettings() {
         <TabsContent value="eval_risk">
           <Section title="Global Evaluation Progress & Risk Management (Applies to ALL User Accounts)">
             <p className="text-sm text-[var(--muted)]">
-              Changes saved here automatically update every user's Evaluation Progress targets, Risk
-              Management limits, Trading Terminal order guardrails, and Trading Calculator defaults.
+              Changes saved here automatically update every user's Evaluation
+              Progress targets, Risk Management limits, Trading Terminal order
+              guardrails, and Trading Calculator defaults.
             </p>
             <Grid2>
               <F label="Profit Target (%)">
@@ -1375,7 +1469,10 @@ export default function AdminSettings() {
                   step="0.5"
                   value={s.evaluation_risk?.profit_target_pct ?? 8}
                   onChange={(e) =>
-                    set("evaluation_risk.profit_target_pct", Number(e.target.value) || 8)
+                    set(
+                      "evaluation_risk.profit_target_pct",
+                      Number(e.target.value) || 8,
+                    )
                   }
                   className={inputCls}
                   data-testid="admin-eval-target-pct"
@@ -1389,7 +1486,10 @@ export default function AdminSettings() {
                   step="0.5"
                   value={s.evaluation_risk?.max_loss_limit ?? 20}
                   onChange={(e) =>
-                    set("evaluation_risk.max_loss_limit", Number(e.target.value) || 20)
+                    set(
+                      "evaluation_risk.max_loss_limit",
+                      Number(e.target.value) || 20,
+                    )
                   }
                   className={inputCls}
                   data-testid="admin-eval-max-loss"
@@ -1403,7 +1503,10 @@ export default function AdminSettings() {
                   step="0.5"
                   value={s.evaluation_risk?.daily_loss_limit_pct ?? 5}
                   onChange={(e) =>
-                    set("evaluation_risk.daily_loss_limit_pct", Number(e.target.value) || 5)
+                    set(
+                      "evaluation_risk.daily_loss_limit_pct",
+                      Number(e.target.value) || 5,
+                    )
                   }
                   className={inputCls}
                   data-testid="admin-eval-daily-loss"
@@ -1416,7 +1519,10 @@ export default function AdminSettings() {
                   max="100"
                   value={s.evaluation_risk?.trades_per_day ?? 5}
                   onChange={(e) =>
-                    set("evaluation_risk.trades_per_day", Number(e.target.value) || 5)
+                    set(
+                      "evaluation_risk.trades_per_day",
+                      Number(e.target.value) || 5,
+                    )
                   }
                   className={inputCls}
                   data-testid="admin-eval-trades-day"
@@ -1429,7 +1535,10 @@ export default function AdminSettings() {
                   max="60"
                   value={s.evaluation_risk?.min_trading_days ?? 10}
                   onChange={(e) =>
-                    set("evaluation_risk.min_trading_days", Number(e.target.value) || 10)
+                    set(
+                      "evaluation_risk.min_trading_days",
+                      Number(e.target.value) || 10,
+                    )
                   }
                   className={inputCls}
                 />
@@ -1441,7 +1550,10 @@ export default function AdminSettings() {
                   max="180"
                   value={s.evaluation_risk?.total_trading_days ?? 30}
                   onChange={(e) =>
-                    set("evaluation_risk.total_trading_days", Number(e.target.value) || 30)
+                    set(
+                      "evaluation_risk.total_trading_days",
+                      Number(e.target.value) || 30,
+                    )
                   }
                   className={inputCls}
                 />
@@ -1453,7 +1565,10 @@ export default function AdminSettings() {
                   max="100"
                   value={s.evaluation_risk?.profit_accuracy_pct ?? 70}
                   onChange={(e) =>
-                    set("evaluation_risk.profit_accuracy_pct", Number(e.target.value) || 70)
+                    set(
+                      "evaluation_risk.profit_accuracy_pct",
+                      Number(e.target.value) || 70,
+                    )
                   }
                   className={inputCls}
                 />
@@ -1465,7 +1580,10 @@ export default function AdminSettings() {
                   max="95"
                   value={s.evaluation_risk?.profit_split ?? 70}
                   onChange={(e) =>
-                    set("evaluation_risk.profit_split", Number(e.target.value) || 70)
+                    set(
+                      "evaluation_risk.profit_split",
+                      Number(e.target.value) || 70,
+                    )
                   }
                   className={inputCls}
                 />
@@ -1489,8 +1607,8 @@ export default function AdminSettings() {
                   data-testid="admin-eval-consistency-pct"
                 />
                 <p className="text-[11px] text-[var(--muted-2)] mt-1">
-                  Max % of total profit allowed from one trading day (e.g. 40 = max 40% from a
-                  single day). Set to 0 or 100 to turn off.
+                  Max % of total profit allowed from one trading day (e.g. 40 =
+                  max 40% from a single day). Set to 0 or 100 to turn off.
                 </p>
               </F>
             </Grid2>
@@ -1518,14 +1636,17 @@ export default function AdminSettings() {
               <F label="Subtitle">
                 <Input
                   value={s.video_reviews?.subtitle || ""}
-                  onChange={(e) => set("video_reviews.subtitle", e.target.value)}
+                  onChange={(e) =>
+                    set("video_reviews.subtitle", e.target.value)
+                  }
                   className={inputCls}
                 />
               </F>
             </Grid2>
             <p className="text-sm text-muted-foreground">
-              Upload MP4/WebM/MOV videos directly or paste HTTPS MP4, WebM, YouTube or Vimeo links.
-              Click Save changes to publish them to the Home page scrolling review wall.
+              Upload MP4/WebM/MOV videos directly or paste HTTPS MP4, WebM,
+              YouTube or Vimeo links. Click Save changes to publish them to the
+              Home page scrolling review wall.
             </p>
             <ListEditor
               items={s.video_reviews?.items || []}
@@ -1551,7 +1672,9 @@ export default function AdminSettings() {
                       <Input
                         aria-label="Review trader name"
                         value={item.name || ""}
-                        onChange={(e) => update({ ...item, name: e.target.value })}
+                        onChange={(e) =>
+                          update({ ...item, name: e.target.value })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -1559,7 +1682,9 @@ export default function AdminSettings() {
                       <Input
                         aria-label="Review plan or location"
                         value={item.role || ""}
-                        onChange={(e) => update({ ...item, role: e.target.value })}
+                        onChange={(e) =>
+                          update({ ...item, role: e.target.value })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -1571,6 +1696,12 @@ export default function AdminSettings() {
                     buttonLabel="Upload Video"
                     placeholder="https://... or upload MP4/WebM/MOV (max 18MB)"
                     onChange={(url) => update({ ...item, url })}
+                    onAutoPoster={(poster) =>
+                      update({
+                        ...item,
+                        poster: item.poster || poster,
+                      })
+                    }
                     previewKind="video"
                   />
                   <Grid2>
@@ -1586,7 +1717,9 @@ export default function AdminSettings() {
                     <F label="Video caption">
                       <Input
                         value={item.label || ""}
-                        onChange={(e) => update({ ...item, label: e.target.value })}
+                        onChange={(e) =>
+                          update({ ...item, label: e.target.value })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -1596,7 +1729,9 @@ export default function AdminSettings() {
                       <Input
                         aria-label="Review country"
                         value={item.country || ""}
-                        onChange={(e) => update({ ...item, country: e.target.value })}
+                        onChange={(e) =>
+                          update({ ...item, country: e.target.value })
+                        }
                         className={inputCls}
                         placeholder="Surat, India"
                       />
@@ -1605,7 +1740,9 @@ export default function AdminSettings() {
                       <Input
                         aria-label="Review flag"
                         value={item.flag || ""}
-                        onChange={(e) => update({ ...item, flag: e.target.value })}
+                        onChange={(e) =>
+                          update({ ...item, flag: e.target.value })
+                        }
                         className={inputCls}
                         placeholder="🇮🇳"
                       />
@@ -1616,7 +1753,9 @@ export default function AdminSettings() {
                       <Input
                         aria-label="Review rewards earned"
                         value={item.rewards || ""}
-                        onChange={(e) => update({ ...item, rewards: e.target.value })}
+                        onChange={(e) =>
+                          update({ ...item, rewards: e.target.value })
+                        }
                         className={inputCls}
                         placeholder="₹76,000"
                       />
@@ -1625,7 +1764,9 @@ export default function AdminSettings() {
                       <Input
                         aria-label="Review trading style"
                         value={item.style || ""}
-                        onChange={(e) => update({ ...item, style: e.target.value })}
+                        onChange={(e) =>
+                          update({ ...item, style: e.target.value })
+                        }
                         className={inputCls}
                         placeholder="Scalper"
                       />
@@ -1635,7 +1776,9 @@ export default function AdminSettings() {
                     <Input
                       aria-label="Review views"
                       value={item.views || ""}
-                      onChange={(e) => update({ ...item, views: e.target.value })}
+                      onChange={(e) =>
+                        update({ ...item, views: e.target.value })
+                      }
                       className={inputCls}
                       placeholder="83K Views"
                     />
@@ -1644,7 +1787,9 @@ export default function AdminSettings() {
                     <input
                       type="checkbox"
                       checked={item.enabled !== false}
-                      onChange={(e) => update({ ...item, enabled: e.target.checked })}
+                      onChange={(e) =>
+                        update({ ...item, enabled: e.target.checked })
+                      }
                     />
                     Publish this review
                   </label>
@@ -1722,7 +1867,9 @@ export default function AdminSettings() {
                           <F label="Question">
                             <Input
                               value={it.q}
-                              onChange={(e) => updIt({ ...it, q: e.target.value })}
+                              onChange={(e) =>
+                                updIt({ ...it, q: e.target.value })
+                              }
                               className={inputCls}
                             />
                           </F>
@@ -1730,7 +1877,9 @@ export default function AdminSettings() {
                             <Textarea
                               rows={3}
                               value={it.a}
-                              onChange={(e) => updIt({ ...it, a: e.target.value })}
+                              onChange={(e) =>
+                                updIt({ ...it, a: e.target.value })
+                              }
                               className={inputCls}
                             />
                           </F>
@@ -1827,7 +1976,8 @@ export default function AdminSettings() {
           </Section>
           <Section title="Platform Statistics (Total Amount Paid, Successful Payouts, Active Users, Total Traders)">
             <p className="text-xs text-[var(--muted)] mb-2">
-              Edit the 4 public platform metrics displayed on the Homepage and Trust Center.
+              Edit the 4 public platform metrics displayed on the Homepage and
+              Trust Center.
             </p>
             <ListEditor
               items={s.trust?.stats || []}
@@ -1882,7 +2032,10 @@ export default function AdminSettings() {
                 ["company_fallback_heading", "Company Card Fallback Heading"],
                 ["support_team_heading", "Support Team Card Heading"],
                 ["support_team_empty_prefix", "Support Team Empty Prefix"],
-                ["support_team_empty_fallback", "Support Team Empty Fallback Email"],
+                [
+                  "support_team_empty_fallback",
+                  "Support Team Empty Fallback Email",
+                ],
                 ["instagram_label", "Instagram Link Label"],
                 ["telegram_label", "Telegram Link Label"],
               ].map(([k, lbl]) => (
@@ -2001,7 +2154,9 @@ export default function AdminSettings() {
                     <F label="UTR — last 4 digits">
                       <Input
                         value={it.utr_last4 || ""}
-                        onChange={(e) => upd({ ...it, utr_last4: utrLast4(e.target.value) })}
+                        onChange={(e) =>
+                          upd({ ...it, utr_last4: utrLast4(e.target.value) })
+                        }
                         className={inputCls}
                         placeholder="1234"
                         maxLength={20}
@@ -2012,7 +2167,9 @@ export default function AdminSettings() {
                     <input
                       type="checkbox"
                       checked={it.enabled !== false}
-                      onChange={(e) => upd({ ...it, enabled: e.target.checked })}
+                      onChange={(e) =>
+                        upd({ ...it, enabled: e.target.checked })
+                      }
                     />
                     Publish & allow verification
                   </label>
@@ -2043,7 +2200,9 @@ export default function AdminSettings() {
                         onChange={(e) =>
                           upd({
                             ...it,
-                            code: e.target.value.replace(/[^A-Za-z0-9-]/g, "").toUpperCase(),
+                            code: e.target.value
+                              .replace(/[^A-Za-z0-9-]/g, "")
+                              .toUpperCase(),
                           })
                         }
                         className={inputCls}
@@ -2063,7 +2222,9 @@ export default function AdminSettings() {
                     <F label="Trader name">
                       <Input
                         value={it.trader_name}
-                        onChange={(e) => upd({ ...it, trader_name: e.target.value })}
+                        onChange={(e) =>
+                          upd({ ...it, trader_name: e.target.value })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -2086,7 +2247,9 @@ export default function AdminSettings() {
                       <Input
                         type="date"
                         value={it.issued_date}
-                        onChange={(e) => upd({ ...it, issued_date: e.target.value })}
+                        onChange={(e) =>
+                          upd({ ...it, issued_date: e.target.value })
+                        }
                         className={inputCls}
                       />
                     </F>
@@ -2095,7 +2258,9 @@ export default function AdminSettings() {
                     <input
                       type="checkbox"
                       checked={it.enabled !== false}
-                      onChange={(e) => upd({ ...it, enabled: e.target.checked })}
+                      onChange={(e) =>
+                        upd({ ...it, enabled: e.target.checked })
+                      }
                     />
                     Published
                   </label>
@@ -2134,7 +2299,14 @@ export default function AdminSettings() {
             <ListEditor
               items={s.trust?.stories || []}
               onChange={(v) => set("trust.stories", v)}
-              empty={{ name: "", city: "", plan: "", payout: "", story: "", enabled: true }}
+              empty={{
+                name: "",
+                city: "",
+                plan: "",
+                payout: "",
+                story: "",
+                enabled: true,
+              }}
               addLabel="Add story"
               render={(it, upd) => (
                 <>
@@ -2166,7 +2338,9 @@ export default function AdminSettings() {
                     <input
                       type="checkbox"
                       checked={it.enabled !== false}
-                      onChange={(e) => upd({ ...it, enabled: e.target.checked })}
+                      onChange={(e) =>
+                        upd({ ...it, enabled: e.target.checked })
+                      }
                     />
                     Published
                   </label>
@@ -2292,7 +2466,13 @@ function F({ label, children }) {
   );
 }
 
-function ListEditor({ items = [], onChange, render, empty, addLabel = "Add item" }) {
+function ListEditor({
+  items = [],
+  onChange,
+  render,
+  empty,
+  addLabel = "Add item",
+}) {
   const upd = (i, v) => {
     const a = [...items];
     a[i] = v;
@@ -2362,6 +2542,7 @@ function VideoMediaUploader({
   buttonLabel,
   placeholder,
   onChange,
+  onAutoPoster,
   previewKind,
 }) {
   const [uploading, setUploading] = useState(false);
@@ -2380,6 +2561,19 @@ function VideoMediaUploader({
       });
       if (data?.url) {
         onChange(data.url);
+        if (previewKind === "video" && typeof onAutoPoster === "function") {
+          try {
+            const posterFile = await captureVideoPosterFile(file);
+            if (posterFile) {
+              const posterData = await uploadAdminMedia(posterFile, {
+                kind: "image",
+              });
+              if (posterData?.url) onAutoPoster(posterData.url);
+            }
+          } catch {
+            // Optional auto-poster — never fail video upload
+          }
+        }
         toast.success("Uploaded — click Save changes to publish");
       }
     } catch (err) {
@@ -2452,13 +2646,22 @@ function ChartSpeedControlSection({ s, set }) {
   const reconcile = cfg.reconcile_on_api !== false;
   const tickMs = clampTickIntervalMs(cfg.tick_interval_ms ?? 150);
 
-  const [preview, setPreview] = useState({ price: 25450.35, offset: 0, dir: "up", seq: 0 });
+  const [preview, setPreview] = useState({
+    price: 25450.35,
+    offset: 0,
+    dir: "up",
+    seq: 0,
+  });
   useEffect(() => {
     if (!enabled) return;
     const id = setInterval(() => {
       setPreview((cur) => {
         const nextSeq = cur.seq + 1;
-        const { price, offset } = computeLast3DigitTick(25450.35, cur.offset, nextSeq);
+        const { price, offset } = computeLast3DigitTick(
+          25450.35,
+          cur.offset,
+          nextSeq,
+        );
         return {
           price,
           offset,
@@ -2478,9 +2681,10 @@ function ChartSpeedControlSection({ s, set }) {
             <Activity size={13} /> Millisecond Chart Tick Rate
           </div>
           <p className="text-xs text-[var(--muted)] mt-1">
-            Controls how fast candlestick &amp; price tickers tick across Home preview, Market
-            Ticker, and Trader Terminal during live NSE/BSE market hours. Automatically pauses on
-            the authoritative closing price when markets are closed, and snaps to real API data once
+            Controls how fast candlestick &amp; price tickers tick across Home
+            preview, Market Ticker, and Trader Terminal during live NSE/BSE
+            market hours. Automatically pauses on the authoritative closing
+            price when markets are closed, and snaps to real API data once
             received.
           </p>
         </div>
@@ -2521,7 +2725,9 @@ function ChartSpeedControlSection({ s, set }) {
                 <button
                   key={p.ms}
                   type="button"
-                  onClick={() => set("widgets.chart_feed.tick_interval_ms", p.ms)}
+                  onClick={() =>
+                    set("widgets.chart_feed.tick_interval_ms", p.ms)
+                  }
                   data-testid={`chart-speed-preset-${p.ms}`}
                   className={`px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                     active
@@ -2529,7 +2735,9 @@ function ChartSpeedControlSection({ s, set }) {
                       : "border-[var(--border)] bg-[var(--bg-1)]/60 text-[var(--muted)] hover:border-[var(--border-hi)] hover:text-white"
                   }`}
                 >
-                  <div className="font-mono text-sm font-bold tabular-nums">{p.label}</div>
+                  <div className="font-mono text-sm font-bold tabular-nums">
+                    {p.label}
+                  </div>
                   <div className="text-[11px] opacity-80">{p.tag}</div>
                 </button>
               );
@@ -2550,7 +2758,9 @@ function ChartSpeedControlSection({ s, set }) {
             max={2000}
             step={25}
             value={tickMs}
-            onChange={(e) => set("widgets.chart_feed.tick_interval_ms", Number(e.target.value))}
+            onChange={(e) =>
+              set("widgets.chart_feed.tick_interval_ms", Number(e.target.value))
+            }
             data-testid="chart-speed-slider"
             className="w-full accent-[#089981] cursor-pointer"
           />
@@ -2567,7 +2777,9 @@ function ChartSpeedControlSection({ s, set }) {
             <input
               type="checkbox"
               checked={enabled}
-              onChange={(e) => set("widgets.chart_feed.enabled", e.target.checked)}
+              onChange={(e) =>
+                set("widgets.chart_feed.enabled", e.target.checked)
+              }
               data-testid="chart-feed-enabled"
             />
             <span>Enable sub-second live chart ticks</span>
@@ -2576,7 +2788,12 @@ function ChartSpeedControlSection({ s, set }) {
             <input
               type="checkbox"
               checked={fallback3}
-              onChange={(e) => set("widgets.chart_feed.fallback_last3_digits", e.target.checked)}
+              onChange={(e) =>
+                set(
+                  "widgets.chart_feed.fallback_last3_digits",
+                  e.target.checked,
+                )
+              }
               data-testid="chart-feed-fallback3"
             />
             <span>Auto-tick last 3 digits during live market hours</span>
@@ -2585,7 +2802,9 @@ function ChartSpeedControlSection({ s, set }) {
             <input
               type="checkbox"
               checked={reconcile}
-              onChange={(e) => set("widgets.chart_feed.reconcile_on_api", e.target.checked)}
+              onChange={(e) =>
+                set("widgets.chart_feed.reconcile_on_api", e.target.checked)
+              }
               data-testid="chart-feed-reconcile"
             />
             <span>Auto-match incoming live API prices</span>

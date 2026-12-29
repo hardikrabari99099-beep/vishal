@@ -25,12 +25,17 @@ import {
   formatPrice,
 } from "../../lib/useLiveMarket";
 import {
+  INDEX_FUTURE_SYMBOLS_SET,
   OPTION_UNDERLYINGS,
+  STOCK_FUTURE_SPECS,
   buildOptionChain,
+  computeFuturePrice,
   extractUnderlyingFromSymbol,
   formatLac,
   getOptionSpec,
   getUpcomingExpiries,
+  getUpcomingMonthlyFutures,
+  isFutureSymbol,
 } from "../../lib/options-chain";
 import { useTraderState } from "../../lib/useTraderState";
 import { useKeyboardShortcuts } from "../../lib/useKeyboardShortcuts";
@@ -221,6 +226,9 @@ export function TradingTerminal({ embedded = false } = {}) {
     DEFAULT_MARKET_SYMBOLS,
   );
   const [watchFilter, setWatchFilter] = useState("ALL");
+  const [futWatchSegment, setFutWatchSegment] = useState("ALL"); // ALL | INDEX | STOCK
+  const [futPanelSegment, setFutPanelSegment] = useState("INDEX"); // INDEX | STOCK | MONTHS
+  const [futStockFilter, setFutStockFilter] = useState("");
   const [exchangeFilter, setExchangeFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
@@ -488,9 +496,14 @@ export function TradingTerminal({ embedded = false } = {}) {
   const effectiveTicketSym = embedded ? sym : ticketSym;
   const effectiveTicketQuote = embedded ? activeQuote : ticketQuote;
 
+  const isTicketFuture =
+    effectiveTicketQuote?.kind === "FUTURE" ||
+    isFutureSymbol(effectiveTicketSym);
   const lotSize =
     effectiveTicketQuote?.lot ||
-    (effectiveTicketSym.endsWith("CE") || effectiveTicketSym.endsWith("PE")
+    (effectiveTicketSym.endsWith("CE") ||
+    effectiveTicketSym.endsWith("PE") ||
+    isTicketFuture
       ? getOptionSpec(extractUnderlyingFromSymbol(effectiveTicketSym)).lot
       : 1);
   const ticketLtp =
@@ -506,7 +519,8 @@ export function TradingTerminal({ embedded = false } = {}) {
       ? Number(limitPrice)
       : ticketLtp;
   const estValue = +(execEstPrice * qty).toFixed(2);
-  const marginReq = +(estValue * 0.2).toFixed(2);
+  const marginFactor = isTicketFuture ? (product === "NRML" ? 0.1 : 0.05) : 0.2;
+  const marginReq = +(estValue * marginFactor).toFixed(2);
 
   const chartLtp =
     activeQuote?.ltp || syncedCandles[syncedCandles.length - 1]?.close || 0;
@@ -526,9 +540,19 @@ export function TradingTerminal({ embedded = false } = {}) {
       if (watchFilter === "INDEX") return q.kind === "INDEX";
       if (watchFilter === "EQUITY") return q.kind === "EQUITY";
       if (watchFilter === "OPTION") return q.kind === "OPTION";
+      if (watchFilter === "FUTURE") {
+        if (q.kind !== "FUTURE") return false;
+        const under =
+          q.underlyingSymbol || extractUnderlyingFromSymbol(q.symbol);
+        if (futWatchSegment === "INDEX")
+          return INDEX_FUTURE_SYMBOLS_SET.has(under);
+        if (futWatchSegment === "STOCK")
+          return !INDEX_FUTURE_SYMBOLS_SET.has(under);
+        return true;
+      }
       return true;
     });
-  }, [quotes, watchFilter, exchangeFilter, starredSymbols]);
+  }, [quotes, watchFilter, futWatchSegment, exchangeFilter, starredSymbols]);
 
   const ordersToShow = authenticated ? liveOrders : [];
   const pendingOrders = useMemo(
@@ -761,7 +785,9 @@ export function TradingTerminal({ embedded = false } = {}) {
     if (lightningMode && oneClick) {
       const contractLot =
         quoteMap[clean]?.lot ||
-        (clean.endsWith("CE") || clean.endsWith("PE")
+        (clean.endsWith("CE") ||
+        clean.endsWith("PE") ||
+        isFutureSymbol(clean)
           ? getOptionSpec(extractUnderlyingFromSymbol(clean)).lot
           : 1);
       executeOrderDirect({
@@ -1100,7 +1126,11 @@ export function TradingTerminal({ embedded = false } = {}) {
                   <div className="font-mono text-xs font-semibold text-[var(--text)] flex items-center gap-1.5 flex-wrap">
                     <span>{item.symbol}</span>
                     <span className="text-[9px] px-1 py-0.5 rounded bg-[var(--bg-2)] text-[var(--muted-2)]">
-                      {item.exchange}
+                      {item.kind === "FUTURE"
+                        ? "FUT"
+                        : item.kind === "OPTION"
+                          ? "OPT"
+                          : item.exchange}
                     </span>
                   </div>
                   <div className="text-[10px] text-[var(--muted-2)] truncate">
@@ -1115,7 +1145,7 @@ export function TradingTerminal({ embedded = false } = {}) {
             ))
           ) : (
             <div className="text-xs text-[var(--muted)] py-4 text-center">
-              Try NIFTY 25500 CE or RELIANCE.
+              Try NIFTY FUT, NIFTY 25500 CE or RELIANCE.
             </div>
           )}
         </div>
@@ -1142,6 +1172,7 @@ export function TradingTerminal({ embedded = false } = {}) {
             {[
               ["ALL", "All"],
               ["STARRED", "★ Starred"],
+              ["FUTURE", "Futures"],
               ["OPTION", "Options"],
               ["INDEX", "Indices"],
               ["EQUITY", "Shares"],
@@ -1161,6 +1192,29 @@ export function TradingTerminal({ embedded = false } = {}) {
               </button>
             ))}
           </div>
+          {watchFilter === "FUTURE" && (
+            <div className="flex gap-1 mt-1.5 pb-0.5">
+              {[
+                ["ALL", "All Futures"],
+                ["INDEX", "Index (7)"],
+                ["STOCK", "Stocks (F&O)"],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setFutWatchSegment(k)}
+                  data-testid={`fut-seg-filter-${k.toLowerCase()}`}
+                  className={`px-2 py-0.5 rounded-md text-[9.5px] font-mono whitespace-nowrap border transition ${
+                    futWatchSegment === k
+                      ? "bg-[var(--bg-2)] border-[var(--emerald)] text-[var(--emerald)]"
+                      : "border-[var(--border)] text-[var(--muted-2)] hover:text-[var(--text)]"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="watchlist-scroll mt-2 divide-y divide-[var(--border)] flex-1 !max-h-[490px] custom-scrollbar">
             {quotesLoading && !filteredWatchQuotes.length ? (
@@ -1209,7 +1263,11 @@ export function TradingTerminal({ embedded = false } = {}) {
                         <div className="font-mono text-xs font-semibold text-[var(--text)] flex items-center gap-1.5">
                           <span className="truncate">{q.symbol}</span>
                           <span className="text-[10px] text-[var(--muted-2)] font-normal shrink-0">
-                            {q.kind === "OPTION" ? "OPT" : q.exchange}
+                            {q.kind === "FUTURE"
+                              ? "FUT"
+                              : q.kind === "OPTION"
+                                ? "OPT"
+                                : q.exchange}
                           </span>
                         </div>
                         <div className="text-[10.5px] text-[var(--muted-2)] truncate">
@@ -1312,6 +1370,171 @@ export function TradingTerminal({ embedded = false } = {}) {
         ))}
       </div>
 
+      {/* All Futures Segments (Index 7 · Stocks 52 · 12 Monthly Expiries) with Chart + B/S */}
+      <div
+        className="rounded-xl border border-[var(--border)] overflow-hidden tabular-nums"
+        data-testid="quick-futures-panel"
+      >
+        <div className="flex items-center justify-between gap-1.5 bg-[var(--bg-2)] px-2 py-1.5 border-b border-[var(--border)] flex-wrap">
+          <div className="flex items-center gap-1">
+            {[
+              ["INDEX", `Index (${OPTION_UNDERLYINGS.length})`],
+              ["STOCK", `Stocks (${STOCK_FUTURE_SPECS.length})`],
+              ["MONTHS", `${optionUnderlying} (12M)`],
+            ].map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setFutPanelSegment(k)}
+                data-testid={`fut-panel-tab-${k.toLowerCase()}`}
+                className={`px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wide border transition ${
+                  futPanelSegment === k
+                    ? "bg-[var(--accent)] border-[var(--accent)] text-white font-semibold"
+                    : "border-[var(--border)] text-[var(--muted-2)] hover:text-[var(--text)]"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <span className="text-[9px] font-mono text-[var(--muted-2)]">
+            Chart + Trade
+          </span>
+        </div>
+
+        {futPanelSegment === "STOCK" && (
+          <div className="px-2 py-1.5 border-b border-[var(--border)] bg-[var(--bg-1)]">
+            <input
+              type="text"
+              value={futStockFilter}
+              onChange={(e) => setFutStockFilter(e.target.value)}
+              placeholder="Filter stock futures (e.g. RELIANCE, TCS, SBI)..."
+              className="w-full bg-[var(--bg-2)] border border-[var(--border)] rounded-md px-2 py-1 text-[10.5px] font-mono text-[var(--text)] placeholder:text-[var(--muted-2)] focus:outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+        )}
+
+        <div className="divide-y divide-[var(--border)] max-h-[220px] overflow-y-auto custom-scrollbar">
+          {(() => {
+            const rows =
+              futPanelSegment === "INDEX"
+                ? OPTION_UNDERLYINGS.map((u) => {
+                    const symFut = `${u.symbol}FUT`;
+                    const liveFut = quoteMap[symFut];
+                    const spot = quoteMap[u.symbol]?.ltp || u.fallbackSpot;
+                    return {
+                      symbol: symFut,
+                      title: symFut,
+                      subtitle: `${u.label} · ${u.exchange} · Lot ${u.lot}`,
+                      ltp: liveFut?.ltp || computeFuturePrice(spot, 20),
+                      lot: u.lot,
+                    };
+                  })
+                : futPanelSegment === "STOCK"
+                  ? STOCK_FUTURE_SPECS.filter((s) => {
+                      const q = futStockFilter.trim().toUpperCase();
+                      if (!q) return true;
+                      return (
+                        s.symbol.includes(q) ||
+                        s.label.toUpperCase().includes(q)
+                      );
+                    }).map((s) => {
+                      const symFut = `${s.symbol}FUT`;
+                      const liveFut = quoteMap[symFut];
+                      const spot = quoteMap[s.symbol]?.ltp || s.fallbackSpot;
+                      return {
+                        symbol: symFut,
+                        title: symFut,
+                        subtitle: `${s.label} · Lot ${s.lot}`,
+                        ltp: liveFut?.ltp || computeFuturePrice(spot, 20),
+                        lot: s.lot,
+                      };
+                    })
+                  : getUpcomingMonthlyFutures(optionUnderlying, 12).map(
+                      (fut) => {
+                        const liveFut = quoteMap[fut.symbol];
+                        const spotFallback =
+                          underlyingQuote?.ltp ||
+                          getOptionSpec(optionUnderlying).fallbackSpot;
+                        return {
+                          symbol: fut.symbol,
+                          title: fut.symbol,
+                          subtitle: `${fut.tag} · Exp ${fut.label} · Lot ${fut.lot}`,
+                          ltp:
+                            liveFut?.ltp ||
+                            computeFuturePrice(spotFallback, fut.dteDays),
+                          lot: fut.lot,
+                        };
+                      },
+                    );
+            if (!rows.length) {
+              return (
+                <div className="px-2.5 py-4 text-center text-[11px] text-[var(--muted-2)]">
+                  No matching futures found.
+                </div>
+              );
+            }
+            return rows.map((row) => (
+              <div
+                key={row.symbol}
+                className="flex items-center justify-between gap-1.5 px-2 py-1.5 text-xs hover:bg-[var(--bg-2)]/60"
+              >
+                <button
+                  type="button"
+                  onClick={() => selectIndexOrInstrument(row.symbol)}
+                  className="text-left min-w-0 flex-1"
+                  title={`Open ${row.symbol} chart`}
+                >
+                  <div className="font-mono text-[10.5px] font-semibold text-[var(--text)] truncate">
+                    {row.title}
+                  </div>
+                  <div className="text-[9px] font-mono text-[var(--muted-2)] truncate">
+                    {row.subtitle}
+                  </div>
+                </button>
+                <div className="font-mono text-[10.5px] font-semibold text-[var(--text)] shrink-0">
+                  ₹{formatPrice(row.ltp)}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => selectIndexOrInstrument(row.symbol)}
+                    data-testid={`quick-fut-chart-${row.symbol}`}
+                    className="w-6 h-5 rounded border border-[var(--border-hi)] bg-[var(--bg-2)] text-[var(--text)] hover:border-[var(--accent)] grid place-items-center transition"
+                    title={`Open ${row.symbol} live chart`}
+                    aria-label={`Chart ${row.symbol}`}
+                  >
+                    <CandlestickChart size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openOptionOrSpotTicket(row.symbol, "BUY", row.ltp)
+                    }
+                    data-testid={`quick-fut-buy-${row.symbol}`}
+                    className="w-6 h-5 rounded bg-[var(--emerald)] text-white text-[10px] font-mono font-bold hover:brightness-110 transition"
+                    title={`Buy ${row.symbol}`}
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openOptionOrSpotTicket(row.symbol, "SELL", row.ltp)
+                    }
+                    data-testid={`quick-fut-sell-${row.symbol}`}
+                    className="w-6 h-5 rounded bg-[var(--rose)] text-white text-[10px] font-mono font-bold hover:brightness-110 transition"
+                    title={`Sell ${row.symbol}`}
+                  >
+                    S
+                  </button>
+                </div>
+              </div>
+            ));
+          })()}
+        </div>
+      </div>
+
       {/* Quick Strikes Table */}
       <div className="rounded-xl border border-[var(--border)] overflow-hidden tabular-nums">
         <div className="grid grid-cols-[1fr_78px_1fr] bg-[var(--bg-2)] text-[9px] font-mono uppercase tracking-wider text-[var(--muted-2)] px-2 py-1.5 border-b border-[var(--border)]">
@@ -1405,7 +1628,11 @@ export function TradingTerminal({ embedded = false } = {}) {
           <div className="flex items-baseline gap-3 flex-wrap tabular-nums">
             <span className="text-xs font-mono uppercase tracking-wider text-[var(--muted)]">
               {sym}
-              {activeQuote?.kind === "INDEX" ? " SPOT" : ""}
+              {activeQuote?.kind === "INDEX"
+                ? " SPOT"
+                : activeQuote?.kind === "FUTURE" || isFutureSymbol(sym)
+                  ? ` FUT · Lot ${activeQuote?.lot || getOptionSpec(extractUnderlyingFromSymbol(sym)).lot}`
+                  : ""}
             </span>
             <span
               className={`font-display text-2xl sm:text-3xl font-semibold text-[var(--text)] ${

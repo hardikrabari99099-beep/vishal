@@ -4,6 +4,14 @@ import path from "node:path";
 import nodemailer from "nodemailer";
 
 export const EMAIL_PROVIDERS = {
+  indifunded_default: {
+    id: "indifunded_default",
+    label: "IndiFunded Default Delivery (Auto)",
+    transport: "auto",
+    smtp_host: "auto.indifunded.com",
+    smtp_port: 443,
+    smtp_secure: true,
+  },
   gmail: {
     id: "gmail",
     label: "Business Gmail / Google Workspace",
@@ -50,8 +58,15 @@ export function isHttpsApiProvider(provider) {
   return provider === "resend" || provider === "brevo";
 }
 
+export function isDefaultAutoProvider(provider) {
+  return provider === "indifunded_default";
+}
+
 export function hasEmailCredentials(cfg) {
   if (!cfg || typeof cfg !== "object") return false;
+  if (isDefaultAutoProvider(cfg.provider)) {
+    return false;
+  }
   if (isHttpsApiProvider(cfg.provider)) {
     return Boolean((cfg.from_email || cfg.smtp_user) && cfg.smtp_password);
   }
@@ -60,15 +75,15 @@ export function hasEmailCredentials(cfg) {
 
 export const DEFAULT_EMAIL_CONFIG = {
   id: "email_config",
-  provider: "gmail",
-  smtp_host: "smtp.gmail.com",
-  smtp_port: 465,
+  provider: "indifunded_default",
+  smtp_host: "auto.indifunded.com",
+  smtp_port: 443,
   smtp_secure: true,
   smtp_user: "",
   smtp_password: "",
   from_name: "IndiFunded",
-  from_email: "",
-  reply_to: "",
+  from_email: "support@indifunded.com",
+  reply_to: "support@indifunded.com",
   welcome_enabled: true,
   welcome_subject: "Welcome to IndiFunded, {{name}}",
   welcome_body:
@@ -149,23 +164,49 @@ export function resolveEmailConfig(stored) {
     process.env["BREVO_API_KEY"] || localEnv["BREVO_API_KEY"] || "",
   ).trim();
 
-  const envFallback =
-    envUser || envPass || envHost
+  const envFromEmail = String(
+    process.env["EMAIL_FROM"] || localEnv["EMAIL_FROM"] || "",
+  ).trim();
+  const envDefaultFrom = envFromEmail || envUser || "support@indifunded.com";
+
+  const envFallback = envResendKey
+    ? {
+        provider: "resend",
+        smtp_host: "api.resend.com",
+        smtp_port: 443,
+        smtp_secure: true,
+        smtp_user: envDefaultFrom,
+        smtp_password: envResendKey,
+        from_email: envDefaultFrom,
+        reply_to: envDefaultFrom,
+      }
+    : envBrevoKey
       ? {
-          provider:
-            envHost && envHost !== "smtp.gmail.com" ? "custom" : "gmail",
-          smtp_host: envHost || "smtp.gmail.com",
-          smtp_port: envPort || 465,
-          smtp_secure: envPort ? envPort === 465 : true,
-          smtp_user: envUser,
-          smtp_password: normalizeSmtpPassword(
-            envHost && envHost !== "smtp.gmail.com" ? "custom" : "gmail",
-            envPass,
-          ),
-          from_email: envUser,
-          reply_to: envUser,
+          provider: "brevo",
+          smtp_host: "api.brevo.com",
+          smtp_port: 443,
+          smtp_secure: true,
+          smtp_user: envDefaultFrom,
+          smtp_password: envBrevoKey,
+          from_email: envDefaultFrom,
+          reply_to: envDefaultFrom,
         }
-      : {};
+      : envUser || envPass || envHost
+        ? {
+            provider:
+              envHost && envHost !== "smtp.gmail.com" ? "custom" : "gmail",
+            smtp_host: envHost || "smtp.gmail.com",
+            smtp_port: envPort || 465,
+            smtp_secure: envPort ? envPort === 465 : true,
+            smtp_user: envUser,
+            smtp_password: normalizeSmtpPassword(
+              envHost && envHost !== "smtp.gmail.com" ? "custom" : "gmail",
+              envPass,
+            ),
+            from_email: envFromEmail || envUser,
+            reply_to: envFromEmail || envUser,
+          }
+        : {};
 
   const cleanStored = {};
   if (stored && typeof stored === "object") {
@@ -194,7 +235,33 @@ export function resolveEmailConfig(stored) {
   };
   merged.provider = EMAIL_PROVIDERS[merged.provider]
     ? merged.provider
-    : "gmail";
+    : "indifunded_default";
+
+  // When IndiFunded Default Delivery is selected, automatically bind to whichever
+  // server environment relay is configured (Resend -> Brevo -> Gmail -> SMTP).
+  if (isDefaultAutoProvider(merged.provider) && envFallback.provider) {
+    merged.provider = envFallback.provider;
+    merged.smtp_host = envFallback.smtp_host;
+    merged.smtp_port = envFallback.smtp_port;
+    merged.smtp_secure = envFallback.smtp_secure;
+    merged.smtp_user = envFallback.smtp_user;
+    merged.smtp_password = envFallback.smtp_password;
+    merged.from_email =
+      cleanStored.from_email ||
+      envFallback.from_email ||
+      "support@indifunded.com";
+    merged.reply_to =
+      cleanStored.reply_to || envFallback.reply_to || merged.from_email;
+    merged.active_relay_source = "env_auto";
+  } else if (isDefaultAutoProvider(merged.provider)) {
+    merged.smtp_host = EMAIL_PROVIDERS.indifunded_default.smtp_host;
+    merged.smtp_port = 443;
+    merged.smtp_secure = true;
+    merged.from_email = merged.from_email || "support@indifunded.com";
+    merged.reply_to = merged.reply_to || merged.from_email;
+    merged.active_relay_source = "queue";
+  }
+
   if (!merged.smtp_password && !Boolean(stored?.password_cleared)) {
     if (merged.provider === "resend" && envResendKey) {
       merged.smtp_password = envResendKey;
@@ -217,9 +284,21 @@ export function resolveEmailConfig(stored) {
     if (!merged.smtp_user && merged.from_email) {
       merged.smtp_user = merged.from_email;
     }
+  } else if (!isDefaultAutoProvider(merged.provider)) {
+    const preset = EMAIL_PROVIDERS[merged.provider];
+    if (
+      !cleanStored.smtp_host &&
+      (!merged.smtp_host || merged.smtp_host === "auto.indifunded.com")
+    ) {
+      merged.smtp_host = preset?.smtp_host || "smtp.gmail.com";
+    }
+    if (!cleanStored.smtp_port && merged.smtp_port === 443) {
+      merged.smtp_port = preset?.smtp_port || 465;
+    }
   }
   if (!merged.from_email && merged.smtp_user)
     merged.from_email = merged.smtp_user;
+  if (!merged.from_email) merged.from_email = "support@indifunded.com";
   if (!merged.reply_to && merged.from_email)
     merged.reply_to = merged.from_email;
   return merged;
@@ -228,11 +307,17 @@ export function resolveEmailConfig(stored) {
 export function sanitizeEmailConfigForAdmin(cfg) {
   const merged = resolveEmailConfig(cfg);
   const hasPassword = Boolean(merged.smtp_password);
+  const configured = hasEmailCredentials(merged);
   const { smtp_password: _hidden, ...safe } = merged;
   return {
     ...safe,
     has_password: hasPassword,
-    configured: hasEmailCredentials(merged),
+    configured,
+    delivery_mode: configured
+      ? isHttpsApiProvider(merged.provider)
+        ? "https_api"
+        : "smtp"
+      : "queue",
   };
 }
 
@@ -289,6 +374,11 @@ function buildHtmlEmail({
 function resolveSmtpSettings(cfg) {
   const provider = EMAIL_PROVIDERS[cfg.provider] ? cfg.provider : "gmail";
   const preset = EMAIL_PROVIDERS[provider];
+  if (isDefaultAutoProvider(provider)) {
+    throw new Error(
+      "IndiFunded Default Delivery needs a mail relay key on the server (set RESEND_API_KEY, BREVO_API_KEY, or GMAIL_USER + GMAIL_APP_PASSWORD) — or choose Gmail / Resend / Brevo below.",
+    );
+  }
   const host = String(
     cfg.smtp_host || preset.smtp_host || "smtp.gmail.com",
   ).trim();

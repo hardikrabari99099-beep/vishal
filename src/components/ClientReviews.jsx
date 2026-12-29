@@ -17,6 +17,7 @@ import { useOffscreenPause } from "../lib/useOffscreenPause";
 import {
   capturePosterFromVideo,
   markActiveVideoUrl,
+  requestVideoPoster,
   useVideoPoster,
 } from "../lib/video-poster";
 
@@ -131,7 +132,12 @@ function VideoTile({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
             onLoadedData={handleVideoReady}
             onCanPlay={handleVideoReady}
             onPlaying={handleVideoReady}
-            onError={() => setVideoFailed(true)}
+            onError={() => {
+              setVideoFailed(true);
+              if (isDirectVideo && !resolvedThumb) {
+                requestVideoPoster(media.url, 400);
+              }
+            }}
           />
         ) : (
           <iframe
@@ -274,7 +280,11 @@ export default function ClientReviews({ quotesOnly = false, heading = "" }) {
         onOpen={open}
         decorative={decorative}
         isPrimary={(t.videoOrder ?? 0) === 0}
-        shouldAutoplay={inlineAutoplay && !decorative && (t.videoOrder ?? 0) < maxInlinePlayers}
+        shouldAutoplay={
+          inlineAutoplay &&
+          !decorative &&
+          (t.videoOrder ?? 0) < maxInlinePlayers
+        }
       />
     ) : t.type === "stat" ? (
       <StatTile value={hc.reviews_stat_value} label={hc.reviews_stat_label} />

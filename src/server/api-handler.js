@@ -2246,9 +2246,12 @@ async function route(request, path) {
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean)
-          .slice(0, 60)
+          .slice(0, 120)
       : undefined;
-    return json(await getQuotes(symbols));
+    return json(await getQuotes(symbols), 200, {
+      "cache-control": "no-store, no-cache, must-revalidate",
+      pragma: "no-cache",
+    });
   }
   if (is("GET", "/market/catalog")) {
     const { MARKET_INSTRUMENTS } = await import("./market-data");
@@ -2323,7 +2326,10 @@ async function route(request, path) {
     const { getCandles } = await import("./market-data");
     const sym = url.searchParams.get("symbol") || "NIFTY";
     const tf = url.searchParams.get("tf") || "5m";
-    return json(await getCandles(sym, tf));
+    return json(await getCandles(sym, tf), 200, {
+      "cache-control": "no-store, no-cache, must-revalidate",
+      pragma: "no-cache",
+    });
   }
   if (is("GET", "/market/search")) {
     const { searchSymbols } = await import("./market-data");
@@ -2344,8 +2350,13 @@ async function route(request, path) {
         from: str(entry.from),
         to: str(entry.to),
         subject: str(entry.subject),
-        provider: str(entry.provider) || "gmail",
-        status: entry.status === "sent" ? "sent" : "failed",
+        provider: str(entry.provider) || "indifunded_default",
+        status:
+          entry.status === "sent"
+            ? "sent"
+            : entry.status === "queued"
+              ? "queued"
+              : "failed",
         message_id: str(entry.message_id),
         accepted: Array.isArray(entry.accepted) ? entry.accepted : [],
         error: str(entry.error),
@@ -2375,10 +2386,23 @@ async function route(request, path) {
     recentWelcomeAttempt.set(key, Date.now());
     try {
       const stored = await db.get("settings", "email_config");
-      const { resolveEmailConfig, sendWelcomeEmail } = await import("./mailer");
+      const { hasEmailCredentials, resolveEmailConfig, sendWelcomeEmail } =
+        await import("./mailer");
       const emailCfg = resolveEmailConfig(stored);
-      if (!emailCfg.smtp_user || !emailCfg.smtp_password) return null;
       if (!force && !emailCfg.welcome_enabled) return null;
+      if (!hasEmailCredentials(emailCfg)) {
+        await appendEmailLog({
+          trigger: force ? "welcome_resend" : "signup",
+          from: emailCfg.from_email || "support@indifunded.com",
+          to: userProfile.email,
+          subject: emailCfg.welcome_subject || "Welcome to IndiFunded",
+          provider: emailCfg.provider || "indifunded_default",
+          status: "queued",
+          error:
+            "Queued via IndiFunded Default Delivery — set RESEND_API_KEY, BREVO_API_KEY, or Gmail App Password to send to inboxes.",
+        });
+        return { sent: false, queued: true, reason: "not_configured" };
+      }
       const res = await sendWelcomeEmail({
         to: userProfile.email,
         name: userProfile.name,
@@ -2435,14 +2459,26 @@ async function route(request, path) {
     recentWelcomeAttempt.set(key, Date.now());
     try {
       const stored = await db.get("settings", "email_config");
-      const { resolveEmailConfig, sendLoginWelcomeEmail } =
+      const { hasEmailCredentials, resolveEmailConfig, sendLoginWelcomeEmail } =
         await import("./mailer");
       const emailCfg = resolveEmailConfig(stored);
-      if (!emailCfg.smtp_user || !emailCfg.smtp_password) {
-        return { sent: false, reason: "not_configured" };
-      }
       if (!emailCfg.login_welcome_enabled) {
         return { sent: false, reason: "login_welcome_disabled" };
+      }
+      if (!hasEmailCredentials(emailCfg)) {
+        await appendEmailLog({
+          trigger: "login",
+          from: emailCfg.from_email || "support@indifunded.com",
+          to: targetEmail,
+          subject:
+            emailCfg.login_welcome_subject ||
+            "New sign-in to your IndiFunded account",
+          provider: emailCfg.provider || "indifunded_default",
+          status: "queued",
+          error:
+            "Queued via IndiFunded Default Delivery — set RESEND_API_KEY, BREVO_API_KEY, or Gmail App Password to send to inboxes.",
+        });
+        return { sent: false, queued: true, reason: "not_configured" };
       }
       const res = await sendLoginWelcomeEmail({
         to: targetEmail,
@@ -3869,7 +3905,9 @@ async function route(request, path) {
       type === "MARKET"
         ? liveQuote.ltp
         : Math.max(0.05, num(b.limit_price) || liveQuote.ltp);
-    const marginRequired = +(execPrice * qty * 0.2).toFixed(2);
+    const marginFactor =
+      inst.kind === "FUTURE" ? (product === "NRML" ? 0.1 : 0.05) : 0.2;
+    const marginRequired = +(execPrice * qty * marginFactor).toFixed(2);
     if (type === "MARKET" && marginRequired > num(account.available_margin)) {
       fail(
         400,
@@ -3942,7 +3980,7 @@ async function route(request, path) {
         const absAdd = Math.abs(signedQty);
         const newAvg =
           (existing.avg * absOld + execPrice * absAdd) / (absOld + absAdd);
-        const addedMargin = +(execPrice * absAdd * 0.2).toFixed(2);
+        const addedMargin = +(execPrice * absAdd * marginFactor).toFixed(2);
         await db.put("virtual_positions", {
           ...existing,
           qty: totalQty,
@@ -7057,6 +7095,12 @@ async function route(request, path) {
           await db.put("media_assets", asset);
         } catch (dbErr) {
           if (!savedLocal) throw dbErr;
+          if (process.env["NODE_ENV"] === "production") {
+            console.warn(
+              `[media] Persistent DB write failed for ${cleanId}; saved to local disk only (may be lost on redeploy):`,
+              dbErr?.message || dbErr,
+            );
+          }
         }
       }
       return {
@@ -7349,6 +7393,8 @@ async function route(request, path) {
               "accept-ranges": "bytes",
               "content-length": String(total),
               "cache-control": "public, max-age=31536000, immutable",
+              "access-control-allow-origin": "*",
+              "cross-origin-resource-policy": "cross-origin",
               etag: `W/"${key}"`,
             };
             if (method === "HEAD") {
@@ -7358,7 +7404,7 @@ async function route(request, path) {
               });
             }
             const range = request.headers.get("range");
-            if (range) {
+            if (range && total > 0) {
               const m = range.match(/bytes=(\d+)-(\d*)/);
               if (m) {
                 const start = Math.min(total - 1, Number(m[1]) || 0);
@@ -7398,6 +7444,8 @@ async function route(request, path) {
       "content-type": mime,
       "accept-ranges": "bytes",
       "cache-control": "public, max-age=31536000, immutable",
+      "access-control-allow-origin": "*",
+      "cross-origin-resource-policy": "cross-origin",
       etag,
     };
 
@@ -7413,7 +7461,7 @@ async function route(request, path) {
 
     const ramBuf = mediaRamCache.get(key);
     const range = request.headers.get("range");
-    if (range) {
+    if (range && total > 0) {
       const m = range.match(/bytes=(\d+)-(\d*)/);
       if (m) {
         const start = Math.min(total - 1, Number(m[1]) || 0);
@@ -7495,17 +7543,20 @@ async function route(request, path) {
           : str(old.reply_to).trim();
     const replyTo = rawReplyTo || fromEmail;
     const isHttps = provider === "resend" || provider === "brevo";
-    const resolvedHost = isHttps
+    const isAuto = provider === "indifunded_default";
+    const resolvedHost = isAuto
       ? preset.smtp_host
-      : str(b.smtp_host).trim() ||
-        (provider !== old.provider && preset.smtp_host
-          ? preset.smtp_host
-          : "") ||
-        old.smtp_host ||
-        preset.smtp_host ||
-        "smtp.gmail.com";
-    const resolvedPort = isHttps ? 443 : port;
-    const resolvedSecure = isHttps ? true : smtpSecure;
+      : isHttps
+        ? preset.smtp_host
+        : str(b.smtp_host).trim() ||
+          (provider !== old.provider && preset.smtp_host
+            ? preset.smtp_host
+            : "") ||
+          old.smtp_host ||
+          preset.smtp_host ||
+          "smtp.gmail.com";
+    const resolvedPort = isAuto || isHttps ? 443 : port;
+    const resolvedSecure = isAuto || isHttps ? true : smtpSecure;
     const resolvedUser = isHttps ? smtpUser || fromEmail : smtpUser;
     return {
       provider,
@@ -7556,9 +7607,11 @@ async function route(request, path) {
       : old.provider || "gmail";
     const preset = EMAIL_PROVIDERS[provider] || EMAIL_PROVIDERS.gmail;
     const isHttps = isHttpsApiProvider(provider);
-    const port = isHttps
-      ? 443
-      : int(b.smtp_port, preset.smtp_port || 465) || preset.smtp_port || 465;
+    const isAuto = provider === "indifunded_default";
+    const port =
+      isHttps || isAuto
+        ? 443
+        : int(b.smtp_port, preset.smtp_port || 465) || preset.smtp_port || 465;
     const rawPass = str(b.smtp_password);
     const nextPassword =
       rawPass !== ""
@@ -7566,19 +7619,23 @@ async function route(request, path) {
         : b.clear_password
           ? ""
           : normalizeSmtpPassword(provider, old.smtp_password);
-    const nextFromEmail = str(b.from_email).trim() || str(b.smtp_user).trim();
+    const nextFromEmail =
+      str(b.from_email).trim() ||
+      str(b.smtp_user).trim() ||
+      (isAuto ? "support@indifunded.com" : "");
     const nextUser = isHttps
       ? str(b.smtp_user).trim() || nextFromEmail
       : str(b.smtp_user).trim();
-    const smtpSecure = isHttps
-      ? true
-      : port === 465
+    const smtpSecure =
+      isHttps || isAuto
         ? true
-        : port === 587
-          ? false
-          : b.smtp_secure !== undefined
-            ? Boolean(b.smtp_secure)
-            : true;
+        : port === 465
+          ? true
+          : port === 587
+            ? false
+            : b.smtp_secure !== undefined
+              ? Boolean(b.smtp_secure)
+              : true;
     const passwordCleared =
       rawPass !== ""
         ? false
@@ -7590,17 +7647,22 @@ async function route(request, path) {
       ...old,
       id: "email_config",
       provider,
-      smtp_host: isHttps
-        ? preset.smtp_host
-        : str(b.smtp_host).trim() || preset.smtp_host || "smtp.gmail.com",
+      smtp_host:
+        isHttps || isAuto
+          ? preset.smtp_host
+          : str(b.smtp_host).trim() || preset.smtp_host || "smtp.gmail.com",
       smtp_port: port,
       smtp_secure: smtpSecure,
       smtp_user: nextUser,
       smtp_password: nextPassword,
       password_cleared: passwordCleared,
       from_name: str(b.from_name).trim() || "IndiFunded",
-      from_email: nextFromEmail || nextUser,
-      reply_to: str(b.reply_to).trim() || nextFromEmail || nextUser,
+      from_email: nextFromEmail || nextUser || "support@indifunded.com",
+      reply_to:
+        str(b.reply_to).trim() ||
+        nextFromEmail ||
+        nextUser ||
+        "support@indifunded.com",
       welcome_enabled: bool(b.welcome_enabled, true),
       welcome_subject:
         str(b.welcome_subject).trim() || DEFAULT_EMAIL_CONFIG.welcome_subject,

@@ -17,6 +17,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import {
   capturePosterFromVideo,
   markActiveVideoUrl,
+  requestVideoPoster,
   useVideoPoster,
 } from "../lib/video-poster";
 
@@ -136,7 +137,12 @@ function TraderCard({ item, onOpen, decorative, shouldAutoplay, isPrimary }) {
               onLoadedData={handleVideoReady}
               onCanPlay={handleVideoReady}
               onPlaying={handleVideoReady}
-              onError={() => setVideoFailed(true)}
+              onError={() => {
+                setVideoFailed(true);
+                if (isDirectVideo && !resolvedThumb) {
+                  requestVideoPoster(media.url, 400);
+                }
+              }}
             />
           ) : (
             <iframe
@@ -269,7 +275,9 @@ export default function OurTraders({
                   onOpen={setActive}
                   decorative={decorative}
                   isPrimary={i === 0}
-                  shouldAutoplay={inlineAutoplay && !decorative && i < maxInlinePlayers}
+                  shouldAutoplay={
+                    inlineAutoplay && !decorative && i < maxInlinePlayers
+                  }
                 />
               );
             })}

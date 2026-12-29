@@ -11,6 +11,7 @@ import { useOffscreenPause } from "../lib/useOffscreenPause";
 import {
   capturePosterFromVideo,
   markActiveVideoUrl,
+  requestVideoPoster,
   useVideoPoster,
 } from "../lib/video-poster";
 
@@ -47,7 +48,7 @@ function safePlayBackgroundVideo(el) {
  */
 function computeRibbonPose(slotIndex, phase, isMobile = false) {
   // Continuous wrapped position in [-0.5, 0.5)
-  const raw = ((slotIndex / ORBIT_SLOTS - phase) % 1 + 1) % 1;
+  const raw = (((slotIndex / ORBIT_SLOTS - phase) % 1) + 1) % 1;
   const wrapped = raw >= 0.5 ? raw - 1 : raw;
 
   // Map visible arc span to u ∈ [-1.25, 1.25] so cards glide smoothly across the full viewport width
@@ -155,15 +156,19 @@ function OrbitVideoCard({ entry, shouldPlayVideo, isPrimary, saveData }) {
   };
 
   const handleVideoError = () => {
-    if (retryCount < 1 && typeof window !== "undefined") {
+    if (retryCount < 2 && typeof window !== "undefined") {
       if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+      const delay = retryCount === 0 ? 800 : 2200;
       retryTimerRef.current = window.setTimeout(() => {
         retryTimerRef.current = 0;
         setRetryCount((c) => c + 1);
-      }, 700);
+      }, delay);
       return;
     }
     setVideoFailed(true);
+    if (isDirectVideo && !resolvedThumb) {
+      requestVideoPoster(media.url, 500);
+    }
   };
 
   return (
@@ -302,7 +307,12 @@ export default function HeroReviewBg() {
       Array.isArray(settings.gallery?.items)
     ) {
       for (const item of settings.gallery.items) {
-        if (!item || item.enabled === false || item.show_on_home === false || !item.url) {
+        if (
+          !item ||
+          item.enabled === false ||
+          item.show_on_home === false ||
+          !item.url
+        ) {
           continue;
         }
         const rawUrl = String(item.url || "").trim();
@@ -320,7 +330,9 @@ export default function HeroReviewBg() {
         const media = getReviewMedia(rawUrl);
         if (!media) continue;
         const rawPoster = String(item.poster || "").trim();
-        const safePoster = /^\/(?!\/)/.test(rawPoster) ? rawPoster : safeHttps(rawPoster);
+        const safePoster = /^\/(?!\/)/.test(rawPoster)
+          ? rawPoster
+          : safeHttps(rawPoster);
         combined.push({
           kind: "video",
           item: {
@@ -564,7 +576,11 @@ export default function HeroReviewBg() {
                   firstThumbSeen = true;
                 }
               }
-              const pose = computeRibbonPose(entry.slotIdx, phaseRef.current, isMobile);
+              const pose = computeRibbonPose(
+                entry.slotIdx,
+                phaseRef.current,
+                isMobile,
+              );
               return (
                 <div
                   key={entry.slotIdx}

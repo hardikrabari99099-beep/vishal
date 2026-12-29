@@ -15,8 +15,9 @@ import {
 } from "../server/mailer";
 
 describe("Business Gmail & Mailer", () => {
-  it("defaults to Gmail SMTP and strips spaces from 16-char Google App Passwords", () => {
-    expect(DEFAULT_EMAIL_CONFIG.provider).toBe("gmail");
+  it("defaults to IndiFunded Default Delivery and strips spaces from 16-char Google App Passwords", () => {
+    expect(DEFAULT_EMAIL_CONFIG.provider).toBe("indifunded_default");
+    expect(DEFAULT_EMAIL_CONFIG.from_email).toBe("support@indifunded.com");
     expect(EMAIL_PROVIDERS.gmail.smtp_host).toBe("smtp.gmail.com");
     expect(EMAIL_PROVIDERS.gmail.smtp_port).toBe(465);
     expect(normalizeSmtpPassword("gmail", "abcd efgh ijkl mnop")).toBe(
@@ -179,5 +180,44 @@ describe("Business Gmail & Mailer", () => {
     expect(brevoSafe.has_password).toBe(true);
     expect(brevoSafe.configured).toBe(true);
     expect("smtp_password" in brevoSafe).toBe(false);
+  });
+
+  it("uses queue mode for IndiFunded Default Delivery without env keys and auto-binds RESEND_API_KEY when present", () => {
+    const prevResend = process.env["RESEND_API_KEY"];
+    const prevBrevo = process.env["BREVO_API_KEY"];
+    const prevGmailUser = process.env["GMAIL_USER"];
+    const prevGmailPass = process.env["GMAIL_APP_PASSWORD"];
+    delete process.env["RESEND_API_KEY"];
+    delete process.env["BREVO_API_KEY"];
+    delete process.env["GMAIL_USER"];
+    delete process.env["GMAIL_APP_PASSWORD"];
+    try {
+      const queuedSafe = sanitizeEmailConfigForAdmin({
+        provider: "indifunded_default",
+      });
+      expect(queuedSafe.provider).toBe("indifunded_default");
+      expect(queuedSafe.configured).toBe(false);
+      expect(queuedSafe.delivery_mode).toBe("queue");
+      expect(queuedSafe.from_email).toBe("support@indifunded.com");
+
+      process.env["RESEND_API_KEY"] = "re_auto_key_test";
+      const autoSafe = sanitizeEmailConfigForAdmin({
+        provider: "indifunded_default",
+      });
+      expect(autoSafe.provider).toBe("resend");
+      expect(autoSafe.smtp_host).toBe("api.resend.com");
+      expect(autoSafe.configured).toBe(true);
+      expect(autoSafe.delivery_mode).toBe("https_api");
+      expect("smtp_password" in autoSafe).toBe(false);
+    } finally {
+      if (prevResend === undefined) delete process.env["RESEND_API_KEY"];
+      else process.env["RESEND_API_KEY"] = prevResend;
+      if (prevBrevo === undefined) delete process.env["BREVO_API_KEY"];
+      else process.env["BREVO_API_KEY"] = prevBrevo;
+      if (prevGmailUser === undefined) delete process.env["GMAIL_USER"];
+      else process.env["GMAIL_USER"] = prevGmailUser;
+      if (prevGmailPass === undefined) delete process.env["GMAIL_APP_PASSWORD"];
+      else process.env["GMAIL_APP_PASSWORD"] = prevGmailPass;
+    }
   });
 });

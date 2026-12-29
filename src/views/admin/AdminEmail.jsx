@@ -27,6 +27,15 @@ const inputCls = "bg-[var(--bg-1)] border-[var(--border-hi)] mt-2";
 
 const PROVIDER_PRESETS = [
   {
+    id: "indifunded_default",
+    name: "IndiFunded Default",
+    sub: "Auto-uses server relay (Resend/Brevo/Gmail) or queues safely",
+    smtp_host: "auto.indifunded.com",
+    smtp_port: 443,
+    smtp_secure: true,
+    isAuto: true,
+  },
+  {
     id: "gmail",
     name: "Business Gmail",
     sub: "Google Workspace or @gmail.com via App Password",
@@ -208,16 +217,20 @@ export default function AdminEmail() {
   const sendTest = async () => {
     const recipient = testTo.trim();
     const isHttps = cfg.provider === "resend" || cfg.provider === "brevo";
+    const isAuto = cfg.provider === "indifunded_default";
     const hasSender = isHttps
       ? Boolean(cfg.from_email?.trim() || cfg.smtp_user?.trim())
       : Boolean(cfg.smtp_user?.trim());
     if (
+      isAuto ||
       !hasSender ||
       !(cfg.configured || cfg.has_password || passwordInput.trim())
     ) {
-      const msg = isHttps
-        ? "Enter your verified sender email and API key in Section 1 first."
-        : "Enter your Business Gmail address and 16-character App Password in Section 1 first.";
+      const msg = isAuto
+        ? "IndiFunded Default Delivery is active in queue mode. Add RESEND_API_KEY, BREVO_API_KEY, or GMAIL_USER + GMAIL_APP_PASSWORD on your host — or pick Business Gmail / Resend / Brevo to send test emails."
+        : isHttps
+          ? "Enter your verified sender email and API key in Section 1 first."
+          : "Enter your Business Gmail address and 16-character App Password in Section 1 first.";
       setTestResult({ ok: false, to: recipient, error: msg });
       toast.error(msg);
       return;
@@ -409,6 +422,7 @@ export default function AdminEmail() {
 
   const isGmail = cfg.provider === "gmail";
   const isHttpsApi = cfg.provider === "resend" || cfg.provider === "brevo";
+  const isAutoDefault = cfg.provider === "indifunded_default";
   const isFreeGmailSender = /@gmail\.com$/i.test(
     String(cfg.smtp_user || "").trim(),
   );
@@ -421,9 +435,14 @@ export default function AdminEmail() {
       .split("@")[1]
       ?.toLowerCase() || "";
   const hasDomainMismatch = Boolean(
-    !isHttpsApi && smtpDomain && fromDomain && smtpDomain !== fromDomain,
+    !isHttpsApi &&
+    !isAutoDefault &&
+    smtpDomain &&
+    fromDomain &&
+    smtpDomain !== fromDomain,
   );
   const isConfigured = Boolean(
+    !isAutoDefault &&
     (isHttpsApi ? cfg.from_email || cfg.smtp_user : cfg.smtp_user) &&
     (cfg.configured || cfg.has_password || passwordInput.trim()),
   );
@@ -485,10 +504,12 @@ export default function AdminEmail() {
           <div>
             <div className="font-medium text-white flex items-center gap-2">
               {cfg.configured
-                ? "Automated Gmail Sender Active"
-                : "Connect Your Business Gmail to Activate"}
+                ? `Automated Sender Active (${cfg.provider === "resend" ? "Resend HTTPS" : cfg.provider === "brevo" ? "Brevo HTTPS" : "SMTP"})`
+                : isAutoDefault
+                  ? "IndiFunded Default Delivery (Queue Mode)"
+                  : "Connect Your Email Provider to Activate"}
               <span className="text-[11px] font-mono uppercase px-2 py-0.5 rounded-full bg-white/10 text-[var(--muted)]">
-                {cfg.smtp_host || "smtp.gmail.com"}
+                {cfg.smtp_host || "auto.indifunded.com"}
               </span>
             </div>
             <div className="text-xs text-[var(--muted)] mt-0.5">
@@ -503,8 +524,10 @@ export default function AdminEmail() {
                   Welcome:{" "}
                   <strong>{cfg.login_welcome_enabled ? "ON" : "OFF"}</strong>
                 </>
+              ) : isAutoDefault ? (
+                "Automatically picks up RESEND_API_KEY, BREVO_API_KEY, or GMAIL_USER + GMAIL_APP_PASSWORD when set on the server. Until a relay key is added, outgoing emails are safely queued in the log below."
               ) : (
-                "Follow the 4 quick steps below to generate a Google App Password and connect your Business Gmail."
+                "Follow the 4 quick steps below to connect Gmail, or pick Resend API / Brevo API (HTTPS port 443)."
               )}
             </div>
           </div>
@@ -664,7 +687,7 @@ export default function AdminEmail() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3">
             {PROVIDER_PRESETS.map((p) => {
               const active = cfg.provider === p.id;
               return (
@@ -696,92 +719,120 @@ export default function AdminEmail() {
             })}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <Label className="text-xs text-[var(--muted)]">
-                {isHttpsApi
-                  ? "Verified Sender Email *"
-                  : isGmail
-                    ? "Business Gmail Address *"
-                    : "SMTP Username / Email *"}
-              </Label>
-              <Input
-                type="email"
-                value={cfg.smtp_user || ""}
-                onChange={(e) => {
-                  const nextUser = e.target.value;
-                  setCfg((prev) => ({
-                    ...prev,
-                    smtp_user: nextUser,
-                    from_email:
-                      !prev.from_email || prev.from_email === prev.smtp_user
-                        ? nextUser
-                        : prev.from_email,
-                    reply_to:
-                      !prev.reply_to || prev.reply_to === prev.smtp_user
-                        ? nextUser
-                        : prev.reply_to,
-                  }));
-                }}
-                placeholder={
-                  isHttpsApi ? "support@indifunded.com" : "indifunded1@gmail.com"
-                }
-                className={inputCls}
-                data-testid="email-smtp-user"
-              />
+          {isAutoDefault ? (
+            <div className="rounded-xl border border-[var(--border-hi)] bg-[var(--bg-1)] p-4 text-xs text-[var(--muted)] space-y-2">
+              <div className="text-sm font-medium text-white">
+                IndiFunded Default Delivery (Auto-Relay)
+              </div>
+              <p>
+                Checks server environment secrets automatically in order:{" "}
+                <span className="font-mono text-white">RESEND_API_KEY</span> →{" "}
+                <span className="font-mono text-white">BREVO_API_KEY</span> →{" "}
+                <span className="font-mono text-white">
+                  GMAIL_USER + GMAIL_APP_PASSWORD
+                </span>{" "}
+                → <span className="font-mono text-white">SMTP_*</span>.
+              </p>
+              <p>
+                If none are configured on your host yet, signup and login emails
+                are safely recorded as <strong>Queued</strong> in the log below
+                so nothing is silently dropped.
+              </p>
             </div>
+          ) : null}
 
-            <div>
-              <div className="flex items-center justify-between">
-                <Label className="text-xs text-[var(--muted)]">
-                  {isHttpsApi
-                    ? `${cfg.provider === "resend" ? "Resend" : "Brevo"} API Key *`
-                    : isGmail
-                      ? "Google App Password (16 chars) *"
-                      : "SMTP Password *"}
-                </Label>
-                {cfg.has_password && (
-                  <span className="text-[11px] font-mono text-[var(--accent)]">
-                    Saved •{" "}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {!isAutoDefault && (
+              <>
+                <div>
+                  <Label className="text-xs text-[var(--muted)]">
+                    {isHttpsApi
+                      ? "Verified Sender Email *"
+                      : isGmail
+                        ? "Business Gmail Address *"
+                        : "SMTP Username / Email *"}
+                  </Label>
+                  <Input
+                    type="email"
+                    value={cfg.smtp_user || ""}
+                    onChange={(e) => {
+                      const nextUser = e.target.value;
+                      setCfg((prev) => ({
+                        ...prev,
+                        smtp_user: nextUser,
+                        from_email:
+                          !prev.from_email || prev.from_email === prev.smtp_user
+                            ? nextUser
+                            : prev.from_email,
+                        reply_to:
+                          !prev.reply_to || prev.reply_to === prev.smtp_user
+                            ? nextUser
+                            : prev.reply_to,
+                      }));
+                    }}
+                    placeholder={
+                      isHttpsApi
+                        ? "support@indifunded.com"
+                        : "indifunded1@gmail.com"
+                    }
+                    className={inputCls}
+                    data-testid="email-smtp-user"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs text-[var(--muted)]">
+                      {isHttpsApi
+                        ? `${cfg.provider === "resend" ? "Resend" : "Brevo"} API Key *`
+                        : isGmail
+                          ? "Google App Password (16 chars) *"
+                          : "SMTP Password *"}
+                    </Label>
+                    {cfg.has_password && (
+                      <span className="text-[11px] font-mono text-[var(--accent)]">
+                        Saved •{" "}
+                        <button
+                          type="button"
+                          onClick={clearSavedPassword}
+                          className="underline text-[var(--muted)] hover:text-white"
+                        >
+                          Clear
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Input
+                      type={showPass ? "text" : "password"}
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder={
+                        cfg.has_password
+                          ? "Saved (enter new key only to replace)"
+                          : isHttpsApi
+                            ? cfg.provider === "resend"
+                              ? "re_xxxxxxxxx"
+                              : "xkeysib-xxxxxxxxx"
+                            : isGmail
+                              ? "xxxx xxxx xxxx xxxx"
+                              : "Enter SMTP password"
+                      }
+                      className={`${inputCls} pr-10`}
+                      data-testid="email-smtp-password"
+                    />
                     <button
                       type="button"
-                      onClick={clearSavedPassword}
-                      className="underline text-[var(--muted)] hover:text-white"
+                      onClick={() => setShowPass((v) => !v)}
+                      aria-label={showPass ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 mt-1 text-[var(--muted)] hover:text-white"
                     >
-                      Clear
+                      {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
-                  </span>
-                )}
-              </div>
-              <div className="relative">
-                <Input
-                  type={showPass ? "text" : "password"}
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder={
-                    cfg.has_password
-                      ? "Saved (enter new key only to replace)"
-                      : isHttpsApi
-                        ? cfg.provider === "resend"
-                          ? "re_xxxxxxxxx"
-                          : "xkeysib-xxxxxxxxx"
-                        : isGmail
-                          ? "xxxx xxxx xxxx xxxx"
-                          : "Enter SMTP password"
-                  }
-                  className={`${inputCls} pr-10`}
-                  data-testid="email-smtp-password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  aria-label={showPass ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 mt-1 text-[var(--muted)] hover:text-white"
-                >
-                  {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-            </div>
+                  </div>
+                </div>
+              </>
+            )}
 
             <div>
               <Label className="text-xs text-[var(--muted)]">
@@ -834,10 +885,12 @@ export default function AdminEmail() {
               />
             </div>
 
-            {!isHttpsApi ? (
+            {!isHttpsApi && !isAutoDefault ? (
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label className="text-xs text-[var(--muted)]">SMTP Host</Label>
+                  <Label className="text-xs text-[var(--muted)]">
+                    SMTP Host
+                  </Label>
                   <Input
                     value={cfg.smtp_host || ""}
                     onChange={(e) =>
@@ -907,8 +960,9 @@ export default function AdminEmail() {
               </div>
             ) : (
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] px-4 py-3 text-xs text-[var(--muted)] self-end">
-                Uses HTTPS port <span className="font-mono text-white">443</span>{" "}
-                ({cfg.smtp_host}) — bypasses cloud-host SMTP blocks on ports 465
+                Uses HTTPS port{" "}
+                <span className="font-mono text-white">443</span> (
+                {cfg.smtp_host}) — bypasses cloud-host SMTP blocks on ports 465
                 &amp; 587.
               </div>
             )}
@@ -1256,7 +1310,9 @@ export default function AdminEmail() {
                 <div>
                   <strong>Failed:</strong> {directResult.error}
                 </div>
-                {/timed out|465|587/i.test(String(directResult.error || "")) && (
+                {/timed out|465|587/i.test(
+                  String(directResult.error || ""),
+                ) && (
                   <p className="text-[11px] text-amber-200/90">
                     Tip: Your hosting provider may block outbound SMTP ports 465
                     &amp; 587. Switch to <strong>Resend API</strong> or{" "}
@@ -1437,10 +1493,16 @@ export default function AdminEmail() {
                         className={`text-xs font-medium px-2 py-0.5 rounded-full ${
                           item.status === "sent"
                             ? "bg-[var(--accent)]/15 text-[var(--accent)]"
-                            : "bg-rose-500/15 text-rose-400"
+                            : item.status === "queued"
+                              ? "bg-amber-500/15 text-amber-300"
+                              : "bg-rose-500/15 text-rose-400"
                         }`}
                       >
-                        {item.status === "sent" ? "Sent" : "Failed"}
+                        {item.status === "sent"
+                          ? "Sent"
+                          : item.status === "queued"
+                            ? "Queued"
+                            : "Failed"}
                       </span>
                     </td>
                     <td className="py-3 text-xs text-[var(--muted-2)] font-mono whitespace-nowrap">

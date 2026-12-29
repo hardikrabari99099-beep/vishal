@@ -157,3 +157,121 @@ export async function uploadAdminMedia(
   }
   return lastData;
 }
+
+export function captureVideoPosterFile(videoFile, { maxWidth = 360 } = {}) {
+  if (
+    !videoFile ||
+    typeof document === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = 0;
+    const objectUrl = URL.createObjectURL(videoFile);
+    const video = document.createElement("video");
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) window.clearTimeout(timer);
+      video.onloadeddata = null;
+      video.oncanplay = null;
+      video.onseeked = null;
+      video.onerror = null;
+      try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      } catch {
+        // ignore cleanup errors
+      }
+      try {
+        URL.revokeObjectURL(objectUrl);
+      } catch {
+        // ignore revoke errors
+      }
+      resolve(result);
+    };
+
+    const drawFrame = () => {
+      try {
+        const vw = video.videoWidth || 0;
+        const vh = video.videoHeight || 0;
+        if (!vw || !vh || video.readyState < 2) return false;
+        const scale = Math.min(1, maxWidth / vw);
+        const w = Math.max(1, Math.round(vw * scale));
+        const h = Math.max(1, Math.round(vh * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return false;
+        ctx.drawImage(video, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob || blob.size < 200) {
+              finish(null);
+              return;
+            }
+            const baseName = String(videoFile.name || "video").replace(
+              /\.[^.]+$/,
+              "",
+            );
+            finish(
+              new File([blob], `${baseName}-poster.jpg`, {
+                type: "image/jpeg",
+              }),
+            );
+          },
+          "image/jpeg",
+          0.78,
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const onReady = () => {
+      if (drawFrame()) return;
+      try {
+        if (
+          video.duration &&
+          Number.isFinite(video.duration) &&
+          video.currentTime < 0.05
+        ) {
+          video.currentTime = Math.min(
+            0.2,
+            Math.max(0.02, video.duration * 0.05),
+          );
+        }
+      } catch {
+        finish(null);
+      }
+    };
+
+    video.onloadeddata = onReady;
+    video.oncanplay = onReady;
+    video.onseeked = () => {
+      if (!drawFrame()) finish(null);
+    };
+    video.onerror = () => finish(null);
+    timer = window.setTimeout(() => finish(null), 6000);
+
+    try {
+      video.src = objectUrl;
+      video.load();
+    } catch {
+      finish(null);
+    }
+  });
+}

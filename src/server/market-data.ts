@@ -11,11 +11,13 @@ export type MarketInstrument = {
   bseCode?: string;
   name: string;
   exchange: "NSE" | "BSE";
-  kind: "INDEX" | "EQUITY" | "OPTION";
+  kind: "INDEX" | "EQUITY" | "OPTION" | "FUTURE";
   lot: number;
   underlyingSymbol?: string;
   strike?: number;
   optionType?: "CE" | "PE";
+  expiryLabel?: string;
+  dteDays?: number;
 };
 
 export type MarketQuote = {
@@ -23,7 +25,7 @@ export type MarketQuote = {
   providerSymbol: string;
   name: string;
   exchange: "NSE" | "BSE";
-  kind: "INDEX" | "EQUITY" | "OPTION";
+  kind: "INDEX" | "EQUITY" | "OPTION" | "FUTURE";
   lot: number;
   ltp: number;
   prevClose: number;
@@ -40,12 +42,15 @@ export type MarketQuote = {
     | "NSE/Yahoo"
     | "BSE/Yahoo"
     | "Option-Chain"
+    | "Futures"
     | "Cache";
   marketStatus: "LIVE" | "CLOSED";
   updatedAt: string;
   underlyingSymbol?: string;
   strike?: number;
   optionType?: "CE" | "PE";
+  expiryLabel?: string;
+  dteDays?: number;
 };
 
 export type MarketCandle = {
@@ -131,6 +136,249 @@ export const MARKET_INSTRUMENTS: MarketInstrument[] = [
     exchange: "NSE",
     kind: "INDEX",
     lot: 1,
+  },
+  {
+    symbol: "NIFTYFUT",
+    providerSymbol: "^NSEI#FUT",
+    name: "NIFTY 50 Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 75,
+    underlyingSymbol: "NIFTY",
+  },
+  {
+    symbol: "BANKNIFTYFUT",
+    providerSymbol: "^NSEBANK#FUT",
+    name: "BANK NIFTY Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 30,
+    underlyingSymbol: "BANKNIFTY",
+  },
+  {
+    symbol: "FINNIFTYFUT",
+    providerSymbol: "NIFTY_FIN_SERVICE.NS#FUT",
+    name: "FIN NIFTY Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 65,
+    underlyingSymbol: "FINNIFTY",
+  },
+  {
+    symbol: "MIDCPNIFTYFUT",
+    providerSymbol: "^NSEMDCP50#FUT",
+    name: "MIDCAP NIFTY Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 120,
+    underlyingSymbol: "MIDCPNIFTY",
+  },
+  {
+    symbol: "NIFTYNEXT50FUT",
+    providerSymbol: "^NSMIDCP#FUT",
+    name: "NIFTY NEXT 50 Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 25,
+    underlyingSymbol: "NIFTYNEXT50",
+  },
+  {
+    symbol: "SENSEXFUT",
+    providerSymbol: "^BSESN#FUT",
+    name: "BSE SENSEX Futures (Near)",
+    exchange: "BSE",
+    kind: "FUTURE",
+    lot: 20,
+    underlyingSymbol: "SENSEX",
+  },
+  {
+    symbol: "BANKEXFUT",
+    providerSymbol: "BSE-BANK.BO#FUT",
+    name: "BSE BANKEX Futures (Near)",
+    exchange: "BSE",
+    kind: "FUTURE",
+    lot: 15,
+    underlyingSymbol: "BANKEX",
+  },
+  {
+    symbol: "RELIANCEFUT",
+    providerSymbol: "RELIANCE.NS#FUT",
+    name: "Reliance Ind. Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 500,
+    underlyingSymbol: "RELIANCE",
+  },
+  {
+    symbol: "HDFCBANKFUT",
+    providerSymbol: "HDFCBANK.NS#FUT",
+    name: "HDFC Bank Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 550,
+    underlyingSymbol: "HDFCBANK",
+  },
+  {
+    symbol: "TCSFUT",
+    providerSymbol: "TCS.NS#FUT",
+    name: "TCS Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 175,
+    underlyingSymbol: "TCS",
+  },
+  {
+    symbol: "INFYFUT",
+    providerSymbol: "INFY.NS#FUT",
+    name: "Infosys Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 400,
+    underlyingSymbol: "INFY",
+  },
+  {
+    symbol: "ICICIBANKFUT",
+    providerSymbol: "ICICIBANK.NS#FUT",
+    name: "ICICI Bank Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 700,
+    underlyingSymbol: "ICICIBANK",
+  },
+  {
+    symbol: "SBINFUT",
+    providerSymbol: "SBIN.NS#FUT",
+    name: "SBI Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 750,
+    underlyingSymbol: "SBIN",
+  },
+  {
+    symbol: "TATAMOTORSFUT",
+    providerSymbol: "TMPV.NS#FUT",
+    name: "Tata Motors Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 550,
+    underlyingSymbol: "TATAMOTORS",
+  },
+  {
+    symbol: "ITCFUT",
+    providerSymbol: "ITC.NS#FUT",
+    name: "ITC Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 1600,
+    underlyingSymbol: "ITC",
+  },
+  {
+    symbol: "BHARTIARTLFUT",
+    providerSymbol: "BHARTIARTL.NS#FUT",
+    name: "Bharti Airtel Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 475,
+    underlyingSymbol: "BHARTIARTL",
+  },
+  {
+    symbol: "AXISBANKFUT",
+    providerSymbol: "AXISBANK.NS#FUT",
+    name: "Axis Bank Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 625,
+    underlyingSymbol: "AXISBANK",
+  },
+  {
+    symbol: "KOTAKBANKFUT",
+    providerSymbol: "KOTAKBANK.NS#FUT",
+    name: "Kotak Bank Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 400,
+    underlyingSymbol: "KOTAKBANK",
+  },
+  {
+    symbol: "LTFUT",
+    providerSymbol: "LT.NS#FUT",
+    name: "L&T Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 150,
+    underlyingSymbol: "LT",
+  },
+  {
+    symbol: "BAJFINANCEFUT",
+    providerSymbol: "BAJFINANCE.NS#FUT",
+    name: "Bajaj Finance Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 125,
+    underlyingSymbol: "BAJFINANCE",
+  },
+  {
+    symbol: "ADANIENTFUT",
+    providerSymbol: "ADANIENT.NS#FUT",
+    name: "Adani Ent. Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 300,
+    underlyingSymbol: "ADANIENT",
+  },
+  {
+    symbol: "HALFUT",
+    providerSymbol: "HAL.NS#FUT",
+    name: "HAL Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 150,
+    underlyingSymbol: "HAL",
+  },
+  {
+    symbol: "BELFUT",
+    providerSymbol: "BEL.NS#FUT",
+    name: "BEL Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 2850,
+    underlyingSymbol: "BEL",
+  },
+  {
+    symbol: "MARUTIFUT",
+    providerSymbol: "MARUTI.NS#FUT",
+    name: "Maruti Suzuki Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 50,
+    underlyingSymbol: "MARUTI",
+  },
+  {
+    symbol: "SUNPHARMAFUT",
+    providerSymbol: "SUNPHARMA.NS#FUT",
+    name: "Sun Pharma Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 350,
+    underlyingSymbol: "SUNPHARMA",
+  },
+  {
+    symbol: "TATASTEELFUT",
+    providerSymbol: "TATASTEEL.NS#FUT",
+    name: "Tata Steel Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 5500,
+    underlyingSymbol: "TATASTEEL",
+  },
+  {
+    symbol: "WIPROFUT",
+    providerSymbol: "WIPRO.NS#FUT",
+    name: "Wipro Futures (Near)",
+    exchange: "NSE",
+    kind: "FUTURE",
+    lot: 3000,
+    underlyingSymbol: "WIPRO",
   },
   {
     symbol: "RELIANCE",
@@ -702,6 +950,49 @@ const OPTION_SPECS: Record<
   TATAMOTORS: { lot: 550, step: 10, exchange: "NSE", fallbackSpot: 260 },
   AXISBANK: { lot: 625, step: 20, exchange: "NSE", fallbackSpot: 1150 },
   BAJFINANCE: { lot: 125, step: 100, exchange: "NSE", fallbackSpot: 7000 },
+  ITC: { lot: 1600, step: 10, exchange: "NSE", fallbackSpot: 430 },
+  BHARTIARTL: { lot: 475, step: 20, exchange: "NSE", fallbackSpot: 1650 },
+  KOTAKBANK: { lot: 400, step: 20, exchange: "NSE", fallbackSpot: 1950 },
+  LT: { lot: 150, step: 50, exchange: "NSE", fallbackSpot: 3500 },
+  WIPRO: { lot: 3000, step: 5, exchange: "NSE", fallbackSpot: 295 },
+  SUNPHARMA: { lot: 350, step: 20, exchange: "NSE", fallbackSpot: 1820 },
+  MARUTI: { lot: 50, step: 100, exchange: "NSE", fallbackSpot: 12400 },
+  ADANIENT: { lot: 300, step: 50, exchange: "NSE", fallbackSpot: 2450 },
+  TATASTEEL: { lot: 5500, step: 5, exchange: "NSE", fallbackSpot: 152 },
+  HAL: { lot: 150, step: 50, exchange: "NSE", fallbackSpot: 4200 },
+  BEL: { lot: 2850, step: 5, exchange: "NSE", fallbackSpot: 290 },
+  NTPC: { lot: 1500, step: 5, exchange: "NSE", fallbackSpot: 375 },
+  ONGC: { lot: 2250, step: 5, exchange: "NSE", fallbackSpot: 265 },
+  POWERGRID: { lot: 1800, step: 5, exchange: "NSE", fallbackSpot: 315 },
+  HINDUNILVR: { lot: 300, step: 20, exchange: "NSE", fallbackSpot: 2380 },
+  ASIANPAINT: { lot: 200, step: 20, exchange: "NSE", fallbackSpot: 2400 },
+  TITAN: { lot: 175, step: 50, exchange: "NSE", fallbackSpot: 3450 },
+  ULTRACEMCO: { lot: 50, step: 100, exchange: "NSE", fallbackSpot: 11400 },
+  DMART: { lot: 150, step: 50, exchange: "NSE", fallbackSpot: 3850 },
+  TRENT: { lot: 100, step: 100, exchange: "NSE", fallbackSpot: 5600 },
+  JSWSTEEL: { lot: 675, step: 20, exchange: "NSE", fallbackSpot: 980 },
+  COALINDIA: { lot: 1050, step: 10, exchange: "NSE", fallbackSpot: 410 },
+  HCLTECH: { lot: 350, step: 20, exchange: "NSE", fallbackSpot: 1780 },
+  TECHM: { lot: 600, step: 20, exchange: "NSE", fallbackSpot: 1650 },
+  ETERNAL: { lot: 2000, step: 5, exchange: "NSE", fallbackSpot: 245 },
+  IRCTC: { lot: 875, step: 20, exchange: "NSE", fallbackSpot: 810 },
+  SUZLON: { lot: 1000, step: 2, exchange: "NSE", fallbackSpot: 60 },
+  JIOFIN: { lot: 1500, step: 5, exchange: "NSE", fallbackSpot: 295 },
+  BANKBARODA: { lot: 2925, step: 5, exchange: "NSE", fallbackSpot: 245 },
+  PNB: { lot: 4000, step: 2, exchange: "NSE", fallbackSpot: 105 },
+  INDUSINDBK: { lot: 500, step: 20, exchange: "NSE", fallbackSpot: 990 },
+  DRREDDY: { lot: 625, step: 20, exchange: "NSE", fallbackSpot: 1250 },
+  CIPLA: { lot: 650, step: 20, exchange: "NSE", fallbackSpot: 1510 },
+  ADANIPORTS: { lot: 400, step: 20, exchange: "NSE", fallbackSpot: 1280 },
+  BSE: { lot: 125, step: 100, exchange: "NSE", fallbackSpot: 5200 },
+  CDSL: { lot: 475, step: 20, exchange: "NSE", fallbackSpot: 1480 },
+  RVNL: { lot: 1500, step: 10, exchange: "NSE", fallbackSpot: 420 },
+  TATAPOWER: { lot: 1450, step: 10, exchange: "NSE", fallbackSpot: 410 },
+  "BAJAJ-AUTO": { lot: 75, step: 100, exchange: "NSE", fallbackSpot: 9100 },
+  EICHERMOT: { lot: 175, step: 50, exchange: "NSE", fallbackSpot: 4950 },
+  HEROMOTOCO: { lot: 150, step: 50, exchange: "NSE", fallbackSpot: 4550 },
+  "M&M": { lot: 200, step: 50, exchange: "NSE", fallbackSpot: 2950 },
+  PAYTM: { lot: 500, step: 20, exchange: "NSE", fallbackSpot: 860 },
 };
 
 const SEARCH_ALIASES: Record<string, string> = {
@@ -1041,6 +1332,150 @@ export function computeOptionPremium(
   return Math.max(0.05, +raw.toFixed(2));
 }
 
+const FUT_MONTHS = [
+  "JAN",
+  "FEB",
+  "MAR",
+  "APR",
+  "MAY",
+  "JUN",
+  "JUL",
+  "AUG",
+  "SEP",
+  "OCT",
+  "NOV",
+  "DEC",
+];
+
+function lastThursdayOfMonthServer(year: number, monthIdx: number): Date {
+  const d = new Date(year, monthIdx + 1, 0);
+  const diff = (d.getDay() - 4 + 7) % 7;
+  d.setDate(d.getDate() - diff);
+  return d;
+}
+
+function getUpcomingMonthlyExpiriesServer(count = 12): Array<{
+  monthCode: string;
+  expiryLabel: string;
+  dteDays: number;
+  tag: string;
+}> {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const limit = Math.max(1, Math.min(12, count));
+  const out: Array<{
+    monthCode: string;
+    expiryLabel: string;
+    dteDays: number;
+    tag: string;
+  }> = [];
+  for (let offset = 0; offset < limit + 4 && out.length < limit; offset++) {
+    const dt = lastThursdayOfMonthServer(
+      today.getFullYear(),
+      today.getMonth() + offset,
+    );
+    if (dt.getTime() < today.getTime()) continue;
+    const dteDays = Math.max(
+      1,
+      Math.round((dt.getTime() - today.getTime()) / 86400000),
+    );
+    const yy = String(dt.getFullYear()).slice(-2);
+    const mon = FUT_MONTHS[dt.getMonth()] || "JAN";
+    const monTitle = mon[0] + mon.slice(1).toLowerCase();
+    const dayNum = String(dt.getDate()).padStart(2, "0");
+    out.push({
+      monthCode: `${yy}${mon}`,
+      expiryLabel: `${dayNum} ${monTitle}`,
+      dteDays,
+      tag:
+        out.length === 0
+          ? "Near"
+          : out.length === 1
+            ? "Next"
+            : out.length === 2
+              ? "Far"
+              : `M+${out.length + 1}`,
+    });
+  }
+  return out;
+}
+
+export function buildFutureInstrument(
+  underlyingRaw: string,
+  monthCode?: string,
+): MarketInstrument {
+  const underlying = underlyingRaw.replace(/\.NS$/, "").toUpperCase();
+  const baseInst = INSTRUMENT_MAP.get(underlying);
+  const { lot, exchange } = getOptionLotAndStep(underlying);
+  const expiries = getUpcomingMonthlyExpiriesServer(12);
+  const matched = monthCode
+    ? expiries.find((e) => e.monthCode === monthCode.toUpperCase())
+    : expiries[0];
+  const code = monthCode ? monthCode.toUpperCase() : "";
+  const sym = code ? `${underlying}${code}FUT` : `${underlying}FUT`;
+  let dteDays = matched?.dteDays ?? 20;
+  let expiryLabel = matched?.expiryLabel ?? "Near Month";
+  let tag = matched?.tag ?? "Near";
+  if (code && !matched) {
+    const mm = code.match(/^(\d{2})([A-Z]{3})$/);
+    if (mm) {
+      const mIdx = FUT_MONTHS.indexOf(mm[2] || "");
+      if (mIdx >= 0) {
+        const dt = lastThursdayOfMonthServer(2000 + Number(mm[1]), mIdx);
+        const today = new Date();
+        dteDays = Math.max(
+          1,
+          Math.round((dt.getTime() - today.getTime()) / 86400000),
+        );
+        const monTitle =
+          (FUT_MONTHS[mIdx] || "JAN")[0] +
+          (FUT_MONTHS[mIdx] || "JAN").slice(1).toLowerCase();
+        expiryLabel = `${String(dt.getDate()).padStart(2, "0")} ${monTitle}`;
+        tag = monTitle;
+      }
+    }
+  }
+  return {
+    symbol: sym,
+    providerSymbol: `${baseInst?.providerSymbol || `${underlying}.NS`}#${code || "NEAR"}FUT`,
+    name: `${underlying} ${code ? `${expiryLabel} ` : ""}Futures (${tag})`,
+    exchange: baseInst?.exchange || exchange,
+    kind: "FUTURE",
+    lot,
+    underlyingSymbol: underlying,
+    expiryLabel,
+    dteDays,
+  };
+}
+
+export function parseFutureSymbol(rawSymbol: string): MarketInstrument | null {
+  const compact = String(rawSymbol || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "")
+    .replace(/(FUTURES|FUTURE)$/, "FUT");
+  const m = compact.match(/^([A-Z&-]{2,14}?)(\d{2}[A-Z]{3})?FUT$/);
+  if (!m) return null;
+  const rawUnder = m[1];
+  const monthCode = m[2];
+  if (!rawUnder || rawUnder === "FUT") return null;
+  const underlying = SEARCH_ALIASES[rawUnder] || rawUnder;
+  if (!OPTION_SPECS[underlying] && !INSTRUMENT_MAP.has(underlying)) {
+    return null;
+  }
+  return buildFutureInstrument(underlying, monthCode);
+}
+
+export function computeFutureCarryPrice(
+  spot: number,
+  dteDays = 20,
+  rate = 0.068,
+): number {
+  const s = Math.max(1, Number(spot) || 1);
+  const d = Math.max(1, Number(dteDays) || 1);
+  return +(s * Math.exp(rate * (d / 365))).toFixed(2);
+}
+
 export function resolveInstrument(rawSymbol: string): MarketInstrument {
   const clean = String(rawSymbol || "NIFTY")
     .trim()
@@ -1048,6 +1483,8 @@ export function resolveInstrument(rawSymbol: string): MarketInstrument {
   const aliased = SEARCH_ALIASES[clean] || clean;
   const known = INSTRUMENT_MAP.get(aliased);
   if (known) return known;
+  const parsedFut = parseFutureSymbol(clean);
+  if (parsedFut) return parsedFut;
   const parsedOpt = parseOptionSymbol(clean);
   if (parsedOpt) return parsedOpt;
   if (aliased.endsWith(".BO")) {
@@ -1414,7 +1851,9 @@ async function tryTradingViewScannerQuotes(
 ): Promise<Map<string, Partial<MarketQuote>>> {
   const out = new Map<string, Partial<MarketQuote>>();
   if (Date.now() < tvScannerBlockedUntil || process.env["VITEST"]) return out;
-  const targets = insts.filter((i) => i.kind !== "OPTION");
+  const targets = insts.filter(
+    (i) => i.kind !== "OPTION" && i.kind !== "FUTURE",
+  );
   if (!targets.length) return out;
   const tvToInst = new Map<string, MarketInstrument>();
   for (const inst of targets) {
@@ -1582,6 +2021,7 @@ async function tryTradingViewChartHistory(
     process.env["VITEST"] ||
     typeof WebSocket === "undefined" ||
     inst.kind === "OPTION" ||
+    inst.kind === "FUTURE" ||
     Date.now() < tvWsBlockedUntil
   ) {
     return null;
@@ -2279,6 +2719,77 @@ function deriveOptionQuoteFromUnderlying(
   };
 }
 
+function deriveFutureQuoteFromUnderlying(
+  inst: MarketInstrument,
+  base: MarketQuote,
+): MarketQuote {
+  const expiries = getUpcomingMonthlyExpiriesServer(1);
+  const dteDays = inst.dteDays ?? expiries[0]?.dteDays ?? 20;
+  const expiryLabel = inst.expiryLabel ?? expiries[0]?.expiryLabel ?? "Near";
+  const factor = Math.exp(0.068 * (Math.max(1, dteDays) / 365));
+  const ltp = +(base.ltp * factor).toFixed(2);
+  const prevClose = +((base.prevClose || base.ltp) * factor).toFixed(2);
+  const open = +((base.open || base.ltp) * factor).toFixed(2);
+  const pHi = +((base.high || base.ltp) * factor).toFixed(2);
+  const pLo = +((base.low || base.ltp) * factor).toFixed(2);
+  const high = +Math.max(ltp, open, pHi, pLo).toFixed(2);
+  const low = +Math.min(ltp, open, pHi, pLo).toFixed(2);
+  const change = +(ltp - prevClose).toFixed(2);
+  const changePct =
+    prevClose > 0 ? +((change / prevClose) * 100).toFixed(2) : 0;
+  return {
+    symbol: inst.symbol,
+    providerSymbol: inst.providerSymbol,
+    name: inst.name,
+    exchange: inst.exchange,
+    kind: "FUTURE",
+    lot: inst.lot,
+    ltp,
+    prevClose,
+    open,
+    high,
+    low,
+    change,
+    changePct,
+    volume: Math.max(2500, Math.round((base.volume || 120000) * 0.35)),
+    source: "Futures",
+    marketStatus: base.marketStatus || getIndianMarketStatus(),
+    updatedAt: new Date().toISOString(),
+    ...(inst.underlyingSymbol
+      ? { underlyingSymbol: inst.underlyingSymbol }
+      : {}),
+    expiryLabel,
+    dteDays,
+  };
+}
+
+function buildDerivedFutureChart(
+  inst: MarketInstrument,
+  baseQuote: MarketQuote,
+  baseCandles: MarketCandle[],
+  isBaseline = false,
+): { quote: MarketQuote; candles: MarketCandle[]; isBaseline: boolean } {
+  const futQuote = deriveFutureQuoteFromUnderlying(inst, baseQuote);
+  const dteDays = futQuote.dteDays ?? 20;
+  const futCandles: MarketCandle[] = baseCandles.map((b) => {
+    const o = computeFutureCarryPrice(b.open, dteDays);
+    const c = computeFutureCarryPrice(b.close, dteDays);
+    const pHi = computeFutureCarryPrice(b.high, dteDays);
+    const pLo = computeFutureCarryPrice(b.low, dteDays);
+    return {
+      i: b.i,
+      time: b.time,
+      label: b.label,
+      open: o,
+      high: +Math.max(o, c, pHi, pLo).toFixed(2),
+      low: +Math.min(o, c, pHi, pLo).toFixed(2),
+      close: c,
+      volume: Math.max(500, Math.round((b.volume || 2000) * 0.35)),
+    };
+  });
+  return { quote: futQuote, candles: futCandles, isBaseline };
+}
+
 function buildDerivedOptionChart(
   inst: MarketInstrument,
   baseQuote: MarketQuote,
@@ -2686,7 +3197,10 @@ export async function getQuotes(rawSymbols?: string[]): Promise<{
   const baseSeen = new Set<string>();
 
   for (const inst of list) {
-    if (inst.kind === "OPTION" && inst.underlyingSymbol) {
+    if (
+      (inst.kind === "OPTION" || inst.kind === "FUTURE") &&
+      inst.underlyingSymbol
+    ) {
       const u = resolveInstrument(inst.underlyingSymbol);
       if (!baseSeen.has(u.symbol)) {
         baseSeen.add(u.symbol);
@@ -2758,6 +3272,17 @@ export async function getQuotes(rawSymbols?: string[]): Promise<{
         results.set(inst.symbol, derived);
         quoteCache.set(inst.symbol, { data: derived, ts: Date.now() });
       }
+    } else if (
+      inst.kind === "FUTURE" &&
+      inst.underlyingSymbol &&
+      !results.has(inst.symbol)
+    ) {
+      const baseQuote = results.get(inst.underlyingSymbol);
+      if (baseQuote && baseQuote.ltp > 0) {
+        const derived = deriveFutureQuoteFromUnderlying(inst, baseQuote);
+        results.set(inst.symbol, derived);
+        quoteCache.set(inst.symbol, { data: derived, ts: Date.now() });
+      }
     }
   }
 
@@ -2800,7 +3325,10 @@ export async function getCandles(
   const ttl = getCandleTtlMs();
   const cached = candleCache.get(key);
 
-  if (inst.kind === "OPTION" && inst.underlyingSymbol) {
+  if (
+    (inst.kind === "OPTION" || inst.kind === "FUTURE") &&
+    inst.underlyingSymbol
+  ) {
     if (cached && Date.now() - cached.ts < ttl && !cached.data.isBaseline) {
       return {
         symbol: inst.symbol,
@@ -2827,12 +3355,20 @@ export async function getCandles(
       effectiveBase.candles.length &&
       effectiveBase.quote?.ltp
     ) {
-      const derived = buildDerivedOptionChart(
-        inst,
-        effectiveBase.quote,
-        effectiveBase.candles,
-        Boolean(effectiveBase.isBaseline),
-      );
+      const derived =
+        inst.kind === "FUTURE"
+          ? buildDerivedFutureChart(
+              inst,
+              effectiveBase.quote,
+              effectiveBase.candles,
+              Boolean(effectiveBase.isBaseline),
+            )
+          : buildDerivedOptionChart(
+              inst,
+              effectiveBase.quote,
+              effectiveBase.candles,
+              Boolean(effectiveBase.isBaseline),
+            );
       candleCache.set(key, {
         data: derived,
         ts: Date.now(),
@@ -3091,6 +3627,91 @@ async function generateOptionMatchesForQuery(
   return out.slice(0, 10);
 }
 
+function generateFutureMatchesForQuery(queryUpper: string): MarketInstrument[] {
+  const cleanTokens = queryUpper
+    .replace(/[^A-Z0-9&.]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const exactFut = parseFutureSymbol(queryUpper);
+  const wantsFutKeyword =
+    Boolean(exactFut) ||
+    cleanTokens.some((t) =>
+      [
+        "FUT",
+        "FUTURE",
+        "FUTURES",
+        "NEAR",
+        "NEXT",
+        "FAR",
+        ...FUT_MONTHS,
+      ].includes(t),
+    );
+  let targetUnderlying: string | null = exactFut?.underlyingSymbol || null;
+  if (!targetUnderlying) {
+    for (const tok of cleanTokens) {
+      const mapped = SEARCH_ALIASES[tok] || tok;
+      if (OPTION_SPECS[mapped] || INSTRUMENT_MAP.has(mapped)) {
+        targetUnderlying = mapped;
+        break;
+      }
+    }
+  }
+  const allIndexFutUnderlyings = [
+    "NIFTY",
+    "BANKNIFTY",
+    "FINNIFTY",
+    "MIDCPNIFTY",
+    "NIFTYNEXT50",
+    "SENSEX",
+    "BANKEX",
+  ];
+  const topStockFutUnderlyings = [
+    "RELIANCE",
+    "HDFCBANK",
+    "TCS",
+    "INFY",
+    "ICICIBANK",
+    "SBIN",
+    "TATAMOTORS",
+    "ITC",
+    "BHARTIARTL",
+    "AXISBANK",
+    "KOTAKBANK",
+    "LT",
+    "BAJFINANCE",
+    "ADANIENT",
+    "MARUTI",
+    "HAL",
+  ];
+  const underlyings = targetUnderlying
+    ? [targetUnderlying]
+    : wantsFutKeyword
+      ? [...allIndexFutUnderlyings, ...topStockFutUnderlyings]
+      : [];
+  if (!underlyings.length) return [];
+
+  const expiries = getUpcomingMonthlyExpiriesServer(targetUnderlying ? 12 : 3);
+  const out: MarketInstrument[] = [];
+  const seen = new Set<string>();
+  const push = (inst: MarketInstrument) => {
+    if (!seen.has(inst.symbol)) {
+      seen.add(inst.symbol);
+      out.push(inst);
+    }
+  };
+  if (exactFut) push(exactFut);
+  for (const under of underlyings) {
+    push(buildFutureInstrument(under));
+    if (targetUnderlying) {
+      for (const exp of expiries) {
+        push(buildFutureInstrument(under, exp.monthCode));
+      }
+    }
+  }
+  return out.slice(0, targetUnderlying ? 16 : 24);
+}
+
 export async function searchSymbols(
   query: string,
 ): Promise<MarketInstrument[]> {
@@ -3098,6 +3719,7 @@ export async function searchSymbols(
   if (!q)
     return [
       ...MARKET_INSTRUMENTS,
+      ...generateFutureMatchesForQuery("NIFTY FUT"),
       ...(await generateOptionMatchesForQuery("OPTION")),
     ];
   const upper = q.toUpperCase();
@@ -3111,30 +3733,41 @@ export async function searchSymbols(
     ["CE", "PE", "CALL", "PUT", "OPT", "OPTION", "OPTIONS"].includes(
       firstToken,
     );
+  const isPureFutureTokenQuery =
+    tokens.length === 1 &&
+    firstToken !== undefined &&
+    ["FUT", "FUTURE", "FUTURES"].includes(firstToken);
 
-  const localMatches = isPureOptionTokenQuery
-    ? []
-    : MARKET_INSTRUMENTS.filter((i) => {
-        const symUp = i.symbol.toUpperCase();
-        const nameUp = i.name.toUpperCase();
-        return (
-          symUp.includes(resolvedAlias) ||
-          nameUp.includes(resolvedAlias) ||
-          tokens.every(
-            (t) => t.length >= 2 && (symUp.includes(t) || nameUp.includes(t)),
-          )
-        );
-      });
+  const localMatches =
+    isPureOptionTokenQuery || isPureFutureTokenQuery
+      ? []
+      : MARKET_INSTRUMENTS.filter((i) => {
+          const symUp = i.symbol.toUpperCase();
+          const nameUp = i.name.toUpperCase();
+          return (
+            symUp.includes(resolvedAlias) ||
+            nameUp.includes(resolvedAlias) ||
+            tokens.every(
+              (t) => t.length >= 2 && (symUp.includes(t) || nameUp.includes(t)),
+            )
+          );
+        });
 
+  const futureMatches = generateFutureMatchesForQuery(upper);
   const optionPromise = generateOptionMatchesForQuery(upper);
 
   const shouldSearchYahoo =
-    !isPureOptionTokenQuery && !parseOptionSymbol(upper);
+    !isPureOptionTokenQuery &&
+    !isPureFutureTokenQuery &&
+    !parseOptionSymbol(upper) &&
+    !parseFutureSymbol(upper);
   const yahooPromise = (async (): Promise<MarketInstrument[]> => {
     if (!shouldSearchYahoo) return [];
     const searchTerm =
       SEARCH_ALIASES[upper] ||
-      q.replace(/\b(CE|PE|CALL|PUT|OPTION|OPTIONS)\b/gi, "").trim() ||
+      q
+        .replace(/\b(CE|PE|CALL|PUT|OPTION|OPTIONS|FUT|FUTURE|FUTURES)\b/gi, "")
+        .trim() ||
       q;
     const searchTimeoutMs = localMatches.length > 0 ? 500 : 1800;
     try {
@@ -3193,10 +3826,14 @@ export async function searchSymbols(
     Boolean(parseOptionSymbol(upper)) ||
     /\b(CE|PE|CALL|PUT|OPTION|OPTIONS)\b/.test(upper) ||
     /\b\d{3,6}\b/.test(upper);
+  const isSpecificFutureQuery =
+    Boolean(parseFutureSymbol(upper)) || /\b(FUT|FUTURE|FUTURES)\b/.test(upper);
 
-  const ordered = isSpecificOptionQuery
-    ? [...optionMatches, ...localMatches, ...remoteMatches]
-    : [...localMatches, ...remoteMatches, ...optionMatches];
+  const ordered = isSpecificFutureQuery
+    ? [...futureMatches, ...localMatches, ...optionMatches, ...remoteMatches]
+    : isSpecificOptionQuery
+      ? [...optionMatches, ...futureMatches, ...localMatches, ...remoteMatches]
+      : [...localMatches, ...futureMatches, ...remoteMatches, ...optionMatches];
 
   for (const item of ordered) {
     if (seen.has(item.symbol)) continue;
