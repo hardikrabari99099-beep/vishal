@@ -29,6 +29,21 @@ import { FirestoreErrorBoundary } from "../components/FirestoreErrorBoundary";
 const GOOGLE_FONTS_URL =
   "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
 
+const GTM_ID = "GTM-56SNL4F8";
+const GTM_HEAD_SCRIPT = `(function(w,d,s,l,i){
+  w[l]=w[l]||[];
+  w.gtag=w.gtag||function(){w[l].push(arguments);};
+  if(w.__ifGtmLoaded)return;
+  w.__ifGtmLoaded=true;
+  w.gtag('js',new Date());
+  w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});
+  if(d.querySelector('script[src*="googletagmanager.com/gtm.js?id='+i+'"]'))return;
+  var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';
+  j.async=true;
+  j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;
+  f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','${GTM_ID}');`;
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -297,8 +312,18 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: GTM_HEAD_SCRIPT }} />
       </head>
       <body suppressHydrationWarning>
+        <noscript suppressHydrationWarning>
+          <iframe
+            src={`https://www.googletagmanager.com/ns.html?id=${GTM_ID}`}
+            height="0"
+            width="0"
+            style={{ display: "none", visibility: "hidden" }}
+            title="Google Tag Manager"
+          />
+        </noscript>
         {children}
         <Scripts />
       </body>
