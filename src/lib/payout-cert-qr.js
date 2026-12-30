@@ -90,7 +90,7 @@ function drawFallbackBackdrop(ctx, width, height, accentColor = "#f5b638") {
   ctx.save();
   ctx.textAlign = "center";
   ctx.fillStyle = accentColor;
-  ctx.font = `700 ${Math.round(height * 0.032)}px "IBM Plex Mono", monospace`;
+  ctx.font = `700 ${Math.round(height * 0.032)}px "JetBrains Mono", monospace`;
   ctx.fillText(
     "INDIFUNDED · OFFICIAL PAYOUT CERTIFICATE",
     width * 0.5,
@@ -210,7 +210,7 @@ export async function generateCertificateImage({
     if (amountFormatted) {
       ctx.fillStyle = cfg.accentColor || "#f5b638";
       const amtSize = Math.round(minSide * 0.084 * fs);
-      ctx.font = `700 ${amtSize}px "IBM Plex Mono", system-ui, sans-serif`;
+      ctx.font = `800 ${amtSize}px "JetBrains Mono", system-ui, sans-serif`;
       ctx.fillText(
         amountFormatted,
         anchorX,
@@ -301,7 +301,7 @@ export async function generateCertificateImage({
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const codeFontSize = Math.max(9, Math.round(labelHeight * 0.42));
-  ctx.font = `700 ${codeFontSize}px "IBM Plex Mono", monospace`;
+  ctx.font = `700 ${codeFontSize}px "JetBrains Mono", monospace`;
   ctx.fillText(code, boxX + boxW / 2, boxY + pad + qrSize + labelHeight * 0.36);
 
   ctx.fillStyle = "#64748b";

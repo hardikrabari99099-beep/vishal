@@ -273,7 +273,7 @@ describe("IndiFunded Technical SEO, AI Search & Schema Verification", () => {
       expect(ssrHtml).toContain(item.q);
     }
     expect(ssrHtml).toContain("BRVS Education Pvt Ltd");
-    expect(ssrHtml).toContain("80% (8-day) or 90% (15-day) profit split");
+    expect(ssrHtml).toContain("80% bi-weekly or 90% monthly profit split");
     expect(ssrHtml).toContain("Within 24 hours of profit verification");
   });
 });

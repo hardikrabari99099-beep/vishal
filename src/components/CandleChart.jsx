@@ -405,7 +405,7 @@ export const CandleChart = memo(function CandleChart({
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: isLight ? "#475569" : "#9aa5b4",
-        fontFamily: '"IBM Plex Mono", monospace',
+        fontFamily: '"JetBrains Mono", monospace',
         fontSize: 11.5,
         attributionLogo: false,
       },

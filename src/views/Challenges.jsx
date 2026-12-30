@@ -242,7 +242,7 @@ export default function Challenges() {
       challenge_fee: tier.price,
       option_selling_price: Number(tier.option_selling_price || 0),
       coupon_eligible: tier.coupon_eligible !== false,
-      suggested_coupon: twoProd?.coupon_code || "FIRST10",
+      suggested_coupon: twoProd?.coupon_code || "INDI10",
       product_type: PRODUCT_TYPES.TWO_STEP,
     });
   };
@@ -254,7 +254,7 @@ export default function Challenges() {
         : 0)
     : 0;
 
-  const buildOrderPayload = (overrideCouponCode = null) => {
+  const buildOrderPayload = () => {
     if (!buying) return {};
     const productPart =
       buying.product_type && buying.product_type !== PRODUCT_TYPES.CLASSIC
@@ -269,20 +269,15 @@ export default function Challenges() {
                 : undefined,
           }
         : { plan_id: buying.id };
-    const resolvedCoupon =
-      buying.coupon_eligible === false
-        ? null
-        : overrideCouponCode != null
-          ? String(overrideCouponCode).trim().toUpperCase() || null
-          : couponInfo
-            ? form.coupon_code.trim().toUpperCase() || null
-            : null;
     return {
       ...productPart,
       customer_name: form.customer_name,
       customer_email: form.customer_email,
       customer_phone: form.customer_phone,
-      coupon_code: resolvedCoupon,
+      coupon_code:
+        buying.coupon_eligible !== false && couponInfo
+          ? form.coupon_code.trim()
+          : null,
       referral_code: form.referral_code.trim() || null,
     };
   };
@@ -341,38 +336,9 @@ export default function Challenges() {
       setQrImgFailed(false);
       setQrImgProxyTried(false);
       setShowUpiApps(false);
-      const rawCoupon = form.coupon_code.trim().toUpperCase();
-      let validatedCoupon = null;
-      if (buying?.coupon_eligible !== false && rawCoupon) {
-        const appliedCode = String(couponInfo?.code || "")
-          .trim()
-          .toUpperCase();
-        if (couponInfo && (!appliedCode || appliedCode === rawCoupon)) {
-          validatedCoupon = rawCoupon;
-        } else {
-          try {
-            const { data: cData } = await api.post("/coupons/validate", {
-              code: rawCoupon,
-              amount: activeBuyingFee,
-              discountable_amount: Number(buying.challenge_fee || 0),
-              coupon_eligible: buying.coupon_eligible !== false,
-              customer_email: cleanEmail,
-            });
-            setCouponInfo(cData);
-            validatedCoupon = String(cData?.code || rawCoupon).toUpperCase();
-          } catch (ce) {
-            setCouponInfo(null);
-            toast.error(
-              formatApiError(ce.response?.data?.detail) ||
-                "Invalid coupon code. Clear or fix it before generating QR.",
-            );
-            return;
-          }
-        }
-      }
       const { data } = await api.post(
         "/orders/razorpay/create",
-        buildOrderPayload(validatedCoupon),
+        buildOrderPayload(),
         { timeout: 20000 },
       );
       setQr(data);
@@ -761,7 +727,7 @@ export default function Challenges() {
                 </p>
               </div>
               <div className="text-xs font-mono text-[var(--accent)] px-3 py-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)]">
-                Code {twoProd.coupon_code || "FIRST10"} ·{" "}
+                Code {twoProd.coupon_code || "INDI10"} ·{" "}
                 {twoProd.coupon_discount_pct ?? 10}% off ₹1L–₹10L
               </div>
             </div>
@@ -860,7 +826,7 @@ export default function Challenges() {
                               </div>
                               <div className="text-[11px] text-[var(--muted-2)]">
                                 {twoProd.coupon_discount_pct ?? 10}% off ·{" "}
-                                {twoProd.coupon_code || "FIRST10"} · once per
+                                {twoProd.coupon_code || "INDI10"} · once per
                                 trader
                               </div>
                             </>
@@ -973,7 +939,7 @@ export default function Challenges() {
                     {!isFlatLaunch && (
                       <div className="text-[11px] font-mono text-[var(--muted-2)]">
                         {twoProd.coupon_discount_pct ?? 10}% off ·{" "}
-                        {twoProd.coupon_code || "FIRST10"} · once per trader
+                        {twoProd.coupon_code || "INDI10"} · once per trader
                       </div>
                     )}
                     <button
@@ -1123,13 +1089,13 @@ export default function Challenges() {
                     {[
                       {
                         id: "biweekly",
-                        title: "8-Day Payout",
+                        title: "Bi-Weekly Payout",
                         split: instProd.payout_cycles.biweekly.profit_split,
                         desc: `Every ${instProd.payout_cycles.biweekly.interval_days} days`,
                       },
                       {
                         id: "monthly",
-                        title: "15-Day Payout",
+                        title: "Monthly Payout",
                         split: instProd.payout_cycles.monthly.profit_split,
                         desc: `Every ${instProd.payout_cycles.monthly.interval_days} days`,
                       },
@@ -1528,8 +1494,8 @@ export default function Challenges() {
             <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
               Immediate funded accounts from ₹50,000 to ₹10,00,000 with no
               evaluation target. Features a 3% daily loss limit, 5% Intraday or
-              EOD trailing drawdown, 3% profit buffer, and 80% (8-day) or 90%
-              (15-day) profit split.
+              EOD trailing drawdown, 3% profit buffer, and 80% bi-weekly or 90%
+              monthly profit split.
             </p>
           </div>
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-4">
@@ -1831,7 +1797,7 @@ export default function Challenges() {
                       placeholder={
                         buying?.suggested_coupon
                           ? `e.g. ${buying.suggested_coupon}`
-                          : "e.g. FIRST10"
+                          : "e.g. INDI10"
                       }
                       className="bg-[var(--bg-1)] border-[var(--border-hi)] font-mono tracking-wider flex-1"
                     />
@@ -2032,38 +1998,12 @@ export default function Challenges() {
                           : buying?.challenge_fee),
                     )}
                   </div>
-                  {(() => {
-                    const discountAmt = Number(
-                      qr?.discount_amount ?? couponInfo?.discount_amount ?? 0,
-                    );
-                    const appliedCode = String(
-                      qr?.coupon_code ||
-                        couponInfo?.code ||
-                        (discountAmt > 0 ? form.coupon_code : ""),
-                    )
-                      .trim()
-                      .toUpperCase();
-                    const baseAmt = Number(
-                      qr?.base_amount ?? activeBuyingFee ?? 0,
-                    );
-                    if (discountAmt <= 0 || !appliedCode) return null;
-                    return (
-                      <div
-                        className="text-[11px] text-[var(--emerald)] mt-1.5 font-mono tabular-nums"
-                        data-testid="qr-coupon-breakdown"
-                      >
-                        {baseAmt > 0 && (
-                          <span className="line-through text-[var(--muted-2)] mr-2">
-                            {formatINR(baseAmt)}
-                          </span>
-                        )}
-                        <span>
-                          Coupon {appliedCode} applied · saved{" "}
-                          {formatINR(discountAmt)}
-                        </span>
-                      </div>
-                    );
-                  })()}
+                  {couponInfo && (
+                    <div className="text-[10px] text-[var(--muted-2)] mt-1">
+                      Coupon {form.coupon_code} applied · saved{" "}
+                      {formatINR(couponInfo.discount_amount)}
+                    </div>
+                  )}
                   {qr?.upi_id && (
                     <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-[var(--muted)]">
                       <span>UPI ID:</span>

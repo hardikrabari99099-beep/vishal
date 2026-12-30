@@ -19,11 +19,7 @@ export default function BrandLogo({
 }) {
   const { settings } = useSettings();
   const b = settings.brand || {};
-  const rawSrc = b.logo_url || "/logo.png";
-  const src =
-    rawSrc === "/logo.jpg" || rawSrc.endsWith("/logo.jpg")
-      ? "/logo.png"
-      : rawSrc;
+  const src = b.logo_url || "/logo.jpg";
   const name = b.name || "IndiFunded";
 
   // Split brand name into two tone halves. Fallback safely if the
@@ -53,18 +49,18 @@ export default function BrandLogo({
       gap: "gap-2",
     },
     md: {
-      mark: "w-7 h-7 sm:w-8 sm:h-8",
+      mark: "w-8 h-8",
       px: 32,
-      text: "text-[17px] sm:text-xl",
-      tagline: "text-[9px] sm:text-[10px]",
-      gap: "gap-2 sm:gap-2.5",
+      text: "text-xl",
+      tagline: "text-[10px]",
+      gap: "gap-2.5",
     },
     lg: {
-      mark: "w-9 h-9 sm:w-10 sm:h-10",
+      mark: "w-10 h-10",
       px: 40,
       text: "text-2xl md:text-3xl",
       tagline: "text-[11px]",
-      gap: "gap-2.5 sm:gap-3",
+      gap: "gap-3",
     },
   };
   const s = sizes[size] || sizes.md;
@@ -72,7 +68,7 @@ export default function BrandLogo({
 
   return (
     <div
-      className={`inline-flex items-center shrink-0 leading-none ${s.gap} ${className}`}
+      className={`flex items-center shrink-0 ${s.gap} ${className}`}
       data-testid="brand-logo"
     >
       <img
@@ -81,12 +77,12 @@ export default function BrandLogo({
         width={s.px}
         height={s.px}
         decoding="async"
-        className={`${s.mark} block shrink-0 object-contain object-center select-none`}
+        className={`${s.mark} shrink-0 object-contain select-none`}
       />
       {showText && (
-        <div className="flex flex-col justify-center leading-none">
+        <div className="flex flex-col leading-none">
           <div
-            className={`font-display ${s.text} font-semibold tracking-tight whitespace-nowrap leading-none`}
+            className={`font-display ${s.text} font-semibold tracking-tight whitespace-nowrap`}
           >
             <span className={firstClass}>{first}</span>
             <span className="text-[var(--accent)]">{second}</span>

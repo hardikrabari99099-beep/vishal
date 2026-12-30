@@ -36,7 +36,6 @@ export type MarketQuote = {
   changePct: number;
   volume: number;
   source:
-    | "Upstox"
     | "NSE"
     | "BSE"
     | "TradingView"

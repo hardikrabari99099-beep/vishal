@@ -48,15 +48,15 @@ export const DEFAULT_FUNDING_PRODUCTS = {
     payout_cycles: {
       biweekly: {
         id: "biweekly",
-        label: "8-Day Payout",
+        label: "Bi-Weekly Payout",
         profit_split: 80,
-        interval_days: 8,
+        interval_days: 14,
       },
       monthly: {
         id: "monthly",
-        label: "15-Day Payout",
+        label: "Monthly Payout",
         profit_split: 90,
-        interval_days: 15,
+        interval_days: 30,
       },
     },
     tiers: [
@@ -181,7 +181,7 @@ export const DEFAULT_FUNDING_PRODUCTS = {
     breach_policy: "close_all_and_fail",
     trades_per_day: 0,
     consistency_rule_pct: 100,
-    coupon_code: "FIRST10",
+    coupon_code: "INDI10",
     coupon_discount_pct: 10,
     option_selling_addon_enabled: true,
     tiers: [
@@ -443,11 +443,6 @@ export function normalizeFundingProductsConfig(raw) {
         ...dCycles.biweekly,
         ...(sCycles.biweekly || {}),
         id: "biweekly",
-        label:
-          !sCycles.biweekly?.label ||
-          /bi-?weekly/i.test(String(sCycles.biweekly.label))
-            ? dCycles.biweekly.label
-            : sCycles.biweekly.label,
         profit_split: Math.max(
           50,
           Math.min(
@@ -460,13 +455,7 @@ export function normalizeFundingProductsConfig(raw) {
         interval_days: Math.max(
           7,
           Math.round(
-            (() => {
-              const raw = n(
-                sCycles.biweekly?.interval_days,
-                dCycles.biweekly.interval_days,
-              );
-              return raw === 14 ? 8 : raw;
-            })(),
+            n(sCycles.biweekly?.interval_days, dCycles.biweekly.interval_days),
           ),
         ),
       },
@@ -474,11 +463,6 @@ export function normalizeFundingProductsConfig(raw) {
         ...dCycles.monthly,
         ...(sCycles.monthly || {}),
         id: "monthly",
-        label:
-          !sCycles.monthly?.label ||
-          /monthly/i.test(String(sCycles.monthly.label))
-            ? dCycles.monthly.label
-            : sCycles.monthly.label,
         profit_split: Math.max(
           50,
           Math.min(
@@ -489,15 +473,9 @@ export function normalizeFundingProductsConfig(raw) {
           ),
         ),
         interval_days: Math.max(
-          8,
+          14,
           Math.round(
-            (() => {
-              const raw = n(
-                sCycles.monthly?.interval_days,
-                dCycles.monthly.interval_days,
-              );
-              return raw === 30 ? 15 : raw;
-            })(),
+            n(sCycles.monthly?.interval_days, dCycles.monthly.interval_days),
           ),
         ),
       },
@@ -715,9 +693,9 @@ export function normalizeFundingProductsConfig(raw) {
       dTwo.consistency_rule_pct,
     ),
     coupon_code:
-      String(sTwo.coupon_code || dTwo.coupon_code || "FIRST10")
+      String(sTwo.coupon_code || dTwo.coupon_code || "INDI10")
         .trim()
-        .toUpperCase() || "FIRST10",
+        .toUpperCase() || "INDI10",
     coupon_discount_pct: Math.max(
       0,
       Math.min(90, n(sTwo.coupon_discount_pct, dTwo.coupon_discount_pct)),
@@ -1233,7 +1211,7 @@ export function computeAccountRiskSnapshot({
       (productType === PRODUCT_TYPES.INSTANT ? "biweekly" : "standard"),
   );
   const payoutIntervalDays =
-    payoutCycle === "monthly" ? 15 : payoutCycle === "biweekly" ? 8 : 0;
+    payoutCycle === "monthly" ? 30 : payoutCycle === "biweekly" ? 14 : 0;
   const payoutEligible =
     isFunded &&
     String(acct.status || "") !== "Failed" &&

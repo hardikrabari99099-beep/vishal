@@ -27,7 +27,7 @@ export const HOME_SEO_FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "What is Instant Funding?",
-    a: "Instant Funding (Track 02 · Program A) lets traders start on a funded account from ₹50,000 to ₹10,00,000 without completing an evaluation profit target. It applies a 3% daily loss limit, a 5% trailing drawdown (Intraday or End-of-Day), a 3% permanent profit buffer, and offers an 80% (8-day) or 90% (15-day) profit split.",
+    a: "Instant Funding (Track 02 · Program A) lets traders start on a funded account from ₹50,000 to ₹10,00,000 without completing an evaluation profit target. It applies a 3% daily loss limit, a 5% trailing drawdown (Intraday or End-of-Day), a 3% permanent profit buffer, and offers an 80% bi-weekly or 90% monthly profit split.",
   },
   {
     q: "What is the difference between 1-Step and 2-Step challenges?",
@@ -43,7 +43,7 @@ export const HOME_SEO_FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "What are the profit-sharing terms?",
-    a: "IndiFunded Classic Challenge traders keep 70% of net funded profits (30% goes to IndiFunded). On Track 02, 1-Step Funded accounts offer an 80% trader profit split, and Instant Funding offers an 80% (8-day) or 90% (15-day) profit split with no hidden recurring fees.",
+    a: "IndiFunded Classic Challenge traders keep 70% of net funded profits (30% goes to IndiFunded). On Track 02, 1-Step Funded accounts offer an 80% trader profit split, and Instant Funding offers an 80% bi-weekly or 90% monthly profit split with no hidden recurring fees.",
   },
   {
     q: "How can I verify IndiFunded payout information?",

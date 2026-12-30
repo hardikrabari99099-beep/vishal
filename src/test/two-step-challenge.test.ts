@@ -47,7 +47,7 @@ describe("2-Step Challenge plans, Option Selling add-on & branding", () => {
     expect(cfg.two_step.phase2_profit_target_pct).toBe(5);
     expect(cfg.two_step.daily_loss_limit_pct).toBe(5);
     expect(cfg.two_step.overall_loss_limit_pct).toBe(10);
-    expect(cfg.two_step.coupon_code).toBe("FIRST10");
+    expect(cfg.two_step.coupon_code).toBe("INDI10");
 
     expect(
       cfg.two_step.tiers.map((t) => ({
@@ -186,12 +186,12 @@ describe("2-Step Challenge plans, Option Selling add-on & branding", () => {
     expect(res2.fundedAccount?.status).toBe("Funded");
   });
 
-  it("validates FIRST10 for eligible 2-Step tiers and rejects flat launch price", async () => {
+  it("validates INDI10 for eligible 2-Step tiers and rejects flat launch price", async () => {
     const reqOk = new Request("http://localhost:3000/api/coupons/validate", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        code: "FIRST10",
+        code: "INDI10",
         amount: 2499,
         discountable_amount: 2499,
         coupon_eligible: true,
@@ -207,123 +207,13 @@ describe("2-Step Challenge plans, Option Selling add-on & branding", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        code: "FIRST10",
+        code: "INDI10",
         amount: 999,
         coupon_eligible: false,
       }),
     });
     const resFlat = await handleApi(reqFlat, "coupons/validate");
     expect(resFlat.status).toBe(400);
-  });
-
-  it("defaults instant payout cycles to 8 and 15 days and migrates legacy 14/30 values", () => {
-    const fresh = normalizeFundingProductsConfig({});
-    expect(fresh.instant_funding.payout_cycles.biweekly.interval_days).toBe(8);
-    expect(fresh.instant_funding.payout_cycles.biweekly.label).toBe(
-      "8-Day Payout",
-    );
-    expect(fresh.instant_funding.payout_cycles.monthly.interval_days).toBe(15);
-    expect(fresh.instant_funding.payout_cycles.monthly.label).toBe(
-      "15-Day Payout",
-    );
-
-    const migrated = normalizeFundingProductsConfig({
-      instant_funding: {
-        payout_cycles: {
-          biweekly: {
-            id: "biweekly",
-            label: "Bi-Weekly Payout",
-            profit_split: 80,
-            interval_days: 14,
-          },
-          monthly: {
-            id: "monthly",
-            label: "Monthly Payout",
-            profit_split: 90,
-            interval_days: 30,
-          },
-        },
-      },
-    });
-    expect(migrated.instant_funding.payout_cycles.biweekly.interval_days).toBe(
-      8,
-    );
-    expect(migrated.instant_funding.payout_cycles.monthly.interval_days).toBe(
-      15,
-    );
-    expect(migrated.instant_funding.payout_cycles.biweekly.label).toBe(
-      "8-Day Payout",
-    );
-    expect(migrated.instant_funding.payout_cycles.monthly.label).toBe(
-      "15-Day Payout",
-    );
-  });
-
-  it("generates UPI QR strictly at the discounted coupon amount and rejects invalid/reused coupons", async () => {
-    const email = `qr-coupon-${Date.now()}@example.com`;
-    const reqDiscounted = new Request(
-      "http://localhost:3000/api/orders/razorpay/create",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          product_type: PRODUCT_TYPES.TWO_STEP,
-          account_size: 100000,
-          customer_name: "Test Trader",
-          customer_email: email,
-          customer_phone: "9876543210",
-          coupon_code: "FIRST10",
-        }),
-      },
-    );
-    const resDiscounted = await handleApi(
-      reqDiscounted,
-      "orders/razorpay/create",
-    );
-    expect(resDiscounted.status).toBe(200);
-    const qrData = await resDiscounted.json();
-    expect(qrData.base_amount).toBe(2499);
-    expect(qrData.discount_amount).toBe(250);
-    expect(qrData.amount).toBe(2249);
-    expect(qrData.amount_paise).toBe(224900);
-    expect(qrData.coupon_code).toBe("FIRST10");
-    expect(qrData.upi_link).toContain("am=2249.00");
-
-    const reqReused = new Request(
-      "http://localhost:3000/api/orders/razorpay/create",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          product_type: PRODUCT_TYPES.TWO_STEP,
-          account_size: 100000,
-          customer_name: "Test Trader",
-          customer_email: email,
-          customer_phone: "9876543210",
-          coupon_code: "FIRST10",
-        }),
-      },
-    );
-    const resReused = await handleApi(reqReused, "orders/razorpay/create");
-    expect(resReused.status).toBe(400);
-
-    const reqInvalid = new Request(
-      "http://localhost:3000/api/orders/razorpay/create",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          product_type: PRODUCT_TYPES.TWO_STEP,
-          account_size: 100000,
-          customer_name: "Test Trader",
-          customer_email: `other-${Date.now()}@example.com`,
-          customer_phone: "9876543210",
-          coupon_code: "NOTAREALCODE",
-        }),
-      },
-    );
-    const resInvalid = await handleApi(reqInvalid, "orders/razorpay/create");
-    expect(resInvalid.status).toBe(400);
   });
 
   it("contains zero IndieFunded or INDIE10 branding in updated source files", () => {

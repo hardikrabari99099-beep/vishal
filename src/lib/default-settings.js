@@ -1,7 +1,7 @@
 export const DEFAULT_SETTINGS = {
   brand: {
     name: "IndiFunded",
-    logo_url: "/logo.png",
+    logo_url: "/logo.jpg",
     tagline: "India's 1st prop trading firm.",
   },
   contact: {
@@ -59,7 +59,7 @@ export const DEFAULT_SETTINGS = {
     cta_secondary: "How It Works",
     assurances: ["Clear rules", "One-time fee", "Fast payouts"],
     stats: [
-      { k: "7 Day", v: "Refund" },
+      { k: "Up to 90%", v: "Profit Split" },
       { k: "₹10L", v: "Max Account" },
       { k: "24h", v: "Payouts" },
       { k: "2 Tracks", v: "Challenge / Instant" },
@@ -383,7 +383,7 @@ export const DEFAULT_SETTINGS = {
         },
         {
           q: "How does Instant Funding work?",
-          a: "Skip the evaluation phase completely. Instant Funding carries a 3% daily loss limit and 5% trailing drawdown (Intraday or EOD) that locks permanently at your starting balance once you reach +5% profit, with an 80% (8-day) or 90% (15-day) profit split.",
+          a: "Skip the evaluation phase completely. Instant Funding carries a 3% daily loss limit and 5% trailing drawdown (Intraday or EOD) that locks permanently at your starting balance once you reach +5% profit, with an 80% bi-weekly or 90% monthly profit split.",
         },
         {
           q: "What account sizes are available?",
@@ -457,7 +457,7 @@ export const DEFAULT_SETTINGS = {
       items: [
         {
           q: "What are the payout cycles and profit split?",
-          a: "Track 02 programmes pay 80% on 8-day cycles or 90% on 15-day cycles (min 3 trading days per cycle, KYC verified, no breach). Track 01 Classic plans carry a 70% split. Within 24 hours of profit verification, approved payouts are sent via UPI or IMPS/NEFT.",
+          a: "Track 02 programmes pay 80% on bi-weekly (14-day) cycles or 90% on monthly (30-day) cycles (min 3 trading days per cycle, KYC verified, no breach). Track 01 Classic plans carry a 70% split. Within 24 hours of profit verification, approved payouts are sent via UPI or IMPS/NEFT.",
         },
         {
           q: "Do I get my challenge fee back?",

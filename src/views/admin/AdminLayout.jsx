@@ -111,16 +111,11 @@ export default function AdminLayout() {
 
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKeyDown = (e) => {
       if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      document.removeEventListener("keydown", onKeyDown);
-    };
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
   if (loading) {
@@ -203,9 +198,9 @@ export default function AdminLayout() {
       <aside
         className={`${
           open
-            ? "fixed inset-y-0 left-0 z-50 w-[260px] max-w-[82vw] h-[100dvh] max-h-[100dvh] block shadow-2xl"
+            ? "fixed inset-y-0 left-0 z-50 w-[260px] max-w-[82vw] block shadow-2xl"
             : "hidden"
-        } md:block md:static md:w-auto border-r border-[var(--border)] bg-[var(--bg-1)] p-5 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] md:sticky md:top-0 md:h-[100dvh] overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar`}
+        } md:block md:static md:w-auto border-r border-[var(--border)] bg-[var(--bg-1)] p-5 md:sticky md:top-0 md:h-screen overflow-y-auto`}
       >
         <div className="flex items-center justify-between mb-4 md:hidden">
           <Link

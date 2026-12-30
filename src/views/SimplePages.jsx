@@ -5,12 +5,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "../components/ui/accordion";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "../components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Link, useParams } from "@/lib/router-compat";
 import { api, formatApiError, formatINR } from "../lib/api";
 import { DEFAULT_PLANS } from "../lib/default-plans";
@@ -77,16 +72,12 @@ export function About() {
       >
         {a.title}
       </h1>
-      <p className="text-[var(--muted)] mt-6 max-w-3xl text-lg leading-relaxed">
-        {a.intro}
-      </p>
+      <p className="text-[var(--muted)] mt-6 max-w-3xl text-lg leading-relaxed">{a.intro}</p>
       <div className="grid md:grid-cols-3 gap-5 mt-14">
         {(a.cards || []).map((x, i) => (
           <div key={i} className="glass-card p-7">
             <h2 className="font-display text-2xl">{x.t}</h2>
-            <p className="text-sm text-[var(--muted)] mt-3 leading-relaxed">
-              {x.d}
-            </p>
+            <p className="text-sm text-[var(--muted)] mt-3 leading-relaxed">{x.d}</p>
           </div>
         ))}
       </div>
@@ -101,10 +92,7 @@ export function About() {
             <Link to="/trust" className="text-[var(--accent)] link-underline">
               Trust &amp; Transparency
             </Link>
-            <Link
-              to="/rules"
-              className="text-[var(--muted)] hover:text-[var(--text)] link-underline"
-            >
+            <Link to="/rules" className="text-[var(--muted)] hover:text-[var(--text)] link-underline">
               Challenge Rules
             </Link>
             <Link
@@ -113,10 +101,7 @@ export function About() {
             >
               How It Works
             </Link>
-            <Link
-              to="/faq"
-              className="text-[var(--muted)] hover:text-[var(--text)] link-underline"
-            >
+            <Link to="/faq" className="text-[var(--muted)] hover:text-[var(--text)] link-underline">
               FAQs
             </Link>
           </div>
@@ -146,9 +131,7 @@ const GENERAL_RULES = [
     num: "02",
     title: "Profit Sharing (Track 01 Classic)",
     icon: "Scale",
-    body: [
-      "For IndiFunded Classic Challenges, the profit-sharing structure is:",
-    ],
+    body: ["For IndiFunded Classic Challenges, the profit-sharing structure is:"],
     bullets: ["70% – Trader", "30% – IndiFunded (Company)"],
     note: "Track 01 traders keep 70% of funded profits. Track 02 (Instant / 1-Step) traders keep 80%–90% — see Track 02 below.",
   },
@@ -164,15 +147,9 @@ const GENERAL_RULES = [
     num: "04",
     title: "Point Calculation",
     icon: "TrendingUp",
-    body: [
-      "Points are calculated based on the difference between the buying and selling premium.",
-    ],
+    body: ["Points are calculated based on the difference between the buying and selling premium."],
     exampleTitle: "Example",
-    bullets: [
-      "Buy an option at 100.",
-      "Sell the option at 150.",
-      "Profit: 50 points.",
-    ],
+    bullets: ["Buy an option at 100.", "Sell the option at 150.", "Profit: 50 points."],
     note: "The difference of 50 points will be counted as the trader's earned points.",
   },
   {
@@ -246,9 +223,7 @@ const GENERAL_RULES = [
     num: "10",
     title: "Virtual Account Loss Limit",
     icon: "ShieldCheck",
-    body: [
-      "There is no loss limit on the virtual account during the challenge evaluation phase.",
-    ],
+    body: ["There is no loss limit on the virtual account during the challenge evaluation phase."],
   },
   {
     num: "11",
@@ -275,22 +250,13 @@ const GENERAL_RULES = [
 function buildClassicRuleCards(plans) {
   return (plans || DEFAULT_PLANS).map((plan, idx) => {
     const specs = [
-      {
-        k: "Profit Target",
-        v: `${Number(plan.profit_target_points || 0).toLocaleString("en-IN")} Points`,
-      },
+      { k: "Profit Target", v: `${Number(plan.profit_target_points || 0).toLocaleString("en-IN")} Points` },
       { k: "Minimum Trading Days", v: `${plan.min_trading_days ?? 0} Days` },
       { k: "Challenge Duration", v: `${plan.total_trading_days ?? 0} Days` },
-      {
-        k: "Maximum Trades Per Day",
-        v: plan.trades_per_day ? String(plan.trades_per_day) : "Unlimited",
-      },
+      { k: "Maximum Trades Per Day", v: plan.trades_per_day ? String(plan.trades_per_day) : "Unlimited" },
       {
         k: "Scaling Evaluation",
-        v:
-          Number(plan.account_size) >= 200000
-            ? "Up to ₹7,00,000"
-            : "On ₹2L+ upgrades",
+        v: Number(plan.account_size) >= 200000 ? "Up to ₹7,00,000" : "On ₹2L+ upgrades",
       },
     ];
     return {
@@ -447,21 +413,16 @@ export function Rules() {
       </div>
 
       {/* PART 1: GENERAL RULES */}
-      <section
-        id="part-1-general-rules"
-        className="mt-12 md:mt-16 scroll-mt-24"
-      >
+      <section id="part-1-general-rules" className="mt-12 md:mt-16 scroll-mt-24">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
             <div className="text-xs font-mono uppercase tracking-widest text-[var(--accent)]">
               Part 1
             </div>
-            <h2 className="font-display text-2xl sm:text-3xl md:text-4xl mt-1">
-              General Rules
-            </h2>
+            <h2 className="font-display text-2xl sm:text-3xl md:text-4xl mt-1">General Rules</h2>
             <p className="text-sm text-[var(--muted)] mt-2">
-              These rules apply to all IndiFunded challenges unless a specific
-              challenge has a separate condition.
+              These rules apply to all IndiFunded challenges unless a specific challenge has a
+              separate condition.
             </p>
           </div>
         </div>
@@ -483,16 +444,11 @@ export function Rules() {
                   </span>
                 </div>
 
-                <h3 className="font-display text-lg md:text-2xl mt-5">
-                  {item.title}
-                </h3>
+                <h3 className="font-display text-lg md:text-2xl mt-5">{item.title}</h3>
 
                 {item.body &&
                   item.body.map((p, idx) => (
-                    <p
-                      key={idx}
-                      className="text-sm text-[var(--muted)] mt-2.5 leading-relaxed"
-                    >
+                    <p key={idx} className="text-sm text-[var(--muted)] mt-2.5 leading-relaxed">
                       {p}
                     </p>
                   ))}
@@ -507,10 +463,7 @@ export function Rules() {
                   <ul className="mt-2.5 space-y-1.5 text-sm text-[var(--muted)]">
                     {item.bullets.map((bullet, bIdx) => (
                       <li key={bIdx} className="flex items-start gap-2">
-                        <CheckCircle2
-                          size={15}
-                          className="text-[var(--emerald)] shrink-0 mt-0.5"
-                        />
+                        <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                         <span>{bullet}</span>
                       </li>
                     ))}
@@ -560,10 +513,7 @@ export function Rules() {
       </section>
 
       {/* PART 2: INDIVIDUAL CHALLENGE RULES */}
-      <section
-        id="part-2-individual-challenges"
-        className="mt-16 md:mt-24 scroll-mt-24"
-      >
+      <section id="part-2-individual-challenges" className="mt-16 md:mt-24 scroll-mt-24">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
             <div className="text-xs font-mono uppercase tracking-widest text-[var(--accent)]">
@@ -573,8 +523,7 @@ export function Rules() {
               Individual Challenge Rules
             </h2>
             <p className="text-sm text-[var(--muted)] mt-2">
-              The following conditions apply separately to their respective
-              challenge plans.
+              The following conditions apply separately to their respective challenge plans.
             </p>
           </div>
           <Link
@@ -605,9 +554,7 @@ export function Rules() {
                     </span>
                   )}
                 </div>
-                <h3 className="font-display text-xl md:text-2xl mt-2">
-                  {plan.name}
-                </h3>
+                <h3 className="font-display text-xl md:text-2xl mt-2">{plan.name}</h3>
                 <div className="mt-4 pb-4 border-b border-[var(--border)] flex items-baseline justify-between gap-3">
                   <div>
                     <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
@@ -621,22 +568,15 @@ export function Rules() {
                     <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
                       Challenge Fee
                     </div>
-                    <div className="font-mono text-base text-[var(--text)] mt-0.5">
-                      {plan.fee}
-                    </div>
+                    <div className="font-mono text-base text-[var(--text)] mt-0.5">{plan.fee}</div>
                   </div>
                 </div>
 
                 <dl className="mt-4 space-y-2.5 text-sm">
                   {plan.specs.map((sp) => (
-                    <div
-                      key={sp.k}
-                      className="flex items-center justify-between gap-3"
-                    >
+                    <div key={sp.k} className="flex items-center justify-between gap-3">
                       <dt className="text-[var(--muted)]">{sp.k}</dt>
-                      <dd className="font-mono text-[var(--text)] text-right">
-                        {sp.v}
-                      </dd>
+                      <dd className="font-mono text-[var(--text)] text-right">{sp.v}</dd>
                     </div>
                   ))}
                 </dl>
@@ -679,15 +619,9 @@ export function Rules() {
                   key={row.feature}
                   className="border-b border-[var(--border)] last:border-b-0 hover:bg-white/[0.02]"
                 >
-                  <td className="py-3.5 px-5 text-sm font-medium text-[var(--text)]">
-                    {row.feature}
-                  </td>
-                  <td className="py-3.5 px-5 text-sm text-[var(--muted)]">
-                    {row.challenge}
-                  </td>
-                  <td className="py-3.5 px-5 text-sm text-[var(--text)]">
-                    {row.funded}
-                  </td>
+                  <td className="py-3.5 px-5 text-sm font-medium text-[var(--text)]">{row.feature}</td>
+                  <td className="py-3.5 px-5 text-sm text-[var(--muted)]">{row.challenge}</td>
+                  <td className="py-3.5 px-5 text-sm text-[var(--text)]">{row.funded}</td>
                 </tr>
               ))}
             </tbody>
@@ -700,10 +634,9 @@ export function Rules() {
               Important Note
             </div>
             <p className="text-sm md:text-base text-[var(--muted)] mt-2 max-w-3xl leading-relaxed">
-              Challenge profits are used for evaluation purposes and do not
-              qualify for withdrawal. Profit sharing and payouts apply to the
-              real funded account after successfully passing the challenge and
-              completing the required onboarding formalities.
+              Challenge profits are used for evaluation purposes and do not qualify for withdrawal.
+              Profit sharing and payouts apply to the real funded account after successfully passing
+              the challenge and completing the required onboarding formalities.
             </p>
           </div>
           <Link
@@ -735,69 +668,40 @@ export function Rules() {
             <h3 className="font-display text-2xl">Immediate Funded Capital</h3>
             <ul className="space-y-2.5 text-sm text-[var(--muted)]">
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  No evaluation phase &amp; no profit target — funded
-                  immediately upon payment.
+                  No evaluation phase &amp; no profit target — funded immediately upon payment.
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>Account sizes: ₹50,000 to ₹10,00,000.</span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  Daily loss limit: 3% of daily starting balance (automated
-                  breach at 3%).
+                  Daily loss limit: 3% of daily starting balance (automated breach at 3%).
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  Overall trailing drawdown: 5% — choose Intraday (live peak) or
-                  EOD (settled daily close).
+                  Overall trailing drawdown: 5% — choose Intraday (live peak) or EOD (settled daily
+                  close).
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  First 3% closed profit is reserved as a permanent profit
-                  buffer before payouts.
+                  First 3% closed profit is reserved as a permanent profit buffer before payouts.
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
-                <span>
-                  Profit split: 80% on 8-Day payouts or 90% on 15-Day payouts.
-                </span>
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
+                <span>Profit split: 80% on Bi-Weekly payouts or 90% on Monthly payouts.</span>
               </li>
-              <li
-                className="flex items-start gap-2"
-                data-testid="rules-instant-consistency"
-              >
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+              <li className="flex items-start gap-2" data-testid="rules-instant-consistency">
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
                   Consistency rule:{" "}
                   {instantConsistency < 100
@@ -815,71 +719,40 @@ export function Rules() {
             <h3 className="font-display text-2xl">Single-Phase Evaluation</h3>
             <ul className="space-y-2.5 text-sm text-[var(--muted)]">
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
+                <span>One evaluation phase across ₹1,00,000 to ₹10,00,000 accounts.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
+                <span>Profit target: 10% net equity growth above starting capital.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  One evaluation phase across ₹1,00,000 to ₹10,00,000 accounts.
+                  Daily loss limit: 3% &amp; Maximum overall loss: 6% of starting capital.
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  Profit target: 10% net equity growth above starting capital.
+                  Minimum trading days: 3 separate trading days · No maximum time limit (∞).
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  Daily loss limit: 3% &amp; Maximum overall loss: 6% of
-                  starting capital.
+                  Automatic promotion: hitting 10% with ≥ 3 days auto-unlocks your Funded account.
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
-                  Minimum trading days: 3 separate trading days · No maximum
-                  time limit (∞).
+                  Automated breach enforcement immediately blocks orders &amp; settles open
+                  positions.
                 </span>
               </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
-                <span>
-                  Automatic promotion: hitting 10% with ≥ 3 days auto-unlocks
-                  your Funded account.
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
-                <span>
-                  Automated breach enforcement immediately blocks orders &amp;
-                  settles open positions.
-                </span>
-              </li>
-              <li
-                className="flex items-start gap-2"
-                data-testid="rules-one-step-consistency"
-              >
-                <CheckCircle2
-                  size={15}
-                  className="text-[var(--emerald)] shrink-0 mt-0.5"
-                />
+              <li className="flex items-start gap-2" data-testid="rules-one-step-consistency">
+                <CheckCircle2 size={15} className="text-[var(--emerald)] shrink-0 mt-0.5" />
                 <span>
                   Consistency rule:{" "}
                   {oneStepConsistency < 100
@@ -895,14 +768,11 @@ export function Rules() {
             className="mt-5 rounded-xl border border-[var(--emerald)]/30 bg-[var(--accent-soft)] px-5 py-3.5 text-sm text-[var(--text)] flex items-start gap-2.5"
             data-testid="rules-classic-consistency"
           >
-            <CheckCircle2
-              size={16}
-              className="text-[var(--emerald)] shrink-0 mt-0.5"
-            />
+            <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0 mt-0.5" />
             <span>
               <strong>Classic Challenge Consistency Rule:</strong> Maximum{" "}
-              <span className="font-mono">{classicConsistency}%</span> of total
-              profit may come from a single trading day.
+              <span className="font-mono">{classicConsistency}%</span> of total profit may come from
+              a single trading day.
             </span>
           </div>
         )}
@@ -915,9 +785,7 @@ export function Rules() {
             {b.title || "Why IndiFunded"}
           </h2>
           {b.subtitle && (
-            <p className="text-[var(--muted)] mt-3 max-w-2xl text-sm md:text-base">
-              {b.subtitle}
-            </p>
+            <p className="text-[var(--muted)] mt-3 max-w-2xl text-sm md:text-base">{b.subtitle}</p>
           )}
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5 mt-8 md:mt-12">
             {b.items.map((f, i) => (
@@ -929,12 +797,8 @@ export function Rules() {
                 <div className="w-10 h-10 rounded-xl grid place-items-center border border-[var(--border-hi)] text-[var(--accent)]">
                   {iconLibrary[f.i] || <CheckCircle2 />}
                 </div>
-                <div className="font-display text-lg md:text-xl mt-4 md:mt-6">
-                  {f.t}
-                </div>
-                <p className="text-sm text-[var(--muted)] mt-2 leading-relaxed">
-                  {f.d}
-                </p>
+                <div className="font-display text-lg md:text-xl mt-4 md:mt-6">{f.t}</div>
+                <p className="text-sm text-[var(--muted)] mt-2 leading-relaxed">{f.d}</p>
               </div>
             ))}
           </div>
@@ -1010,9 +874,7 @@ export function Payouts() {
             {p.heading || "Request Your Payout"}
           </h1>
           {p.subtitle && (
-            <p className="text-[var(--muted)] mt-4 max-w-2xl text-sm md:text-base">
-              {p.subtitle}
-            </p>
+            <p className="text-[var(--muted)] mt-4 max-w-2xl text-sm md:text-base">{p.subtitle}</p>
           )}
         </div>
       )}
@@ -1035,9 +897,8 @@ export function Payouts() {
               Payout Policy, Profit Splits &amp; Verification
             </h2>
             <p className="text-sm text-[var(--muted)] mt-2 max-w-3xl leading-relaxed">
-              Once your IndiFunded account moves to the Real Funded stage,
-              payouts follow clear, documented terms in Indian Rupees (INR)
-              without hidden thresholds.
+              Once your IndiFunded account moves to the Real Funded stage, payouts follow clear,
+              documented terms in Indian Rupees (INR) without hidden thresholds.
             </p>
           </div>
 
@@ -1046,13 +907,10 @@ export function Payouts() {
               <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)]">
                 Profit Split
               </div>
-              <div className="font-display text-xl text-[var(--emerald)] mt-1">
-                70% to 90%
-              </div>
+              <div className="font-display text-xl text-[var(--emerald)] mt-1">70% to 90%</div>
               <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
-                70% trader share on Track 01 Classic funded accounts; 80%
-                (8-day) or 90% (15-day) on Track 02 Instant Funding &amp; 1-Step
-                accounts.
+                70% trader share on Track 01 Classic funded accounts; 80% bi-weekly or 90% monthly
+                on Track 02 Instant Funding &amp; 1-Step accounts.
               </p>
             </div>
             <div className="card-panel p-5">
@@ -1061,8 +919,8 @@ export function Payouts() {
               </div>
               <div className="font-display text-xl mt-1">Within 24 Hours</div>
               <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
-                Approved withdrawals are settled directly in INR via UPI, IMPS,
-                or NEFT to your verified bank account.
+                Approved withdrawals are settled directly in INR via UPI, IMPS, or NEFT to your
+                verified bank account.
               </p>
             </div>
             <div className="card-panel p-5">
@@ -1071,8 +929,8 @@ export function Payouts() {
               </div>
               <div className="font-display text-xl mt-1">Zero Cap / Min</div>
               <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
-                Classic funded accounts have no minimum profit requirement, no
-                maximum profit cap, and no fixed funded profit target.
+                Classic funded accounts have no minimum profit requirement, no maximum profit cap,
+                and no fixed funded profit target.
               </p>
             </div>
             <div className="card-panel p-5">
@@ -1081,8 +939,8 @@ export function Payouts() {
               </div>
               <div className="font-display text-xl mt-1">3% Safety Buffer</div>
               <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
-                On Instant Funding accounts, the first 3% closed profit builds a
-                permanent account buffer before withdrawals begin.
+                On Instant Funding accounts, the first 3% closed profit builds a permanent account
+                buffer before withdrawals begin.
               </p>
             </div>
           </div>
@@ -1172,10 +1030,7 @@ export function FAQ() {
                     <AccordionTrigger className="text-left font-display text-lg hover:text-[var(--accent)]">
                       {it.q}
                     </AccordionTrigger>
-                    <AccordionContent
-                      forceMount
-                      className="text-[var(--muted)] leading-relaxed"
-                    >
+                    <AccordionContent forceMount className="text-[var(--muted)] leading-relaxed">
                       {it.a}
                     </AccordionContent>
                   </AccordionItem>
@@ -1256,10 +1111,7 @@ export function Blog({ initialBlogs } = {}) {
   return (
     <div className="container-xl pt-16 pb-24">
       <div className="chip mb-4">Insights</div>
-      <h1
-        className="font-display text-3xl sm:text-4xl md:text-6xl"
-        data-testid="blog-title"
-      >
+      <h1 className="font-display text-3xl sm:text-4xl md:text-6xl" data-testid="blog-title">
         Latest updates & resources
       </h1>
       {blogs.length ? (
@@ -1289,12 +1141,8 @@ export function Blog({ initialBlogs } = {}) {
                     By {b.author}
                     {pubDate ? ` · ${pubDate}` : ""}
                   </div>
-                  <h2 className="font-display text-xl mt-2 line-clamp-2">
-                    {b.title}
-                  </h2>
-                  <p className="text-sm text-[var(--muted)] mt-3 line-clamp-3">
-                    {b.excerpt}
-                  </p>
+                  <h2 className="font-display text-xl mt-2 line-clamp-2">{b.title}</h2>
+                  <p className="text-sm text-[var(--muted)] mt-3 line-clamp-3">{b.excerpt}</p>
                 </div>
               </Link>
             );
@@ -1330,10 +1178,7 @@ export function BlogDetail({ initialBlog } = {}) {
       .catch(() => setB(false));
   }, [slug, syncVersion, hasInitial]);
   useSEO({
-    title:
-      b && b.title
-        ? `${b.title} | IndiFunded Blog`
-        : "Trading Guide & Insights | IndiFunded Blog",
+    title: b && b.title ? `${b.title} | IndiFunded Blog` : "Trading Guide & Insights | IndiFunded Blog",
     description:
       b && b.excerpt
         ? b.excerpt
@@ -1342,10 +1187,7 @@ export function BlogDetail({ initialBlog } = {}) {
     image: b && b.cover_image ? b.cover_image : undefined,
     type: "article",
   });
-  if (b === null)
-    return (
-      <div className="container-xl py-24 text-[var(--muted)]">Loading…</div>
-    );
+  if (b === null) return <div className="container-xl py-24 text-[var(--muted)]">Loading…</div>;
   if (b === false)
     return (
       <div className="container-xl py-24">
@@ -1361,10 +1203,7 @@ export function BlogDetail({ initialBlog } = {}) {
       <Link to="/blog" className="text-sm text-[var(--muted)] link-underline">
         ← All posts
       </Link>
-      <h1
-        className="font-display text-4xl md:text-5xl mt-6"
-        data-testid="blog-detail-title"
-      >
+      <h1 className="font-display text-4xl md:text-5xl mt-6" data-testid="blog-detail-title">
         {b.title}
       </h1>
       <div className="text-xs font-mono uppercase tracking-wider text-[var(--muted-2)] mt-4">
@@ -1439,9 +1278,7 @@ export function Contact() {
       return;
     }
     if (form.subject.trim().length < 3 || form.message.trim().length < 5) {
-      toast.error(
-        "Please enter a subject and brief description of your query.",
-      );
+      toast.error("Please enter a subject and brief description of your query.");
       return;
     }
     setBusy(true);
@@ -1458,9 +1295,7 @@ export function Contact() {
         source: "contact",
       });
       setCreatedTicket(data);
-      toast.success(
-        `Support ticket ${data.id} generated! Our team will respond shortly.`,
-      );
+      toast.success(`Support ticket ${data.id} generated! Our team will respond shortly.`);
       setForm({
         first_name: "",
         last_name: "",
@@ -1474,10 +1309,7 @@ export function Contact() {
         message: "",
       });
     } catch (err) {
-      toast.error(
-        formatApiError(err.response?.data?.detail) ||
-          "Could not generate ticket",
-      );
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not generate ticket");
     } finally {
       setBusy(false);
     }
@@ -1516,9 +1348,7 @@ export function Contact() {
         message: "",
       });
     } catch (e) {
-      toast.error(
-        formatApiError(e.response?.data?.detail) || "Submission failed",
-      );
+      toast.error(formatApiError(e.response?.data?.detail) || "Submission failed");
     } finally {
       setBusy(false);
     }
@@ -1534,8 +1364,8 @@ export function Contact() {
         Generate a ticket or talk to our team
       </h1>
       <p className="text-[var(--muted)] mt-6 max-w-2xl">
-        Raise a tracked support ticket anytime — every ticket goes directly to
-        our admin support desk with a dedicated reference ID.
+        Raise a tracked support ticket anytime — every ticket goes directly to our admin support
+        desk with a dedicated reference ID.
       </p>
 
       <div className="grid md:grid-cols-5 gap-8 mt-14">
@@ -1571,18 +1401,10 @@ export function Contact() {
               <div className="text-xs font-mono uppercase tracking-wider text-[var(--emerald)]">
                 Ticket Generated · {createdTicket.id}
               </div>
-              <div className="font-display text-xl mt-1 text-[var(--text)]">
-                {createdTicket.subject}
-              </div>
+              <div className="font-display text-xl mt-1 text-[var(--text)]">{createdTicket.subject}</div>
               <p className="text-xs text-[var(--muted)] mt-1">
-                Submitted for{" "}
-                <span className="text-[var(--text)]">
-                  {createdTicket.user_email}
-                </span>{" "}
-                · Status:{" "}
-                <strong className="text-[var(--emerald)]">
-                  {createdTicket.status}
-                </strong>
+                Submitted for <span className="text-[var(--text)]">{createdTicket.user_email}</span> ·
+                Status: <strong className="text-[var(--emerald)]">{createdTicket.status}</strong>
               </p>
             </div>
           )}
@@ -1599,9 +1421,7 @@ export function Contact() {
                   id="contact-first-name"
                   required
                   value={form.first_name}
-                  onChange={(e) =>
-                    setForm({ ...form, first_name: e.target.value })
-                  }
+                  onChange={(e) => setForm({ ...form, first_name: e.target.value })}
                   className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
                   data-testid="contact-first-name"
                 />
@@ -1611,9 +1431,7 @@ export function Contact() {
                 <Input
                   id="contact-last-name"
                   value={form.last_name}
-                  onChange={(e) =>
-                    setForm({ ...form, last_name: e.target.value })
-                  }
+                  onChange={(e) => setForm({ ...form, last_name: e.target.value })}
                   className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
                   data-testid="contact-last-name"
                 />
@@ -1654,24 +1472,17 @@ export function Contact() {
                   <select
                     id="contact-category"
                     value={form.category}
-                    onChange={(e) =>
-                      setForm({ ...form, category: e.target.value })
-                    }
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}
                     className="input-dark mt-2"
                     data-testid="ticket-category"
                   >
-                    {[
-                      "Account",
-                      "Challenges",
-                      "Trading Terminal",
-                      "Payouts",
-                      "KYC",
-                      "Other",
-                    ].map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    {["Account", "Challenges", "Trading Terminal", "Payouts", "KYC", "Other"].map(
+                      (cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ),
+                    )}
                   </select>
                 </div>
                 <div>
@@ -1680,9 +1491,7 @@ export function Contact() {
                     id="contact-ticket-subject"
                     required
                     value={form.subject}
-                    onChange={(e) =>
-                      setForm({ ...form, subject: e.target.value })
-                    }
+                    onChange={(e) => setForm({ ...form, subject: e.target.value })}
                     placeholder="Brief summary of your issue"
                     className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
                     data-testid="ticket-subject"
@@ -1707,9 +1516,7 @@ export function Contact() {
                     id="contact-challenge"
                     placeholder="Classic / Instant / 1-Step"
                     value={form.challenge_type}
-                    onChange={(e) =>
-                      setForm({ ...form, challenge_type: e.target.value })
-                    }
+                    onChange={(e) => setForm({ ...form, challenge_type: e.target.value })}
                     className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
                     data-testid="contact-challenge"
                   />
@@ -1720,9 +1527,7 @@ export function Contact() {
                     id="contact-platform"
                     placeholder="Zerodha / Dhan / Angel One"
                     value={form.platform}
-                    onChange={(e) =>
-                      setForm({ ...form, platform: e.target.value })
-                    }
+                    onChange={(e) => setForm({ ...form, platform: e.target.value })}
                     className="bg-[var(--bg-1)] border-[var(--border-hi)] mt-2"
                     data-testid="contact-platform"
                   />
@@ -1798,21 +1603,17 @@ export function Contact() {
             <div className="text-xs uppercase font-mono text-[var(--accent-hi)] tracking-wider">
               Support Desk
             </div>
-            <div className="font-display text-xl mt-1">
-              Generate Support Ticket
-            </div>
+            <div className="font-display text-xl mt-1">Generate Support Ticket</div>
             <p className="text-xs text-[var(--muted)] mt-2 leading-relaxed">
-              Need fast assistance on challenges, payouts, or KYC? Create a
-              ticket and track updates from our support desk.
+              Need fast assistance on challenges, payouts, or KYC? Create a ticket and track updates
+              from our support desk.
             </p>
             <button
               type="button"
               onClick={() => {
                 setMode("ticket");
                 requestAnimationFrame(() => {
-                  const el = document.querySelector(
-                    '[data-testid="ticket-subject"]',
-                  );
+                  const el = document.querySelector('[data-testid="ticket-subject"]');
                   el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
                   el?.focus();
                 });

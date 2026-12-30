@@ -2257,104 +2257,6 @@ async function route(request, path) {
     const { MARKET_INSTRUMENTS } = await import("./market-data");
     return json(MARKET_INSTRUMENTS);
   }
-  if (is("GET", "/market/status")) {
-    const { getIndianMarketStatus } = await import("./market-data");
-    return json(
-      {
-        configured: false,
-        connected: false,
-        provider: "Hybrid",
-        marketStatus: getIndianMarketStatus(),
-      },
-      200,
-      { "cache-control": "no-store" },
-    );
-  }
-  if (is("GET", "/market/stream")) {
-    const { getQuotes, getIndianMarketStatus } = await import("./market-data");
-    const raw = url.searchParams.get("symbols") || "NIFTY,BANKNIFTY,SENSEX";
-    const requestedSymbols = Array.from(
-      new Set(
-        raw
-          .split(",")
-          .map((s) => s.trim().toUpperCase())
-          .filter((s) => /^[A-Z0-9.&_-]{1,24}$/.test(s)),
-      ),
-    ).slice(0, 25);
-    const encoder = new TextEncoder();
-    let cleanup = () => {};
-
-    const stream = new ReadableStream({
-      start(controller) {
-        let closed = false;
-
-        const sendEvent = (event, data) => {
-          if (closed) return;
-          try {
-            controller.enqueue(
-              encoder.encode(
-                `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
-              ),
-            );
-          } catch {
-            cleanup();
-          }
-        };
-
-        const pushSnapshot = () => {
-          if (closed) return;
-          getQuotes(requestedSymbols)
-            .then((res) => {
-              if (!closed && res?.quotes?.length) {
-                sendEvent("quotes", {
-                  ...res,
-                  provider: "Hybrid",
-                });
-              }
-            })
-            .catch(() => {});
-        };
-        pushSnapshot();
-
-        const snapMs = getIndianMarketStatus() === "LIVE" ? 1500 : 15000;
-        const intervalId = setInterval(() => {
-          pushSnapshot();
-        }, snapMs);
-        intervalId.unref?.();
-
-        cleanup = () => {
-          if (closed) return;
-          closed = true;
-          clearInterval(intervalId);
-        };
-
-        request.signal?.addEventListener?.(
-          "abort",
-          () => {
-            cleanup();
-            try {
-              controller.close();
-            } catch {
-              /* already closed */
-            }
-          },
-          { once: true },
-        );
-      },
-      cancel() {
-        cleanup();
-      },
-    });
-
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-cache, no-store, must-revalidate",
-        connection: "keep-alive",
-      },
-    });
-  }
   // ===== Live Sync Endpoints (Admin -> Website real-time propagation) =====
   if (is("GET", "/sync/version")) {
     return json({
@@ -3511,7 +3413,7 @@ async function route(request, path) {
           payout_cycle: cycle,
           payout_interval_days: int(
             snap.payout_interval_days,
-            cycle === "monthly" ? 15 : 8,
+            cycle === "monthly" ? 30 : 14,
           ),
           starting_capital: cap,
           balance: cap,
@@ -6033,7 +5935,7 @@ async function route(request, path) {
           product_type: PRODUCT_TYPES.INSTANT,
           drawdown_mode: ddMode,
           payout_cycle: cycle,
-          payout_interval_days: cycle === "monthly" ? 15 : 8,
+          payout_interval_days: cycle === "monthly" ? 30 : 14,
           starting_capital: cap,
           balance: cap,
           current_equity: cap,
@@ -8610,8 +8512,8 @@ async function route(request, path) {
 
   // ===== Orders / pricing =====
   const BUILTIN_COUPONS = {
-    FIRST10: {
-      code: "FIRST10",
+    INDI10: {
+      code: "INDI10",
       discount_percent: 10,
       active: true,
       once_per_trader: true,
@@ -8643,7 +8545,6 @@ async function route(request, path) {
     couponCode,
     referralCode,
     customerEmail = "",
-    strictCoupon = false,
   ) => {
     const base = num(plan.challenge_fee);
     let final = base;
@@ -8655,13 +8556,7 @@ async function route(request, path) {
       }
       const up = str(couponCode).trim().toUpperCase();
       const c = await lookupCouponDoc(up);
-      if (strictCoupon && !couponUsable(c)) {
-        fail(400, "Invalid or expired coupon code");
-      }
       const isOnceOk = await checkCouponOncePerTrader(c, customerEmail);
-      if (strictCoupon && !isOnceOk) {
-        fail(400, "You have already used this coupon code");
-      }
       if (couponUsable(c) && isOnceOk) {
         const discountableBase =
           plan.discountable_fee != null
@@ -8975,7 +8870,6 @@ async function route(request, path) {
       b.coupon_code,
       b.referral_code,
       cust.customer_email,
-      true,
     );
     const order = {
       id: uuid(),
@@ -9016,7 +8910,6 @@ async function route(request, path) {
       b.coupon_code,
       b.referral_code,
       cust.customer_email,
-      true,
     );
     const paise = Math.round(pr.final * 100);
     if (paise < 100) fail(400, "Amount too low for online payment");
@@ -9108,9 +9001,6 @@ async function route(request, path) {
         upi_link: resolvedUpiLink,
         upi_link_is_razorpay: upiLinkIsRazorpay,
         amount: pr.final,
-        base_amount: pr.base,
-        discount_amount: pr.discount,
-        coupon_code: pr.ccode,
         amount_paise: paise,
         payment_mode: "razorpay_qr",
         razorpay_configured: true,
@@ -9199,9 +9089,6 @@ async function route(request, path) {
       upi_id: upiId,
       upi_link: upiLink,
       amount: pr.final,
-      base_amount: pr.base,
-      discount_amount: pr.discount,
-      coupon_code: pr.ccode,
       amount_paise: paise,
       payment_mode: "upi_qr",
       razorpay_configured: razorpayConfigured,

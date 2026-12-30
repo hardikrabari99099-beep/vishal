@@ -192,15 +192,6 @@ export default function UserDashboardLayout() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!mobileOpen || typeof document === "undefined") return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [mobileOpen]);
-
   if (loading) {
     return (
       <div
@@ -291,8 +282,8 @@ export default function UserDashboardLayout() {
   };
 
   const SidebarContent = (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden">
-      <div className="shrink-0 px-4 pt-5 pb-4 border-b border-[var(--border)]">
+    <div className="flex flex-col h-full">
+      <div className="px-4 pt-5 pb-4 border-b border-[var(--border)]">
         <Link
           to="/"
           className="flex items-center gap-2.5"
@@ -305,7 +296,7 @@ export default function UserDashboardLayout() {
         </div>
       </div>
 
-      <nav className="flex-1 min-h-0 px-3 py-4 overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar space-y-5">
+      <nav className="flex-1 px-3 py-4 overflow-y-auto custom-scrollbar space-y-5">
         {SIDEBAR_GROUPS.map((grp) => (
           <div key={grp.group}>
             <div className="px-3 mb-1.5 text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--muted-2)]">
@@ -339,7 +330,7 @@ export default function UserDashboardLayout() {
         ))}
       </nav>
 
-      <div className="shrink-0 p-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] border-t border-[var(--border)] space-y-2.5">
+      <div className="p-3.5 border-t border-[var(--border)] space-y-2.5">
         <div className="flex items-center justify-between px-1 pb-1">
           <span className="text-[11px] font-medium text-[var(--muted)]">
             Theme
@@ -405,7 +396,7 @@ export default function UserDashboardLayout() {
   return (
     <div className="dash-shell min-h-screen bg-[var(--bg)] text-[var(--text)] flex flex-col md:flex-row">
       {/* Desktop Fixed Sidebar */}
-      <aside className="hidden md:flex md:flex-col w-[240px] shrink-0 border-r border-[var(--border)] bg-[var(--bg-1)] md:sticky md:top-0 md:h-[100dvh] min-h-0 overflow-hidden z-30">
+      <aside className="hidden md:flex md:flex-col w-[240px] shrink-0 border-r border-[var(--border)] bg-[var(--bg-1)] md:sticky md:top-0 md:h-screen z-30">
         {SidebarContent}
       </aside>
 
@@ -421,7 +412,7 @@ export default function UserDashboardLayout() {
             role="dialog"
             aria-modal="true"
             aria-label="Dashboard navigation"
-            className="relative w-[260px] max-w-[82vw] bg-[var(--bg-1)] border-r border-[var(--border)] h-[100dvh] max-h-[100dvh] min-h-0 overflow-hidden z-10 flex flex-col"
+            className="relative w-[260px] max-w-[82vw] bg-[var(--bg-1)] border-r border-[var(--border)] h-full z-10 flex flex-col"
           >
             <button
               type="button"

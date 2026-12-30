@@ -27,7 +27,7 @@ import {
 import { FirestoreErrorBoundary } from "../components/FirestoreErrorBoundary";
 
 const GOOGLE_FONTS_URL =
-  "https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap";
+  "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
 
 const GTM_ID = "GTM-56SNL4F8";
 const GTM_HEAD_SCRIPT = `(function(w,d,s,l,i){

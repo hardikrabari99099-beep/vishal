@@ -40,8 +40,6 @@ export const Header = () => {
 
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onPointerDown = (e) => {
       if (headerRef.current && !headerRef.current.contains(e.target)) {
         setOpen(false);
@@ -53,7 +51,6 @@ export const Header = () => {
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
@@ -144,10 +141,10 @@ export const Header = () => {
       className="site-header sticky top-0 z-50"
       data-testid="site-header"
     >
-      <div className="container-xl flex items-center justify-between gap-2 sm:gap-4 py-2.5 sm:py-3 md:py-3.5">
+      <div className="container-xl flex items-center justify-between gap-4 py-3 md:py-3.5">
         <Link
           to="/"
-          className="inline-flex items-center min-w-0 shrink-0 shared-brand-el"
+          className="flex items-center shrink-0 shared-brand-el"
           data-testid="logo-link"
         >
           <BrandLogo size="md" />
@@ -206,58 +203,51 @@ export const Header = () => {
         </button>
       </div>
       {open && (
-        <>
-          <div
-            className="lg:hidden fixed inset-x-0 top-full h-[100dvh] bg-black/55"
-            onClick={() => setOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            id="mobile-nav-drawer"
-            role="dialog"
-            aria-label="Mobile navigation"
-            className="lg:hidden absolute inset-x-0 top-full z-50 site-header-drawer border-t border-[var(--border)] shadow-2xl custom-scrollbar overflow-y-auto overscroll-contain touch-pan-y max-h-[calc(100dvh-64px)] tx-slide-y"
-          >
-            <div className="container-xl pt-3 pb-[calc(1.75rem+env(safe-area-inset-bottom,0px))] flex flex-col gap-1.5">
-              {links.map((l) => (
-                <Link
-                  key={l.to}
-                  to={l.to}
-                  onClick={() => setOpen(false)}
-                  className="py-2 text-[var(--muted)] hover:text-[var(--text)] transition-colors"
-                  data-testid={`mnav-${l.label.toLowerCase()}`}
-                >
-                  {l.label}
-                </Link>
-              ))}
-              {user ? (
-                <Link
-                  to={dashHref}
-                  onClick={() => setOpen(false)}
-                  className="btn-ghost px-5 py-2.5 rounded-full text-sm text-center mt-2 inline-flex items-center justify-center gap-2"
-                >
-                  <LayoutDashboard size={14} /> Dashboard
-                </Link>
-              ) : (
-                <Link
-                  to="/login"
-                  onClick={() => setOpen(false)}
-                  className="btn-ghost px-5 py-2.5 rounded-full text-sm text-center mt-2 inline-flex items-center justify-center gap-2"
-                >
-                  <User size={14} /> Sign in
-                </Link>
-              )}
+        <div
+          id="mobile-nav-drawer"
+          role="dialog"
+          aria-label="Mobile navigation"
+          className="lg:hidden site-header-drawer border-t border-[var(--border)] tx-slide-y"
+        >
+          <div className="container-xl py-3 flex flex-col gap-2">
+            {links.map((l) => (
               <Link
-                to={user ? "/challenges" : "/login?next=/challenges"}
+                key={l.to}
+                to={l.to}
                 onClick={() => setOpen(false)}
-                className="btn-amber px-5 py-2.5 rounded-full text-sm text-center mt-2"
-                data-testid="mobile-cta-start"
+                className="py-2 text-[var(--muted)] hover:text-[var(--text)] transition-colors"
+                data-testid={`mnav-${l.label.toLowerCase()}`}
               >
-                {settings.hero?.cta_primary || "Start Challenge"}
+                {l.label}
               </Link>
-            </div>
+            ))}
+            {user ? (
+              <Link
+                to={dashHref}
+                onClick={() => setOpen(false)}
+                className="btn-ghost px-5 py-2.5 rounded-full text-sm text-center mt-2 inline-flex items-center justify-center gap-2"
+              >
+                <LayoutDashboard size={14} /> Dashboard
+              </Link>
+            ) : (
+              <Link
+                to="/login"
+                onClick={() => setOpen(false)}
+                className="btn-ghost px-5 py-2.5 rounded-full text-sm text-center mt-2 inline-flex items-center justify-center gap-2"
+              >
+                <User size={14} /> Sign in
+              </Link>
+            )}
+            <Link
+              to={user ? "/challenges" : "/login?next=/challenges"}
+              onClick={() => setOpen(false)}
+              className="btn-amber px-5 py-2.5 rounded-full text-sm text-center mt-2"
+              data-testid="mobile-cta-start"
+            >
+              {settings.hero?.cta_primary || "Start Challenge"}
+            </Link>
           </div>
-        </>
+        </div>
       )}
     </header>
   );
