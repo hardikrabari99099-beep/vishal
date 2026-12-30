@@ -2257,6 +2257,177 @@ async function route(request, path) {
     const { MARKET_INSTRUMENTS } = await import("./market-data");
     return json(MARKET_INSTRUMENTS);
   }
+  if (is("GET", "/market/status")) {
+    const [{ getUpstoxFeedStatus }, { getIndianMarketStatus }] =
+      await Promise.all([import("./upstox-feed"), import("./market-data")]);
+    return json(
+      {
+        ...getUpstoxFeedStatus(),
+        marketStatus: getIndianMarketStatus(),
+      },
+      200,
+      { "cache-control": "no-store" },
+    );
+  }
+  if (is("GET", "/market/stream")) {
+    const [
+      { getQuotes, getIndianMarketStatus, resolveInstrument },
+      {
+        ensureUpstoxStreamer,
+        getUpstoxFeedStatus,
+        resolveUpstoxInstrumentKey,
+        subscribeUpstoxTicks,
+      },
+    ] = await Promise.all([import("./market-data"), import("./upstox-feed")]);
+    const raw = url.searchParams.get("symbols") || "NIFTY,BANKNIFTY,SENSEX";
+    const requestedSymbols = Array.from(
+      new Set(
+        raw
+          .split(",")
+          .map((s) => s.trim().toUpperCase())
+          .filter((s) => /^[A-Z0-9.&_-]{1,24}$/.test(s)),
+      ),
+    ).slice(0, 25);
+    const wantedSet = new Set(requestedSymbols);
+    const encoder = new TextEncoder();
+    let cleanup = () => {};
+
+    const stream = new ReadableStream({
+      start(controller) {
+        let closed = false;
+        let lastFlush = 0;
+        let pendingTimer = null;
+        const pendingTicks = new Map();
+
+        const sendEvent = (event, data) => {
+          if (closed) return;
+          try {
+            controller.enqueue(
+              encoder.encode(
+                `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
+              ),
+            );
+          } catch {
+            cleanup();
+          }
+        };
+
+        const flushTicks = () => {
+          pendingTimer = null;
+          if (closed || pendingTicks.size === 0) return;
+          lastFlush = Date.now();
+          const list = Array.from(pendingTicks.values());
+          pendingTicks.clear();
+          sendEvent("quotes", {
+            quotes: list,
+            marketStatus: getIndianMarketStatus(),
+            provider: getUpstoxFeedStatus().provider,
+            fetchedAt: new Date().toISOString(),
+          });
+        };
+
+        const unsubscribe = subscribeUpstoxTicks((tick) => {
+          if (closed || !wantedSet.has(tick.symbol)) return;
+          const inst = resolveInstrument(tick.symbol);
+          pendingTicks.set(tick.symbol, {
+            symbol: inst.symbol,
+            providerSymbol: inst.providerSymbol,
+            name: inst.name,
+            exchange: inst.exchange,
+            kind: inst.kind,
+            lot: inst.lot,
+            ltp: tick.ltp,
+            prevClose: tick.prevClose,
+            open: tick.open,
+            high: tick.high,
+            low: tick.low,
+            change: tick.change,
+            changePct: tick.changePct,
+            volume: tick.volume,
+            source: "Upstox",
+            marketStatus: getIndianMarketStatus(),
+            updatedAt: new Date(tick.ts).toISOString(),
+          });
+          const elapsed = Date.now() - lastFlush;
+          if (elapsed >= 120) {
+            flushTicks();
+          } else if (!pendingTimer) {
+            pendingTimer = setTimeout(flushTicks, 120 - elapsed);
+          }
+        });
+
+        // Push initial snapshot & ensure live Upstox WS subscriptions
+        Promise.all(
+          requestedSymbols.map((s) =>
+            resolveUpstoxInstrumentKey(resolveInstrument(s)).catch(() => null),
+          ),
+        )
+          .then((keys) => {
+            const validKeys = keys.filter(Boolean);
+            if (validKeys.length) void ensureUpstoxStreamer(validKeys);
+          })
+          .catch(() => {});
+
+        const pushSnapshot = () => {
+          if (closed) return;
+          getQuotes(requestedSymbols)
+            .then((res) => {
+              if (!closed && res?.quotes?.length) {
+                sendEvent("quotes", {
+                  ...res,
+                  provider: getUpstoxFeedStatus().provider,
+                });
+              }
+            })
+            .catch(() => {});
+        };
+        pushSnapshot();
+
+        const snapMs = getIndianMarketStatus() === "LIVE" ? 1500 : 15000;
+        const intervalId = setInterval(() => {
+          if (!getUpstoxFeedStatus().connected) {
+            pushSnapshot();
+          } else {
+            sendEvent("ping", { ts: Date.now() });
+          }
+        }, snapMs);
+        intervalId.unref?.();
+
+        cleanup = () => {
+          if (closed) return;
+          closed = true;
+          clearInterval(intervalId);
+          if (pendingTimer) clearTimeout(pendingTimer);
+          unsubscribe();
+        };
+
+        request.signal?.addEventListener?.(
+          "abort",
+          () => {
+            cleanup();
+            try {
+              controller.close();
+            } catch {
+              /* already closed */
+            }
+          },
+          { once: true },
+        );
+      },
+      cancel() {
+        cleanup();
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-store, must-revalidate",
+        connection: "keep-alive",
+      },
+    });
+  }
   // ===== Live Sync Endpoints (Admin -> Website real-time propagation) =====
   if (is("GET", "/sync/version")) {
     return json({
@@ -3274,31 +3445,41 @@ async function route(request, path) {
               : !["Failed", "Passed"].includes(str(acct.status)),
         };
       }
-      // one_step or one_step_funded
+      // one_step, one_step_funded, two_step, two_step_phase2, or two_step_funded
+      const isTwoStep =
+        pType === PRODUCT_TYPES.TWO_STEP ||
+        pType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
+        pType === PRODUCT_TYPES.TWO_STEP_FUNDED;
+      const isFundedStage =
+        pType === PRODUCT_TYPES.ONE_STEP_FUNDED ||
+        pType === PRODUCT_TYPES.TWO_STEP_FUNDED;
       const overallPct = num(
         acct.overall_loss_limit_pct,
-        num(acct.max_loss_limit, 6),
+        num(acct.max_loss_limit, isTwoStep ? 10 : 6),
       );
-      const dailyPct = num(acct.daily_loss_limit_pct, 3);
+      const dailyPct = num(acct.daily_loss_limit_pct, isTwoStep ? 5 : 3);
+      const defaultTarget =
+        pType === PRODUCT_TYPES.TWO_STEP
+          ? 8
+          : pType === PRODUCT_TYPES.TWO_STEP_PHASE2
+            ? 5
+            : 10;
       return {
         ...acct,
         product_type: pType,
-        profit_target_pct:
-          pType === PRODUCT_TYPES.ONE_STEP_FUNDED
-            ? 0
-            : num(acct.profit_target_pct, 10),
+        profit_target_pct: isFundedStage
+          ? 0
+          : num(acct.profit_target_pct, defaultTarget),
         daily_loss_limit_pct: dailyPct,
         max_loss_limit: overallPct,
         overall_loss_limit_pct: overallPct,
-        min_trading_days:
-          pType === PRODUCT_TYPES.ONE_STEP_FUNDED
-            ? 0
-            : int(acct.min_trading_days, 3),
+        min_trading_days: isFundedStage ? 0 : int(acct.min_trading_days, 3),
         total_trading_days: 0,
         no_time_limit: true,
         trades_per_day:
           acct.trades_per_day != null ? int(acct.trades_per_day) : 0,
-        profit_split: int(acct.profit_split, 80),
+        profit_split: int(acct.profit_split, isTwoStep ? 90 : 80),
+        option_selling_enabled: Boolean(acct.option_selling_enabled),
         trailing_drawdown_floor:
           acct.trailing_drawdown_floor != null
             ? num(acct.trailing_drawdown_floor)
@@ -3403,7 +3584,7 @@ async function route(request, path) {
           payout_cycle: cycle,
           payout_interval_days: int(
             snap.payout_interval_days,
-            cycle === "monthly" ? 30 : 14,
+            cycle === "monthly" ? 15 : 8,
           ),
           starting_capital: cap,
           balance: cap,
@@ -3501,6 +3682,78 @@ async function route(request, path) {
           status: "Active",
           trading_enabled: true,
           note: `1-Step Challenge (${targetPct}% target, ${minDays} min days, no time limit)`,
+          created_at: ts,
+          updated_at: now(),
+        },
+        er,
+      );
+    } else if (pType === PRODUCT_TYPES.TWO_STEP) {
+      const targetPct = num(
+        snap.phase1_profit_target_pct,
+        num(snap.profit_target_pct, 8),
+      );
+      const phase2TargetPct = num(snap.phase2_profit_target_pct, 5);
+      const dailyPct = num(snap.daily_loss_limit_pct, 5);
+      const overallPct = num(
+        snap.overall_loss_limit_pct,
+        num(snap.max_loss_limit, 10),
+      );
+      const minDays = int(snap.min_trading_days, 3);
+      const split = int(snap.profit_split, 90);
+      const optionSellingEnabled = Boolean(
+        order.option_selling_enabled || snap.option_selling_enabled,
+      );
+      created = mergeAccountWithRules(
+        {
+          id: `acct-${order.id}`,
+          order_id: order.id,
+          account_number: `IF-2P1-${String(order.id).slice(0, 6).toUpperCase()}`,
+          user_id: user.id,
+          user_email: email,
+          plan_id: order.plan_id,
+          plan_name:
+            order.plan_name ||
+            `2-Step Challenge ₹${cap.toLocaleString("en-IN")}`,
+          account_type: "Challenge",
+          product_type: PRODUCT_TYPES.TWO_STEP,
+          phase: 1,
+          starting_capital: cap,
+          balance: cap,
+          current_equity: cap,
+          open_pnl: 0,
+          available_margin: cap,
+          used_margin: 0,
+          realized_pnl: 0,
+          daily_starting_balance: cap,
+          current_trading_day: istDay,
+          daily_loss: 0,
+          daily_loss_floor: +(cap * (1 - dailyPct / 100)).toFixed(2),
+          overall_drawdown: 0,
+          highest_recorded_equity: cap,
+          eod_high_watermark: cap,
+          intraday_peak_equity: cap,
+          trailing_drawdown_floor: +(cap * (1 - overallPct / 100)).toFixed(2),
+          profit_target_pct: targetPct,
+          phase1_profit_target_pct: targetPct,
+          phase2_profit_target_pct: phase2TargetPct,
+          daily_loss_limit_pct: dailyPct,
+          overall_loss_limit_pct: overallPct,
+          max_loss_limit: overallPct,
+          min_trading_days: minDays,
+          total_trading_days: 0,
+          no_time_limit: true,
+          trades_per_day:
+            snap.trades_per_day != null ? int(snap.trades_per_day) : 0,
+          profit_split: split,
+          option_selling_enabled: optionSellingEnabled,
+          auto_activate_funded:
+            snap.auto_activate_funded !== undefined
+              ? Boolean(snap.auto_activate_funded)
+              : true,
+          breach_policy: str(snap.breach_policy || "close_all_and_fail"),
+          status: "Active",
+          trading_enabled: true,
+          note: `2-Step Challenge Phase 1 (${targetPct}% → ${phase2TargetPct}% target, ${minDays} min days, no time limit)${optionSellingEnabled ? " · Option Selling enabled" : ""}`,
           created_at: ts,
           updated_at: now(),
         },
@@ -5762,9 +6015,11 @@ async function route(request, path) {
     const reqProductType = str(
       b.product_type || order?.product_type || PRODUCT_TYPES.CLASSIC,
     ).trim();
-    const pType = [PRODUCT_TYPES.INSTANT, PRODUCT_TYPES.ONE_STEP].includes(
-      reqProductType,
-    )
+    const pType = [
+      PRODUCT_TYPES.INSTANT,
+      PRODUCT_TYPES.ONE_STEP,
+      PRODUCT_TYPES.TWO_STEP,
+    ].includes(reqProductType)
       ? reqProductType
       : PRODUCT_TYPES.CLASSIC;
 
@@ -5851,7 +6106,7 @@ async function route(request, path) {
           product_type: PRODUCT_TYPES.INSTANT,
           drawdown_mode: ddMode,
           payout_cycle: cycle,
-          payout_interval_days: cycle === "monthly" ? 30 : 14,
+          payout_interval_days: cycle === "monthly" ? 15 : 8,
           starting_capital: cap,
           balance: cap,
           current_equity: cap,
@@ -5988,6 +6243,130 @@ async function route(request, path) {
               ? int(b.trades_per_day)
               : int(r.trades_per_day, 0),
           profit_split: split,
+          auto_activate_funded:
+            b.auto_activate_funded !== undefined
+              ? Boolean(b.auto_activate_funded)
+              : true,
+          breach_policy: "close_all_and_fail",
+          automation_enabled: true,
+          automation_started_at: tsNow,
+          assigned_by: admin.email,
+          status: accountType === "Funded" ? "Funded" : "Active",
+          trading_enabled: true,
+          note,
+          created_at: tsNow,
+          updated_at: tsNow,
+        },
+        er,
+      );
+    } else if (pType === PRODUCT_TYPES.TWO_STEP) {
+      const cap =
+        num(b.starting_capital) ||
+        num(b.account_size) ||
+        num(order?.plan_account_size) ||
+        100000;
+      const resolved = resolveFundingProductSelection(fpCfg, {
+        product_type: PRODUCT_TYPES.TWO_STEP,
+        account_size: cap,
+        option_selling_addon: Boolean(
+          b.option_selling_enabled ?? order?.option_selling_enabled,
+        ),
+      });
+      const r = resolved.ok ? resolved.rules : fpCfg.two_step;
+      const targetPct = Math.max(
+        1,
+        num(
+          b.profit_target_pct,
+          num(r.phase1_profit_target_pct ?? r.profit_target_pct, 8),
+        ),
+      );
+      const phase2TargetPct = Math.max(
+        1,
+        num(b.phase2_profit_target_pct, num(r.phase2_profit_target_pct, 5)),
+      );
+      const dailyPct = Math.min(
+        25,
+        Math.max(
+          0.5,
+          num(b.daily_loss_limit_pct, num(r.daily_loss_limit_pct, 5)),
+        ),
+      );
+      const overallPct = Math.min(
+        50,
+        Math.max(
+          1,
+          num(
+            b.max_loss_limit ?? b.overall_loss_limit_pct,
+            num(r.overall_loss_limit_pct, 10),
+          ),
+        ),
+      );
+      const minDays = Math.max(
+        0,
+        int(b.min_trading_days, int(r.min_trading_days, 3)),
+      );
+      const split = Math.min(
+        95,
+        Math.max(50, int(b.profit_split, int(r.profit_split, 90))),
+      );
+      const accountType =
+        str(b.account_type) === "Funded" ? "Funded" : "Challenge";
+      const planName =
+        str(b.plan_name).trim() ||
+        (resolved.ok
+          ? resolved.plan_name
+          : `2-Step Challenge ₹${cap.toLocaleString("en-IN")}`);
+      const optionSellingEnabled = Boolean(
+        b.option_selling_enabled ?? order?.option_selling_enabled,
+      );
+      account = mergeAccountWithRules(
+        {
+          id: `acct-${uuid().slice(0, 8)}`,
+          order_id: order?.id || undefined,
+          account_number: `${accountType === "Funded" ? "IF-2F" : "IF-2P1"}-${Math.floor(1000 + Math.random() * 9000)}`,
+          user_id: trader.id,
+          user_email: email,
+          plan_id: resolved.ok
+            ? resolved.plan_id
+            : str(b.plan_id || order?.plan_id || ""),
+          plan_name: planName,
+          account_type: accountType,
+          product_type:
+            accountType === "Funded"
+              ? PRODUCT_TYPES.TWO_STEP_FUNDED
+              : PRODUCT_TYPES.TWO_STEP,
+          phase: accountType === "Funded" ? undefined : 1,
+          starting_capital: cap,
+          balance: cap,
+          current_equity: cap,
+          open_pnl: 0,
+          available_margin: cap,
+          used_margin: 0,
+          realized_pnl: 0,
+          daily_starting_balance: cap,
+          current_trading_day: istDay,
+          daily_loss: 0,
+          daily_loss_floor: +(cap * (1 - dailyPct / 100)).toFixed(2),
+          overall_drawdown: 0,
+          highest_recorded_equity: cap,
+          eod_high_watermark: cap,
+          intraday_peak_equity: cap,
+          trailing_drawdown_floor: +(cap * (1 - overallPct / 100)).toFixed(2),
+          profit_target_pct: accountType === "Funded" ? 0 : targetPct,
+          phase1_profit_target_pct: targetPct,
+          phase2_profit_target_pct: phase2TargetPct,
+          daily_loss_limit_pct: dailyPct,
+          overall_loss_limit_pct: overallPct,
+          max_loss_limit: overallPct,
+          min_trading_days: accountType === "Funded" ? 0 : minDays,
+          total_trading_days: 0,
+          no_time_limit: true,
+          trades_per_day:
+            b.trades_per_day != null
+              ? int(b.trades_per_day)
+              : int(r.trades_per_day, 0),
+          profit_split: split,
+          option_selling_enabled: optionSellingEnabled,
           auto_activate_funded:
             b.auto_activate_funded !== undefined
               ? Boolean(b.auto_activate_funded)
@@ -6388,8 +6767,13 @@ async function route(request, path) {
       if (getAccountProductType(upd) === PRODUCT_TYPES.INSTANT) {
         upd.trailing_drawdown_pct = nextMax;
       } else if (
-        getAccountProductType(upd) === PRODUCT_TYPES.ONE_STEP ||
-        getAccountProductType(upd) === PRODUCT_TYPES.ONE_STEP_FUNDED
+        [
+          PRODUCT_TYPES.ONE_STEP,
+          PRODUCT_TYPES.ONE_STEP_FUNDED,
+          PRODUCT_TYPES.TWO_STEP,
+          PRODUCT_TYPES.TWO_STEP_PHASE2,
+          PRODUCT_TYPES.TWO_STEP_FUNDED,
+        ].includes(getAccountProductType(upd))
       ) {
         upd.overall_loss_limit_pct = nextMax;
       }
@@ -8298,19 +8682,74 @@ async function route(request, path) {
   }
 
   // ===== Orders / pricing =====
-  const computePricing = async (plan, couponCode, referralCode) => {
+  const BUILTIN_COUPONS = {
+    FIRST10: {
+      code: "FIRST10",
+      discount_percent: 10,
+      active: true,
+      once_per_trader: true,
+      description: "10% off 2-Step Challenge (₹1L–₹10L) · once per trader",
+    },
+  };
+  const lookupCouponDoc = async (code) => {
+    const up = str(code).trim().toUpperCase();
+    const dbCoupon = await db.findOne("coupons", (x) => x.code === up);
+    if (dbCoupon) return dbCoupon;
+    return BUILTIN_COUPONS[up] || null;
+  };
+  const checkCouponOncePerTrader = async (c, customerEmail) => {
+    if (!c?.once_per_trader || !customerEmail) return true;
+    const em = str(customerEmail).trim().toLowerCase();
+    const usedOrder = await db.findOne(
+      "orders",
+      (o) =>
+        str(o.customer_email).toLowerCase() === em &&
+        str(o.coupon_code).toUpperCase() === str(c.code).toUpperCase() &&
+        !["failed", "cancelled", "refunded"].includes(
+          str(o.status).toLowerCase(),
+        ),
+    );
+    return !usedOrder;
+  };
+  const computePricing = async (
+    plan,
+    couponCode,
+    referralCode,
+    customerEmail = "",
+    strictCoupon = false,
+  ) => {
     const base = num(plan.challenge_fee);
     let final = base;
     let discount = 0;
     let ccode = null;
     if (couponCode) {
+      if (plan.coupon_eligible === false) {
+        fail(400, "Discount codes cannot be applied to the flat launch price.");
+      }
       const up = str(couponCode).trim().toUpperCase();
-      const c = await db.findOne("coupons", (x) => x.code === up);
-      if (couponUsable(c)) {
-        discount = Math.round(base * num(c.discount_percent)) / 100;
-        final = Math.max(0, Math.round((base - discount) * 100) / 100);
+      const c = await lookupCouponDoc(up);
+      if (strictCoupon && !couponUsable(c)) {
+        fail(400, "Invalid or expired coupon code");
+      }
+      const isOnceOk = await checkCouponOncePerTrader(c, customerEmail);
+      if (strictCoupon && !isOnceOk) {
+        fail(400, "You have already used this coupon code");
+      }
+      if (couponUsable(c) && isOnceOk) {
+        const discountableBase =
+          plan.discountable_fee != null
+            ? Math.max(0, num(plan.discountable_fee))
+            : base;
+        discount = Math.round(discountableBase * num(c.discount_percent)) / 100;
+        final = Math.max(0, Math.round(base - discount));
+        discount = Math.max(0, Math.round(base - final));
         ccode = up;
-        await db.put("coupons", { ...c, used_count: (c.used_count || 0) + 1 });
+        if (c.id) {
+          await db.put("coupons", {
+            ...c,
+            used_count: (c.used_count || 0) + 1,
+          });
+        }
       }
     }
     let rcode = null;
@@ -8362,6 +8801,10 @@ async function route(request, path) {
         ...current.one_step,
         ...(b.one_step || {}),
       },
+      two_step: {
+        ...current.two_step,
+        ...(b.two_step || {}),
+      },
       updated_at: now(),
     });
     await db.put("settings", merged);
@@ -8374,7 +8817,14 @@ async function route(request, path) {
     const oneStepConsistencyChanged =
       b.one_step &&
       Object.prototype.hasOwnProperty.call(b.one_step, "consistency_rule_pct");
-    if (instantConsistencyChanged || oneStepConsistencyChanged) {
+    const twoStepConsistencyChanged =
+      b.two_step &&
+      Object.prototype.hasOwnProperty.call(b.two_step, "consistency_rule_pct");
+    if (
+      instantConsistencyChanged ||
+      oneStepConsistencyChanged ||
+      twoStepConsistencyChanged
+    ) {
       const allAccts = await db.all("trader_accounts");
       for (const acct of allAccts) {
         if (
@@ -8398,6 +8848,17 @@ async function route(request, path) {
           await db.put("trader_accounts", {
             ...acct,
             consistency_rule_pct: merged.one_step.consistency_rule_pct,
+            updated_at: now(),
+          });
+        } else if (
+          twoStepConsistencyChanged &&
+          (pType === PRODUCT_TYPES.TWO_STEP ||
+            pType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
+            pType === PRODUCT_TYPES.TWO_STEP_FUNDED)
+        ) {
+          await db.put("trader_accounts", {
+            ...acct,
+            consistency_rule_pct: merged.two_step.consistency_rule_pct,
             updated_at: now(),
           });
         }
@@ -8496,13 +8957,18 @@ async function route(request, path) {
 
   const resolveOrderProduct = async (b) => {
     const pType = str(b.product_type).trim();
-    if (pType === PRODUCT_TYPES.INSTANT || pType === PRODUCT_TYPES.ONE_STEP) {
+    if (
+      pType === PRODUCT_TYPES.INSTANT ||
+      pType === PRODUCT_TYPES.ONE_STEP ||
+      pType === PRODUCT_TYPES.TWO_STEP
+    ) {
       const cfg = await getFundingProductsConfig();
       const sel = resolveFundingProductSelection(cfg, {
         product_type: pType,
         account_size: b.account_size,
         drawdown_mode: b.drawdown_mode,
         payout_cycle: b.payout_cycle,
+        option_selling_addon: Boolean(b.option_selling_addon),
       });
       if (!sel.ok) fail(400, sel.error);
       return {
@@ -8510,9 +8976,16 @@ async function route(request, path) {
         name: sel.plan_name,
         account_size: sel.account_size,
         challenge_fee: sel.challenge_fee,
+        discountable_fee:
+          sel.option_selling_addon_fee != null
+            ? Math.max(0, sel.challenge_fee - sel.option_selling_addon_fee)
+            : sel.challenge_fee,
+        coupon_eligible: sel.coupon_eligible !== false,
         product_type: sel.product_type,
         drawdown_mode: sel.drawdown_mode,
         payout_cycle: sel.payout_cycle,
+        option_selling_enabled: Boolean(sel.option_selling_enabled),
+        option_selling_addon_fee: num(sel.option_selling_addon_fee, 0),
         product_config_snapshot: sel.rules,
       };
     }
@@ -8570,7 +9043,13 @@ async function route(request, path) {
       }
     }
     const plan = await resolveOrderProduct(b);
-    const pr = await computePricing(plan, b.coupon_code, b.referral_code);
+    const pr = await computePricing(
+      plan,
+      b.coupon_code,
+      b.referral_code,
+      cust.customer_email,
+      true,
+    );
     const order = {
       id: uuid(),
       plan_id: plan.id,
@@ -8579,6 +9058,8 @@ async function route(request, path) {
       product_type: plan.product_type,
       drawdown_mode: plan.drawdown_mode,
       payout_cycle: plan.payout_cycle,
+      option_selling_enabled: Boolean(plan.option_selling_enabled),
+      option_selling_addon_fee: num(plan.option_selling_addon_fee, 0),
       product_config_snapshot: plan.product_config_snapshot,
       amount: pr.final,
       base_amount: pr.base,
@@ -8603,7 +9084,13 @@ async function route(request, path) {
       resolveOrderProduct(b),
       db.get("settings", "site"),
     ]);
-    const pr = await computePricing(plan, b.coupon_code, b.referral_code);
+    const pr = await computePricing(
+      plan,
+      b.coupon_code,
+      b.referral_code,
+      cust.customer_email,
+      true,
+    );
     const paise = Math.round(pr.final * 100);
     if (paise < 100) fail(400, "Amount too low for online payment");
     const orderId = uuid();
@@ -8663,6 +9150,8 @@ async function route(request, path) {
         product_type: plan.product_type,
         drawdown_mode: plan.drawdown_mode,
         payout_cycle: plan.payout_cycle,
+        option_selling_enabled: Boolean(plan.option_selling_enabled),
+        option_selling_addon_fee: num(plan.option_selling_addon_fee, 0),
         product_config_snapshot: plan.product_config_snapshot,
         amount: pr.final,
         base_amount: pr.base,
@@ -8692,6 +9181,9 @@ async function route(request, path) {
         upi_link: resolvedUpiLink,
         upi_link_is_razorpay: upiLinkIsRazorpay,
         amount: pr.final,
+        base_amount: pr.base,
+        discount_amount: pr.discount,
+        coupon_code: pr.ccode,
         amount_paise: paise,
         payment_mode: "razorpay_qr",
         razorpay_configured: true,
@@ -8780,6 +9272,9 @@ async function route(request, path) {
       upi_id: upiId,
       upi_link: upiLink,
       amount: pr.final,
+      base_amount: pr.base,
+      discount_amount: pr.discount,
+      coupon_code: pr.ccode,
       amount_paise: paise,
       payment_mode: "upi_qr",
       razorpay_configured: razorpayConfigured,
@@ -9014,7 +9509,12 @@ async function route(request, path) {
           ccode: existingOrder.coupon_code,
           rcode: existingOrder.referral_code,
         }
-      : await computePricing(plan, b.coupon_code, b.referral_code);
+      : await computePricing(
+          plan,
+          b.coupon_code,
+          b.referral_code,
+          cust.customer_email,
+        );
 
     const paise = Math.round(pr.final * 100);
     if (paise < 100) fail(400, "Amount too low for online payment");
@@ -9075,6 +9575,8 @@ async function route(request, path) {
           product_type: plan.product_type,
           drawdown_mode: plan.drawdown_mode,
           payout_cycle: plan.payout_cycle,
+          option_selling_enabled: Boolean(plan.option_selling_enabled),
+          option_selling_addon_fee: num(plan.option_selling_addon_fee, 0),
           product_config_snapshot: plan.product_config_snapshot,
           amount: pr.final,
           base_amount: pr.base,
@@ -10064,8 +10566,11 @@ async function route(request, path) {
   }
   if (is("POST", "/coupons/validate")) {
     const b = await body();
+    if (b.coupon_eligible === false) {
+      fail(400, "Discount codes cannot be applied to the flat launch price.");
+    }
     const code = str(b.code).trim().toUpperCase();
-    const c = await db.findOne("coupons", (x) => x.code === code);
+    const c = await lookupCouponDoc(code);
     if (!c || c.active === false) fail(404, "Invalid or inactive coupon");
     if (
       c.max_uses !== null &&
@@ -10078,13 +10583,23 @@ async function route(request, path) {
       if (!isNaN(exp.getTime()) && exp < new Date())
         fail(400, "Coupon has expired");
     }
+    if (b.customer_email) {
+      const onceOk = await checkCouponOncePerTrader(c, b.customer_email);
+      if (!onceOk) {
+        fail(400, "This coupon code can only be used once per trader.");
+      }
+    }
     const amount = num(b.amount);
-    const discount = Math.round(amount * num(c.discount_percent)) / 100;
+    const discountable =
+      b.discountable_amount != null
+        ? Math.max(0, num(b.discountable_amount))
+        : amount;
+    const discount = Math.round(discountable * num(c.discount_percent)) / 100;
     return json({
       code,
       discount_percent: c.discount_percent,
       discount_amount: discount,
-      final_amount: Math.max(0, Math.round((amount - discount) * 100) / 100),
+      final_amount: Math.max(0, Math.round(amount - discount)),
       description: c.description || "",
     });
   }

@@ -14,6 +14,8 @@ import { useAuth } from "../context/AuthContext";
 import { useSettings } from "../context/SettingsContext";
 
 const STORAGE_KEY = "if_support_chat_session_v2";
+const SUPPORT_WHATSAPP_URL =
+  "https://wa.me/919726136003?text=Hi%20IndiFunded%20Team%2C%20I%E2%80%99m%20interested%20in%20your%20funded%20trading%20program.%20I%E2%80%99d%20like%20to%20know%20more%20about%20the%20plans%2C%20rules%20and%20how%20to%20get%20started.";
 
 function formatClockTime(date = new Date()) {
   try {
@@ -135,7 +137,17 @@ export default function SupportChatWidget() {
     } catch {
       // ignore storage quota errors
     }
-  }, [hydrated, started, email, name, phone, messages, mode, handoffType, ticketId]);
+  }, [
+    hydrated,
+    started,
+    email,
+    name,
+    phone,
+    messages,
+    mode,
+    handoffType,
+    ticketId,
+  ]);
 
   // Auto-scroll to latest message
   useEffect(() => {
@@ -223,8 +235,7 @@ export default function SupportChatWidget() {
             mode,
             request_type: handoffType || "person",
             ticket_id: ticketId || undefined,
-            page_url:
-              typeof window !== "undefined" ? window.location.href : "",
+            page_url: typeof window !== "undefined" ? window.location.href : "",
             history: messages.slice(-8).map((m) => ({
               role: m.role,
               text: m.text,
@@ -470,10 +481,7 @@ export default function SupportChatWidget() {
   const initials = getInitials(name, email);
 
   const widgetContent = (
-    <div
-      className="support-chat-root"
-      data-testid="support-chat-widget"
-    >
+    <div className="support-chat-root" data-testid="support-chat-widget">
       {open ? (
         <div className="support-chat-panel rounded-2xl border border-[var(--border-hi)] bg-[var(--bg-1)] text-[var(--text)] shadow-2xl flex flex-col overflow-hidden animate-fade-in">
           {/* Header */}
@@ -567,12 +575,24 @@ export default function SupportChatWidget() {
                 </p>
               </div>
 
-              <button
-                type="submit"
-                className="mt-5 w-full rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hi)] text-white font-semibold text-sm py-3 px-4 transition-colors shadow-lg"
-              >
-                Start chat
-              </button>
+              <div className="mt-5 space-y-2.5">
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hi)] text-white font-semibold text-sm py-3 px-4 transition-colors shadow-lg cursor-pointer"
+                >
+                  Start chat
+                </button>
+                <a
+                  href={SUPPORT_WHATSAPP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="chat-whatsapp-btn"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#25D366]/50 bg-[#25D366]/12 hover:bg-[#25D366]/22 text-[#34d399] font-semibold text-sm py-2.5 px-4 transition-colors"
+                >
+                  <MessageCircle size={15} className="shrink-0" />
+                  Connect on WhatsApp
+                </a>
+              </div>
             </form>
           ) : (
             /* Active chat view */
@@ -582,10 +602,7 @@ export default function SupportChatWidget() {
                   const isUser = m.role === "user";
                   if (isUser) {
                     return (
-                      <div
-                        key={m.id}
-                        className="flex flex-col items-end gap-1"
-                      >
+                      <div key={m.id} className="flex flex-col items-end gap-1">
                         <div className="flex items-end gap-2 max-w-[85%]">
                           <div className="rounded-2xl rounded-br-md bg-[var(--accent)] text-white px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words shadow-sm">
                             {m.text}
@@ -604,10 +621,7 @@ export default function SupportChatWidget() {
                     );
                   }
                   return (
-                    <div
-                      key={m.id}
-                      className="flex flex-col items-start gap-1"
-                    >
+                    <div key={m.id} className="flex flex-col items-start gap-1">
                       <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-[var(--border)] bg-[var(--bg-2)] text-[var(--text)] px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap break-words">
                         {m.text}
                       </div>
@@ -711,6 +725,15 @@ export default function SupportChatWidget() {
                         </button>
                       </>
                     )}
+                    <a
+                      href={SUPPORT_WHATSAPP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="chat-whatsapp-link"
+                      className="inline-flex items-center gap-1 text-[#34d399] hover:underline font-medium"
+                    >
+                      <MessageCircle size={12} /> Connect on WhatsApp
+                    </a>
                   </div>
 
                   <button

@@ -31,6 +31,18 @@ const TRACKS = {
     consistencyCapPct: 45,
     note: "10% profit target · 3% daily loss · 6% max overall loss · min 3 trading days · 80% split.",
   },
+  two_step: {
+    id: "two_step",
+    label: "2-Step Challenge",
+    targetPct: 8,
+    dailyDdPct: 5,
+    maxDdPct: 10,
+    bufferPct: 0,
+    minDays: 3,
+    defaultSplit: 90,
+    consistencyCapPct: 100,
+    note: "Phase 1: 8% target (Phase 2: 5%) · 5% max daily loss · 10% max drawdown · min 3 trading days · up to 90% split.",
+  },
   instant: {
     id: "instant",
     label: "Instant Funding",
@@ -99,7 +111,8 @@ export default function DrawdownSimulator() {
     api
       .get("/funding-products")
       .then((r) => {
-        if (alive && r.data) setFpConfig(normalizeFundingProductsConfig(r.data));
+        if (alive && r.data)
+          setFpConfig(normalizeFundingProductsConfig(r.data));
       })
       .catch(() => {});
     return () => {
@@ -119,13 +132,43 @@ export default function DrawdownSimulator() {
     if (trackId === "one_step") {
       return {
         ...base,
-        targetPct: Number(fpConfig.one_step?.profit_target_pct ?? base.targetPct),
-        dailyDdPct: Number(fpConfig.one_step?.daily_loss_limit_pct ?? base.dailyDdPct),
-        maxDdPct: Number(fpConfig.one_step?.overall_loss_limit_pct ?? base.maxDdPct),
+        targetPct: Number(
+          fpConfig.one_step?.profit_target_pct ?? base.targetPct,
+        ),
+        dailyDdPct: Number(
+          fpConfig.one_step?.daily_loss_limit_pct ?? base.dailyDdPct,
+        ),
+        maxDdPct: Number(
+          fpConfig.one_step?.overall_loss_limit_pct ?? base.maxDdPct,
+        ),
         minDays: Number(fpConfig.one_step?.min_trading_days ?? base.minDays),
-        defaultSplit: Number(fpConfig.one_step?.profit_split ?? base.defaultSplit),
+        defaultSplit: Number(
+          fpConfig.one_step?.profit_split ?? base.defaultSplit,
+        ),
         consistencyCapPct: normalizeConsistencyRulePct(
           fpConfig.one_step?.consistency_rule_pct,
+          100,
+        ),
+      };
+    }
+    if (trackId === "two_step") {
+      return {
+        ...base,
+        targetPct: Number(
+          fpConfig.two_step?.phase1_profit_target_pct ?? base.targetPct,
+        ),
+        dailyDdPct: Number(
+          fpConfig.two_step?.daily_loss_limit_pct ?? base.dailyDdPct,
+        ),
+        maxDdPct: Number(
+          fpConfig.two_step?.overall_loss_limit_pct ?? base.maxDdPct,
+        ),
+        minDays: Number(fpConfig.two_step?.min_trading_days ?? base.minDays),
+        defaultSplit: Number(
+          fpConfig.two_step?.profit_split ?? base.defaultSplit,
+        ),
+        consistencyCapPct: normalizeConsistencyRulePct(
+          fpConfig.two_step?.consistency_rule_pct,
           100,
         ),
       };
@@ -133,9 +176,15 @@ export default function DrawdownSimulator() {
     if (trackId === "instant") {
       return {
         ...base,
-        dailyDdPct: Number(fpConfig.instant_funding?.daily_loss_limit_pct ?? base.dailyDdPct),
-        maxDdPct: Number(fpConfig.instant_funding?.trailing_drawdown_pct ?? base.maxDdPct),
-        bufferPct: Number(fpConfig.instant_funding?.buffer_pct ?? base.bufferPct),
+        dailyDdPct: Number(
+          fpConfig.instant_funding?.daily_loss_limit_pct ?? base.dailyDdPct,
+        ),
+        maxDdPct: Number(
+          fpConfig.instant_funding?.trailing_drawdown_pct ?? base.maxDdPct,
+        ),
+        bufferPct: Number(
+          fpConfig.instant_funding?.buffer_pct ?? base.bufferPct,
+        ),
         consistencyCapPct: normalizeConsistencyRulePct(
           fpConfig.instant_funding?.consistency_rule_pct,
           100,
@@ -144,8 +193,12 @@ export default function DrawdownSimulator() {
     }
     return {
       ...base,
-      maxDdPct: Number(settings.evaluation_risk?.max_loss_limit ?? base.maxDdPct),
-      defaultSplit: Number(settings.evaluation_risk?.profit_split ?? base.defaultSplit),
+      maxDdPct: Number(
+        settings.evaluation_risk?.max_loss_limit ?? base.maxDdPct,
+      ),
+      defaultSplit: Number(
+        settings.evaluation_risk?.profit_split ?? base.defaultSplit,
+      ),
       consistencyCapPct: normalizeConsistencyRulePct(
         settings.evaluation_risk?.consistency_rule_pct,
         100,
@@ -156,8 +209,14 @@ export default function DrawdownSimulator() {
   const profitSplit =
     trackId === "instant"
       ? payoutCycle === "monthly"
-        ? Number(fpConfig.instant_funding?.payout_cycles?.monthly?.profit_split ?? 90)
-        : Number(fpConfig.instant_funding?.payout_cycles?.biweekly?.profit_split ?? 80)
+        ? Number(
+            fpConfig.instant_funding?.payout_cycles?.monthly?.profit_split ??
+              90,
+          )
+        : Number(
+            fpConfig.instant_funding?.payout_cycles?.biweekly?.profit_split ??
+              80,
+          )
       : track.defaultSplit;
 
   const handleSizeChange = (nextSize) => {
@@ -190,7 +249,10 @@ export default function DrawdownSimulator() {
     if (days.length >= 15) return;
     setDays((prev) => [
       ...prev,
-      { id: `day-${Date.now()}-${prev.length + 1}`, pnl: Math.round(accountSize * 0.015) },
+      {
+        id: `day-${Date.now()}-${prev.length + 1}`,
+        pnl: Math.round(accountSize * 0.015),
+      },
     ]);
   };
 
@@ -201,12 +263,18 @@ export default function DrawdownSimulator() {
 
   const sim = useMemo(() => {
     const dailyLimit =
-      track.dailyDdPct > 0 ? Math.round((accountSize * track.dailyDdPct) / 100) : 0;
+      track.dailyDdPct > 0
+        ? Math.round((accountSize * track.dailyDdPct) / 100)
+        : 0;
     const maxDdLimit = Math.round((accountSize * track.maxDdPct) / 100);
     const targetAmount =
-      track.targetPct > 0 ? Math.round((accountSize * track.targetPct) / 100) : 0;
+      track.targetPct > 0
+        ? Math.round((accountSize * track.targetPct) / 100)
+        : 0;
     const bufferAmount =
-      track.bufferPct > 0 ? Math.round((accountSize * track.bufferPct) / 100) : 0;
+      track.bufferPct > 0
+        ? Math.round((accountSize * track.bufferPct) / 100)
+        : 0;
 
     let equity = accountSize;
     let peakEquity = accountSize;
@@ -496,7 +564,9 @@ export default function DrawdownSimulator() {
               {days.map((d, idx) => {
                 const pnl = Number(d.pnl) || 0;
                 const isDayBreach =
-                  sim.dailyLimit > 0 && pnl < 0 && Math.abs(pnl) > sim.dailyLimit;
+                  sim.dailyLimit > 0 &&
+                  pnl < 0 &&
+                  Math.abs(pnl) > sim.dailyLimit;
                 const barWidth = Math.min(
                   100,
                   Math.round((Math.abs(pnl) / sim.maxBarAbs) * 100),
@@ -527,7 +597,9 @@ export default function DrawdownSimulator() {
                       <div className="flex-1 h-2 rounded-full bg-[var(--bg-1)] overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${
-                            pnl >= 0 ? "bg-[var(--emerald)]" : "bg-[var(--rose)]"
+                            pnl >= 0
+                              ? "bg-[var(--emerald)]"
+                              : "bg-[var(--rose)]"
                           }`}
                           style={{ width: `${barWidth}%` }}
                         />
@@ -579,7 +651,9 @@ export default function DrawdownSimulator() {
           {/* Right: Live Rule Checks & Payout Result */}
           <div className="lg:col-span-6 space-y-5">
             {/* Verdict Banner */}
-            <div className={`rounded-xl border p-4 flex items-start gap-3 ${statusTone}`}>
+            <div
+              className={`rounded-xl border p-4 flex items-start gap-3 ${statusTone}`}
+            >
               {sim.anyBreached ? (
                 <XCircle size={20} className="shrink-0 mt-0.5" />
               ) : sim.eligible ? (
@@ -716,7 +790,8 @@ export default function DrawdownSimulator() {
                   </span>
                 </div>
                 <div className="text-[11px] text-[var(--muted-2)]">
-                  Active days: {sim.activeDays}/{track.minDays} min · Net P&amp;L:{" "}
+                  Active days: {sim.activeDays}/{track.minDays} min · Net
+                  P&amp;L:{" "}
                   <span
                     className={`font-mono ${
                       sim.netProfit >= 0
@@ -759,8 +834,14 @@ export default function DrawdownSimulator() {
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[var(--border)]">
               <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                <ShieldCheck size={15} className="text-[var(--emerald)] shrink-0" />
-                <span>Every rule above matches our published Funded Trader Agreement.</span>
+                <ShieldCheck
+                  size={15}
+                  className="text-[var(--emerald)] shrink-0"
+                />
+                <span>
+                  Every rule above matches our published Funded Trader
+                  Agreement.
+                </span>
               </div>
               <Link
                 to="/challenges"

@@ -158,7 +158,9 @@ export function AdminDashboard() {
   const [statsAuthError, setStatsAuthError] = useState(false);
 
   const applyGoogleAccessState = (raw) => {
-    const allowed = Array.isArray(raw?.allowed_emails) ? raw.allowed_emails : [];
+    const allowed = Array.isArray(raw?.allowed_emails)
+      ? raw.allowed_emails
+      : [];
     const allowAny = Boolean(raw?.allow_any_google_admin);
     const bootstrapped = Array.isArray(raw?.bootstrapped_emails)
       ? raw.bootstrapped_emails
@@ -220,7 +222,8 @@ export function AdminDashboard() {
       email: "",
       totalRecords: 0,
       counts: {},
-      error: err instanceof Error ? err.message : "Could not read Cloud database",
+      error:
+        err instanceof Error ? err.message : "Could not read Cloud database",
     }));
 
     if (Array.isArray(diagRes?.data?.recent_errors)) {
@@ -286,7 +289,9 @@ export function AdminDashboard() {
 
   const addAuthorizedGoogleEmail = async (e) => {
     if (e?.preventDefault) e.preventDefault();
-    const clean = String(newGoogleEmail || "").trim().toLowerCase();
+    const clean = String(newGoogleEmail || "")
+      .trim()
+      .toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
       toast.error("Enter a valid Google email address");
       return;
@@ -430,9 +435,7 @@ export function AdminDashboard() {
       to: "/admin/orders",
       icon: <ShoppingBag />,
       sub:
-        s && s.pending_orders > 0
-          ? `${s.pending_orders} pending`
-          : undefined,
+        s && s.pending_orders > 0 ? `${s.pending_orders} pending` : undefined,
     },
   ];
   const secondaryItems = [
@@ -457,9 +460,7 @@ export function AdminDashboard() {
       to: "/admin/payouts",
       icon: <Wallet />,
       sub:
-        s && s.pending_payouts > 0
-          ? `${s.pending_payouts} pending`
-          : undefined,
+        s && s.pending_payouts > 0 ? `${s.pending_payouts} pending` : undefined,
     },
     {
       k: "certificates",
@@ -495,7 +496,10 @@ export function AdminDashboard() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="chip mb-4">Overview</div>
-          <h1 className="font-display text-4xl" data-testid="admin-dashboard-title">
+          <h1
+            className="font-display text-4xl"
+            data-testid="admin-dashboard-title"
+          >
             Dashboard
           </h1>
         </div>
@@ -563,10 +567,12 @@ export function AdminDashboard() {
               Cloud Backup Ready
             </div>
             <div className="font-display text-lg mt-1 text-white">
-              {cloudInfo.totalRecords} saved records found in Google Cloud Firestore
+              {cloudInfo.totalRecords} saved records found in Google Cloud
+              Firestore
             </div>
             <div className="text-xs text-[var(--muted)] mt-0.5">
-              Restore your orders, leads, users, payouts, and site settings into the active session.
+              Restore your orders, leads, users, payouts, and site settings into
+              the active session.
             </div>
           </div>
           <button
@@ -591,10 +597,20 @@ export function AdminDashboard() {
           data-testid="admin-storage-notice"
         >
           <div className="flex items-start gap-3 text-xs text-[var(--muted)]">
-            <Database size={16} className="text-[var(--accent)] shrink-0 mt-0.5" />
+            <Database
+              size={16}
+              className="text-[var(--accent)] shrink-0 mt-0.5"
+            />
             <div>
-              <strong className="text-white">Preview / Local Storage Mode:</strong>{" "}
-              Orders, leads, and payout requests show <span className="font-mono text-white">0</span> until new transactions arrive, a persistent database (<span className="font-mono">SUPABASE_URL</span> / <span className="font-mono">DATABASE_URL</span>) is configured, or you restore a Google Cloud backup below.
+              <strong className="text-white">
+                Preview / Local Storage Mode:
+              </strong>{" "}
+              Orders, leads, and payout requests show{" "}
+              <span className="font-mono text-white">0</span> until new
+              transactions arrive, a persistent database (
+              <span className="font-mono">SUPABASE_URL</span> /{" "}
+              <span className="font-mono">DATABASE_URL</span>) is configured, or
+              you restore a Google Cloud backup below.
             </div>
           </div>
         </div>
@@ -843,7 +859,8 @@ export function AdminDashboard() {
                 Google Account Admin Access
               </div>
               <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                Allow specific Google emails or any verified Google sign-in to access the Admin panel.
+                Allow specific Google emails or any verified Google sign-in to
+                access the Admin panel.
               </div>
             </div>
             <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer select-none">
@@ -912,7 +929,8 @@ export function AdminDashboard() {
         >
           <div className="flex items-center justify-between gap-3 mb-3">
             <div className="text-xs font-mono uppercase tracking-wider text-rose-300 flex items-center gap-2">
-              <Activity size={14} /> Captured Server Error Logs ({recentErrors.length})
+              <Activity size={14} /> Captured Server Error Logs (
+              {recentErrors.length})
             </div>
             <button
               type="button"
@@ -934,7 +952,9 @@ export function AdminDashboard() {
                   </span>
                   <span className="text-[var(--muted)]">{err.timestamp}</span>
                 </div>
-                <div className="text-white/90 mt-1 break-all">{err.message}</div>
+                <div className="text-white/90 mt-1 break-all">
+                  {err.message}
+                </div>
               </div>
             ))}
           </div>
@@ -1280,7 +1300,10 @@ export function AdminBlogs() {
       .then((r) => setBlogs(r.data || []))
       .catch((e) =>
         toast.error(
-          formatApiError(e?.response?.data?.detail, "Could not load blog posts"),
+          formatApiError(
+            e?.response?.data?.detail,
+            "Could not load blog posts",
+          ),
         ),
       );
   useEffect(() => {
@@ -2925,9 +2948,11 @@ export function AdminOrders() {
   }, []);
 
   const openAssignModal = (o) => {
-    const pType = [PRODUCT_TYPES.INSTANT, PRODUCT_TYPES.ONE_STEP].includes(
-      o.product_type,
-    )
+    const pType = [
+      PRODUCT_TYPES.INSTANT,
+      PRODUCT_TYPES.ONE_STEP,
+      PRODUCT_TYPES.TWO_STEP,
+    ].includes(o.product_type)
       ? o.product_type
       : PRODUCT_TYPES.CLASSIC;
     const matchedPlan =
@@ -2997,6 +3022,42 @@ export function AdminOrders() {
         auto_activate_funded: true,
         note: "",
       });
+    } else if (pType === PRODUCT_TYPES.TWO_STEP) {
+      const cfg = fpConfig.two_step;
+      setAssignForm({
+        product_type: PRODUCT_TYPES.TWO_STEP,
+        plan_id: o.plan_id || "",
+        plan_name:
+          o.plan_name ||
+          `2-Step Challenge ₹${Number(o.plan_account_size || 100000).toLocaleString("en-IN")}`,
+        account_type: "Challenge",
+        starting_capital: Number(o.plan_account_size || 100000),
+        drawdown_mode: "fixed",
+        payout_cycle: "standard",
+        profit_target_pct: Number(
+          snap.phase1_profit_target_pct ??
+            snap.profit_target_pct ??
+            cfg.phase1_profit_target_pct ??
+            8,
+        ),
+        daily_loss_limit_pct: Number(
+          snap.daily_loss_limit_pct ?? cfg.daily_loss_limit_pct ?? 5,
+        ),
+        max_loss_limit: Number(
+          snap.overall_loss_limit_pct ?? cfg.overall_loss_limit_pct ?? 10,
+        ),
+        min_trading_days: Number(
+          snap.min_trading_days ?? cfg.min_trading_days ?? 3,
+        ),
+        total_trading_days: 0,
+        trades_per_day: Number(snap.trades_per_day ?? cfg.trades_per_day ?? 0),
+        profit_split: Number(snap.profit_split ?? cfg.profit_split ?? 90),
+        auto_activate_funded: true,
+        option_selling_enabled: Boolean(
+          o.option_selling_enabled || snap.option_selling_enabled,
+        ),
+        note: "",
+      });
     } else {
       setAssignForm({
         product_type: PRODUCT_TYPES.CLASSIC,
@@ -3060,6 +3121,25 @@ export function AdminOrders() {
         total_trading_days: 0,
         trades_per_day: Number(cfg.trades_per_day ?? 0),
         profit_split: Number(cfg.profit_split ?? 80),
+      }));
+    } else if (nextType === PRODUCT_TYPES.TWO_STEP) {
+      const cfg = fpConfig.two_step;
+      const tiers = cfg.tiers.filter((t) => t.enabled);
+      const cap = tiers[0]?.size || 50000;
+      setAssignForm((f) => ({
+        ...f,
+        product_type: PRODUCT_TYPES.TWO_STEP,
+        account_type: "Challenge",
+        plan_id: "",
+        plan_name: `2-Step Challenge ₹${cap.toLocaleString("en-IN")}`,
+        starting_capital: cap,
+        profit_target_pct: Number(cfg.phase1_profit_target_pct ?? 8),
+        daily_loss_limit_pct: Number(cfg.daily_loss_limit_pct ?? 5),
+        max_loss_limit: Number(cfg.overall_loss_limit_pct ?? 10),
+        min_trading_days: Number(cfg.min_trading_days ?? 3),
+        total_trading_days: 0,
+        trades_per_day: Number(cfg.trades_per_day ?? 0),
+        profit_split: Number(cfg.profit_split ?? 90),
       }));
     } else {
       const firstPlan = plans[0];
@@ -3344,6 +3424,7 @@ export function AdminOrders() {
                       label: "IndiFunded Challenge",
                     },
                     { id: PRODUCT_TYPES.ONE_STEP, label: "1-Step Challenge" },
+                    { id: PRODUCT_TYPES.TWO_STEP, label: "2-Step Challenge" },
                     { id: PRODUCT_TYPES.INSTANT, label: "Instant Funding" },
                   ].map((opt) => (
                     <button
@@ -6244,6 +6325,10 @@ export function AdminUsers() {
                           id: PRODUCT_TYPES.ONE_STEP,
                           label: "1-Step Challenge",
                         },
+                        {
+                          id: PRODUCT_TYPES.TWO_STEP,
+                          label: "2-Step Challenge",
+                        },
                         { id: PRODUCT_TYPES.INSTANT, label: "Instant Funding" },
                       ].map((pt) => (
                         <button
@@ -6282,6 +6367,22 @@ export function AdminUsers() {
                                 total_trading_days: 0,
                                 trades_per_day: 0,
                                 profit_split: 80,
+                              });
+                            } else if (pt.id === PRODUCT_TYPES.TWO_STEP) {
+                              setAcctForm({
+                                ...acctForm,
+                                product_type: PRODUCT_TYPES.TWO_STEP,
+                                account_type: "Challenge",
+                                plan_id: "",
+                                plan_name: "2-Step Challenge",
+                                starting_capital: 50000,
+                                profit_target_pct: 8,
+                                daily_loss_limit_pct: 5,
+                                max_loss_limit: 10,
+                                min_trading_days: 3,
+                                total_trading_days: 0,
+                                trades_per_day: 0,
+                                profit_split: 90,
                               });
                             } else {
                               const p0 = classicPlans[0];

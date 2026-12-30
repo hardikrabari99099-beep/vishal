@@ -47,13 +47,15 @@ export default function Challenges() {
   const [fundingCfg, setFundingCfg] = useState(() =>
     normalizeFundingProductsConfig(DEFAULT_FUNDING_PRODUCTS),
   );
-  const [programFilter, setProgramFilter] = useState("all"); // all | classic | instant_one_step | instant | one_step
+  const [programFilter, setProgramFilter] = useState("all"); // all | classic | two_step | instant_one_step | instant | one_step
   const [subType, setSubType] = useState("both"); // both | instant | one_step
 
   // Instant Funding configurator state
   const [instSize, setInstSize] = useState(100000);
   const [instMode, setInstMode] = useState("intraday");
   const [instCycle, setInstCycle] = useState("biweekly");
+  const [openFaqIdx, setOpenFaqIdx] = useState(0);
+  const [buyOptionSelling, setBuyOptionSelling] = useState(false);
 
   const [buying, setBuying] = useState(null);
   const [step, setStep] = useState(1); // 1: details, 2: razorpay QR, 3: success
@@ -82,7 +84,12 @@ export default function Challenges() {
     const ref = searchParams.get("ref");
     if (ref) setForm((prev) => ({ ...prev, referral_code: ref.toUpperCase() }));
     const prog = searchParams.get("program");
-    if (prog === "classic" || prog === "all" || prog === "instant_one_step") {
+    if (
+      prog === "classic" ||
+      prog === "all" ||
+      prog === "two_step" ||
+      prog === "instant_one_step"
+    ) {
       setProgramFilter(prog);
       setSubType("both");
     } else if (prog === "instant" || prog === "one_step") {
@@ -94,7 +101,7 @@ export default function Challenges() {
   useSEO({
     title: "Trading Challenges & Instant Funding India | IndiFunded",
     description:
-      "Compare IndiFunded NIFTY and BANK NIFTY trading challenges (70% split), Instant Funding, and 1-Step funded accounts up to ₹10,00,000 with one-time INR fees.",
+      "Compare IndiFunded 2-Step Challenges (₹50K–₹10L, from ₹999, up to 90% split), Classic Challenges (70% split), Instant Funding, and 1-Step accounts with one-time INR fees.",
     path: "/challenges",
   });
 
@@ -135,6 +142,7 @@ export default function Challenges() {
 
   const instProd = fundingCfg.instant_funding;
   const oneProd = fundingCfg.one_step;
+  const twoProd = fundingCfg.two_step;
 
   const instTiers = useMemo(
     () => (instProd.tiers || []).filter((t) => t.enabled && t.public_visible),
@@ -143,6 +151,10 @@ export default function Challenges() {
   const oneTiers = useMemo(
     () => (oneProd.tiers || []).filter((t) => t.enabled && t.public_visible),
     [oneProd.tiers],
+  );
+  const twoTiers = useMemo(
+    () => (twoProd?.tiers || []).filter((t) => t.enabled && t.public_visible),
+    [twoProd?.tiers],
   );
 
   const selectedInstTier = useMemo(
@@ -164,6 +176,10 @@ export default function Challenges() {
     instProd.enabled && instProd.public_visible && instTiers.length > 0;
   const showOneStep =
     oneProd.enabled && oneProd.public_visible && oneTiers.length > 0;
+  const showTwoStep =
+    Boolean(twoProd?.enabled) &&
+    Boolean(twoProd?.public_visible) &&
+    twoTiers.length > 0;
 
   const openBuy = (p) => {
     if (!user) {
@@ -213,7 +229,32 @@ export default function Challenges() {
     });
   };
 
-  const buildOrderPayload = () => {
+  const openTwoStepBuy = (tier, withOptionSelling = false) => {
+    const enableOs =
+      Boolean(withOptionSelling) &&
+      Boolean(twoProd?.option_selling_addon_enabled);
+    setBuyOptionSelling(enableOs);
+    openBuy({
+      id: `two-step-${tier.size}`,
+      name: `2-Step Challenge ${tier.short_label || formatINR(tier.size)}`,
+      account_size: tier.size,
+      base_fee: tier.price,
+      challenge_fee: tier.price,
+      option_selling_price: Number(tier.option_selling_price || 0),
+      coupon_eligible: tier.coupon_eligible !== false,
+      suggested_coupon: twoProd?.coupon_code || "FIRST10",
+      product_type: PRODUCT_TYPES.TWO_STEP,
+    });
+  };
+
+  const activeBuyingFee = buying
+    ? Number(buying.challenge_fee || 0) +
+      (buying.product_type === PRODUCT_TYPES.TWO_STEP && buyOptionSelling
+        ? Number(buying.option_selling_price || 0)
+        : 0)
+    : 0;
+
+  const buildOrderPayload = (overrideCouponCode = null) => {
     if (!buying) return {};
     const productPart =
       buying.product_type && buying.product_type !== PRODUCT_TYPES.CLASSIC
@@ -222,19 +263,35 @@ export default function Challenges() {
             account_size: buying.account_size,
             drawdown_mode: buying.drawdown_mode,
             payout_cycle: buying.payout_cycle,
+            option_selling_addon:
+              buying.product_type === PRODUCT_TYPES.TWO_STEP
+                ? Boolean(buyOptionSelling)
+                : undefined,
           }
         : { plan_id: buying.id };
+    const resolvedCoupon =
+      buying.coupon_eligible === false
+        ? null
+        : overrideCouponCode != null
+          ? String(overrideCouponCode).trim().toUpperCase() || null
+          : couponInfo
+            ? form.coupon_code.trim().toUpperCase() || null
+            : null;
     return {
       ...productPart,
       customer_name: form.customer_name,
       customer_email: form.customer_email,
       customer_phone: form.customer_phone,
-      coupon_code: couponInfo ? form.coupon_code.trim() : null,
+      coupon_code: resolvedCoupon,
       referral_code: form.referral_code.trim() || null,
     };
   };
 
   const applyCoupon = async () => {
+    if (buying?.coupon_eligible === false) {
+      toast.error("Discount codes cannot be applied to the flat launch price.");
+      return;
+    }
     if (!form.coupon_code.trim()) {
       toast.error("Enter a coupon code");
       return;
@@ -243,7 +300,10 @@ export default function Challenges() {
       setCouponBusy(true);
       const { data } = await api.post("/coupons/validate", {
         code: form.coupon_code.trim(),
-        amount: buying.challenge_fee,
+        amount: activeBuyingFee,
+        discountable_amount: Number(buying.challenge_fee || 0),
+        coupon_eligible: buying.coupon_eligible !== false,
+        customer_email: form.customer_email.trim() || undefined,
       });
       setCouponInfo(data);
       toast.success(`Coupon applied — ${data.discount_percent}% off`);
@@ -281,9 +341,38 @@ export default function Challenges() {
       setQrImgFailed(false);
       setQrImgProxyTried(false);
       setShowUpiApps(false);
+      const rawCoupon = form.coupon_code.trim().toUpperCase();
+      let validatedCoupon = null;
+      if (buying?.coupon_eligible !== false && rawCoupon) {
+        const appliedCode = String(couponInfo?.code || "")
+          .trim()
+          .toUpperCase();
+        if (couponInfo && (!appliedCode || appliedCode === rawCoupon)) {
+          validatedCoupon = rawCoupon;
+        } else {
+          try {
+            const { data: cData } = await api.post("/coupons/validate", {
+              code: rawCoupon,
+              amount: activeBuyingFee,
+              discountable_amount: Number(buying.challenge_fee || 0),
+              coupon_eligible: buying.coupon_eligible !== false,
+              customer_email: cleanEmail,
+            });
+            setCouponInfo(cData);
+            validatedCoupon = String(cData?.code || rawCoupon).toUpperCase();
+          } catch (ce) {
+            setCouponInfo(null);
+            toast.error(
+              formatApiError(ce.response?.data?.detail) ||
+                "Invalid coupon code. Clear or fix it before generating QR.",
+            );
+            return;
+          }
+        }
+      }
       const { data } = await api.post(
         "/orders/razorpay/create",
-        buildOrderPayload(),
+        buildOrderPayload(validatedCoupon),
         { timeout: 20000 },
       );
       setQr(data);
@@ -342,7 +431,9 @@ export default function Challenges() {
         },
         () => {
           setRzpBusy(false);
-          toast.message("Payment checkout closed. You can retry or scan the QR.");
+          toast.message(
+            "Payment checkout closed. You can retry or scan the QR.",
+          );
         },
         (errMsg) => {
           setRzpBusy(false);
@@ -362,8 +453,14 @@ export default function Challenges() {
   const submitUtrPayment = async (e) => {
     e?.preventDefault?.();
     const cleanUtr = utr.trim().toUpperCase().replace(/\s+/g, "");
-    if (cleanUtr.length < 6 || cleanUtr.length > 40 || !/^[A-Z0-9_-]+$/.test(cleanUtr)) {
-      toast.error("Please enter a valid 6–40 character UPI UTR / reference number");
+    if (
+      cleanUtr.length < 6 ||
+      cleanUtr.length > 40 ||
+      !/^[A-Z0-9_-]+$/.test(cleanUtr)
+    ) {
+      toast.error(
+        "Please enter a valid 6–40 character UPI UTR / reference number",
+      );
       return;
     }
     try {
@@ -443,8 +540,9 @@ export default function Challenges() {
             Pick your challenge.
           </h1>
           <p className="text-[var(--muted)] mt-3 max-w-xl">
-            Two funding tracks: IndiFunded Challenges or Instant / 1-Step. Pay
-            in INR via UPI.
+            Choose from IndiFunded 2-Step Challenges (from ₹999), Classic
+            Challenges, or Instant / 1-Step accounts. Pay in INR via UPI, card,
+            or net banking.
           </p>
         </div>
         <Link
@@ -457,13 +555,14 @@ export default function Challenges() {
         </Link>
       </div>
 
-      {/* Two Main Challenge Type Switcher */}
-      {(showInstant || showOneStep) && (
+      {/* Challenge Type Switcher */}
+      {(showInstant || showOneStep || showTwoStep) && (
         <div className="flex flex-wrap items-center justify-between gap-3 mt-8">
           <div className="flex flex-wrap gap-2" data-testid="program-switcher">
             {[
-              ["classic", "IndiFunded Challenges"],
               ["all", "All Programs"],
+              ["two_step", "2-Step Challenge"],
+              ["classic", "IndiFunded Challenges"],
               ["instant_one_step", "Instant / 1-Step"],
             ].map(([k, lbl]) => (
               <button
@@ -637,6 +736,283 @@ export default function Challenges() {
         </section>
       )}
 
+      {/* SECTION 1B: 2-STEP CHALLENGE */}
+      {showTwoStep &&
+        (programFilter === "all" || programFilter === "two_step") && (
+          <section
+            id="two-step-plans"
+            className="mt-12 space-y-6"
+            data-testid="two-step-section"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-widest text-[var(--emerald)]">
+                  <ShieldCheck size={13} /> 2-Step Evaluation ·{" "}
+                  {twoProd.phase1_profit_target_pct}% then{" "}
+                  {twoProd.phase2_profit_target_pct}% · Up to{" "}
+                  {twoProd.profit_split}% Split
+                </div>
+                <h2 className="font-display text-2xl sm:text-3xl mt-1">
+                  {twoProd.name}
+                </h2>
+                <p className="text-sm text-[var(--muted)] mt-1 max-w-2xl">
+                  All prices include 18% GST. One-time fee with no subscription
+                  or renewal.
+                </p>
+              </div>
+              <div className="text-xs font-mono text-[var(--accent)] px-3 py-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)]">
+                Code {twoProd.coupon_code || "FIRST10"} ·{" "}
+                {twoProd.coupon_discount_pct ?? 10}% off ₹1L–₹10L
+              </div>
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block card-panel glow-border overflow-x-auto tabular-nums">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                    <th className="py-4 px-5">Account size</th>
+                    <th className="py-4 px-4">Profit target</th>
+                    <th className="py-4 px-4">Max daily loss</th>
+                    <th className="py-4 px-4">Max drawdown</th>
+                    <th className="py-4 px-4">Fee</th>
+                    <th className="py-4 px-5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {twoTiers.map((tier) => {
+                    const p1Target = Math.round(
+                      (tier.size * (twoProd.phase1_profit_target_pct ?? 8)) /
+                        100,
+                    );
+                    const dailyAmt = Math.round(
+                      (tier.size * (twoProd.daily_loss_limit_pct ?? 5)) / 100,
+                    );
+                    const maxDdAmt = Math.round(
+                      (tier.size * (twoProd.overall_loss_limit_pct ?? 10)) /
+                        100,
+                    );
+                    const isFlatLaunch = tier.coupon_eligible === false;
+                    return (
+                      <tr
+                        key={tier.size}
+                        className="hover:bg-[var(--bg-1)]/60 transition-colors"
+                        data-testid={`two-step-row-${tier.size}`}
+                      >
+                        <td className="py-4 px-5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-display text-xl text-[var(--text)]">
+                              {tier.short_label || formatINR(tier.size)}
+                            </span>
+                            {tier.badge && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-[var(--accent-soft)] text-[var(--emerald)] border border-[var(--emerald)]/30">
+                                {tier.badge}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="font-mono font-semibold text-[var(--text)]">
+                            {formatINR(p1Target)}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted-2)]">
+                            {twoProd.phase1_profit_target_pct ?? 8}% then{" "}
+                            {twoProd.phase2_profit_target_pct ?? 5}%
+                          </div>
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="font-mono font-semibold text-[var(--text)]">
+                            {formatINR(dailyAmt)}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted-2)]">
+                            {twoProd.daily_loss_limit_pct ?? 5}%
+                          </div>
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="font-mono font-semibold text-[var(--text)]">
+                            {formatINR(maxDdAmt)}
+                          </div>
+                          <div className="text-[11px] text-[var(--muted-2)]">
+                            {twoProd.overall_loss_limit_pct ?? 10}%
+                          </div>
+                        </td>
+                        <td className="py-4 px-4">
+                          {isFlatLaunch ? (
+                            <>
+                              <div className="font-display text-xl text-[var(--emerald)]">
+                                {formatINR(tier.price)}
+                              </div>
+                              <div className="text-[11px] text-[var(--muted-2)]">
+                                flat price
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-sm text-[var(--muted-2)] line-through font-mono">
+                                  {formatINR(tier.price)}
+                                </span>
+                                <span className="font-display text-xl text-[var(--emerald)]">
+                                  {formatINR(
+                                    tier.discounted_price ?? tier.price,
+                                  )}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[var(--muted-2)]">
+                                {twoProd.coupon_discount_pct ?? 10}% off ·{" "}
+                                {twoProd.coupon_code || "FIRST10"} · once per
+                                trader
+                              </div>
+                            </>
+                          )}
+                        </td>
+                        <td className="py-4 px-5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openTwoStepBuy(tier, false)}
+                            className="btn-amber rounded-full px-5 py-2.5 text-xs font-semibold"
+                            data-testid={`two-step-buy-${tier.size}`}
+                          >
+                            Start
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Cards */}
+            <div className="grid sm:grid-cols-2 gap-4 md:hidden tabular-nums">
+              {twoTiers.map((tier) => {
+                const p1Target = Math.round(
+                  (tier.size * (twoProd.phase1_profit_target_pct ?? 8)) / 100,
+                );
+                const dailyAmt = Math.round(
+                  (tier.size * (twoProd.daily_loss_limit_pct ?? 5)) / 100,
+                );
+                const maxDdAmt = Math.round(
+                  (tier.size * (twoProd.overall_loss_limit_pct ?? 10)) / 100,
+                );
+                const isFlatLaunch = tier.coupon_eligible === false;
+                return (
+                  <div
+                    key={tier.size}
+                    className="card-panel p-5 space-y-4"
+                    data-testid={`two-step-card-${tier.size}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-display text-2xl text-[var(--text)]">
+                            {tier.short_label || formatINR(tier.size)}
+                          </span>
+                          {tier.badge && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono uppercase bg-[var(--accent-soft)] text-[var(--emerald)]">
+                              {tier.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--muted-2)] mt-0.5">
+                          2-Step Challenge
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        {isFlatLaunch ? (
+                          <>
+                            <div className="font-display text-xl text-[var(--emerald)]">
+                              {formatINR(tier.price)}
+                            </div>
+                            <div className="text-[10px] text-[var(--muted-2)]">
+                              flat price
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-xs text-[var(--muted-2)] line-through font-mono">
+                              {formatINR(tier.price)}
+                            </div>
+                            <div className="font-display text-xl text-[var(--emerald)]">
+                              {formatINR(tier.discounted_price ?? tier.price)}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--border)] text-xs">
+                      <div>
+                        <div className="text-[var(--muted-2)]">Target</div>
+                        <div className="font-mono font-semibold text-[var(--text)]">
+                          {formatINR(p1Target)}
+                        </div>
+                        <div className="text-[10px] text-[var(--muted-2)]">
+                          {twoProd.phase1_profit_target_pct ?? 8}% then{" "}
+                          {twoProd.phase2_profit_target_pct ?? 5}%
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[var(--muted-2)]">Daily loss</div>
+                        <div className="font-mono font-semibold text-[var(--text)]">
+                          {formatINR(dailyAmt)}
+                        </div>
+                        <div className="text-[10px] text-[var(--muted-2)]">
+                          {twoProd.daily_loss_limit_pct ?? 5}%
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[var(--muted-2)]">Max DD</div>
+                        <div className="font-mono font-semibold text-[var(--text)]">
+                          {formatINR(maxDdAmt)}
+                        </div>
+                        <div className="text-[10px] text-[var(--muted-2)]">
+                          {twoProd.overall_loss_limit_pct ?? 10}%
+                        </div>
+                      </div>
+                    </div>
+                    {!isFlatLaunch && (
+                      <div className="text-[11px] font-mono text-[var(--muted-2)]">
+                        {twoProd.coupon_discount_pct ?? 10}% off ·{" "}
+                        {twoProd.coupon_code || "FIRST10"} · once per trader
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openTwoStepBuy(tier, false)}
+                      className="btn-amber rounded-full px-5 py-2.5 text-xs font-semibold w-full"
+                    >
+                      Start
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Trust Highlights Strip */}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs text-[var(--text)]/90">
+              {[
+                "Registered Indian company · CIN and GSTIN you can verify",
+                "Full refund within 7 days if no trade is placed",
+                "Fee refunded with your third payout",
+                "GST tax invoice on every order",
+                "Pay by UPI, card or net banking · payouts in INR",
+                "Live chat support · Hindi & English",
+              ].map((item) => (
+                <div
+                  key={item}
+                  className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-1)] px-3.5 py-2.5"
+                >
+                  <CheckCircle2
+                    size={14}
+                    className="text-[var(--emerald)] shrink-0"
+                  />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
       {/* SECTION 2: INSTANT FUNDING */}
       {showInstant &&
         (programFilter === "all" ||
@@ -747,13 +1123,13 @@ export default function Challenges() {
                     {[
                       {
                         id: "biweekly",
-                        title: "Bi-Weekly Payout",
+                        title: "8-Day Payout",
                         split: instProd.payout_cycles.biweekly.profit_split,
                         desc: `Every ${instProd.payout_cycles.biweekly.interval_days} days`,
                       },
                       {
                         id: "monthly",
-                        title: "Monthly Payout",
+                        title: "15-Day Payout",
                         split: instProd.payout_cycles.monthly.profit_split,
                         desc: `Every ${instProd.payout_cycles.monthly.interval_days} days`,
                       },
@@ -953,6 +1329,160 @@ export default function Challenges() {
           </section>
         )}
 
+      {/* OPTION SELLING ADD-ON */}
+      {showTwoStep && twoProd?.option_selling_addon_enabled && (
+        <section
+          className="mt-14 card-panel glow-border p-6 md:p-8"
+          aria-labelledby="option-selling-heading"
+          data-testid="option-selling-addon-section"
+        >
+          <div className="grid lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-widest text-[var(--accent)]">
+                <Sparkles size={13} /> Add-on · New
+              </div>
+              <h2
+                id="option-selling-heading"
+                className="font-display text-2xl sm:text-3xl text-[var(--text)]"
+              >
+                Option Selling: sell options on the same account.
+              </h2>
+              <p className="text-sm text-[var(--muted)] leading-relaxed">
+                Sell calls and puts to open, with broker-style margin: a hedged
+                spread needs only its maximum loss, not two naked legs. Basket
+                orders place a whole strategy at once.
+              </p>
+              <ul className="space-y-2 text-sm text-[var(--text)]/90">
+                {[
+                  "Sell to open on NIFTY, BANK NIFTY and FIN NIFTY",
+                  "Broker-style margin with the hedge benefit",
+                  "Basket orders and strategy templates",
+                  "Same rules, same profit split, same account",
+                ].map((line) => (
+                  <li key={line} className="flex items-start gap-2">
+                    <CheckCircle2
+                      size={15}
+                      className="text-[var(--emerald)] mt-0.5 shrink-0"
+                    />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-[var(--muted)] leading-relaxed">
+                A one-time fee per account. Add it at checkout, or later from
+                your dashboard to an account you already have. It carries over
+                to your next phase and your funded account. On ₹50K and ₹1L
+                accounts, selling means hedged strategies such as spreads.
+              </p>
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fallbackTier =
+                      twoTiers.find((t) => t.size === 100000) || twoTiers[0];
+                    if (fallbackTier) openTwoStepBuy(fallbackTier, true);
+                  }}
+                  className="btn-amber rounded-full px-6 py-3 text-xs font-semibold"
+                  data-testid="option-selling-start-btn"
+                >
+                  Start a challenge with it
+                </button>
+                <Link
+                  to="/rules"
+                  className="btn-ghost rounded-full px-5 py-3 text-xs border border-[var(--border-hi)] hover:border-[var(--accent)]"
+                >
+                  Option-selling rules
+                </Link>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-xl border border-[var(--border)] bg-[var(--bg-1)] overflow-hidden tabular-nums">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-[11px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                    <th className="py-3 px-4">Account size</th>
+                    <th className="py-3 px-4 text-right">Add-on (incl. GST)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {twoTiers.map((tier) => (
+                    <tr key={tier.size}>
+                      <td className="py-3 px-4 font-mono font-semibold text-[var(--text)]">
+                        {tier.short_label || formatINR(tier.size)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-[var(--emerald)] font-semibold">
+                        {formatINR(tier.option_selling_price || 0)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* INCLUDED IN EVERY CHALLENGE */}
+      <section
+        className="mt-14 glass-card p-6 md:p-8 space-y-5"
+        aria-labelledby="included-in-every-challenge-heading"
+      >
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-widest text-[var(--emerald)]">
+            <ShieldCheck size={13} /> Included in every challenge
+          </div>
+          <h2
+            id="included-in-every-challenge-heading"
+            className="font-display text-2xl sm:text-3xl text-[var(--text)] mt-1"
+          >
+            What you get for the fee.
+          </h2>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3 text-sm text-[var(--text)]/90">
+          {[
+            "A funded account after you pass, or straight away on Instant",
+            "Payouts of up to 90% of profit, paid to your UPI or bank in INR",
+            "Your fee back with your third payout on that account",
+            "The IndiFunded Web platform, with Lightning mode, for as long as the account is active",
+            "Targets and loss limits tracked live on every trade",
+            "The IndiFunded Score, daily results and a trade journal",
+            "A certificate for every challenge you pass",
+            "Live chat and email support, in Hindi and English",
+          ].map((item) => (
+            <div
+              key={item}
+              className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-1)] px-4 py-3"
+            >
+              <CheckCircle2
+                size={15}
+                className="text-[var(--emerald)] mt-0.5 shrink-0"
+              />
+              <span>{item}</span>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-[var(--muted)] leading-relaxed max-w-4xl">
+          The fee is a one-time charge for the challenge and the account. It is
+          not a deposit and is never traded; funded accounts hold simulated
+          capital. Payments are processed securely by our payment partners; we
+          never see or store your full card details.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <a
+            href="#two-step-plans"
+            className="btn-amber rounded-full px-6 py-2.5 text-xs font-semibold"
+          >
+            Get funded
+          </a>
+          <Link
+            to="/refund-policy"
+            className="btn-ghost rounded-full px-5 py-2.5 text-xs border border-[var(--border-hi)] hover:border-[var(--accent)]"
+          >
+            Refund policy
+          </Link>
+        </div>
+      </section>
+
       {/* Factual Track Overview & Internal Links */}
       <section
         className="mt-14 glass-card p-6 md:p-8"
@@ -967,9 +1497,19 @@ export default function Challenges() {
         <p className="text-sm text-[var(--muted)] mt-2.5 leading-relaxed max-w-4xl">
           IndiFunded offers INR-denominated proprietary trading programs
           operated by BRVS Education Pvt Ltd with one-time challenge fees via
-          UPI and zero recurring subscriptions:
+          UPI, card, or net banking and zero recurring subscriptions:
         </p>
-        <div className="grid md:grid-cols-3 gap-4 mt-5 text-sm">
+        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4 mt-5 text-sm">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-4">
+            <h3 className="font-display text-base text-[var(--text)]">
+              2-Step Challenge
+            </h3>
+            <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
+              ₹50K to ₹10L (starting ₹999 launch price). Phase 1 is 8%, Phase 2
+              is 5%, 5% max daily loss, 10% max drawdown, no time limit, and up
+              to 90% profit split.
+            </p>
+          </div>
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-4">
             <h3 className="font-display text-base text-[var(--text)]">
               Track 01 · IndiFunded Classic
@@ -988,8 +1528,8 @@ export default function Challenges() {
             <p className="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
               Immediate funded accounts from ₹50,000 to ₹10,00,000 with no
               evaluation target. Features a 3% daily loss limit, 5% Intraday or
-              EOD trailing drawdown, 3% profit buffer, and 80% bi-weekly or 90%
-              monthly profit split.
+              EOD trailing drawdown, 3% profit buffer, and 80% (8-day) or 90%
+              (15-day) profit split.
             </p>
           </div>
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-1)] p-4">
@@ -1037,6 +1577,74 @@ export default function Challenges() {
         </div>
       </section>
 
+      {/* PRICING & CHALLENGE FAQS */}
+      <section
+        className="mt-14 space-y-4"
+        aria-labelledby="pricing-faq-heading"
+      >
+        <h2
+          id="pricing-faq-heading"
+          className="font-display text-2xl sm:text-3xl text-[var(--text)]"
+        >
+          Pricing &amp; Challenge FAQs
+        </h2>
+        <div className="divide-y divide-[var(--border)] card-panel overflow-hidden">
+          {[
+            {
+              q: "What does the fee include?",
+              a: "A funded account (after the challenge, or straight away on Instant) on the IndiFunded Web platform; real-time tracking of your targets and loss limits; the IndiFunded Score and trade analytics after every session; a certificate when you pass; payouts once funded; and live chat and email support. It is a one-time fee with no subscription or renewal. Every order gets a GST tax invoice from BRVS Education Pvt Ltd.",
+            },
+            {
+              q: "Do your prices include GST?",
+              a: "Yes. Every price on this site includes 18% GST. The figure on the price table is the full amount charged; nothing is added at checkout. Your invoice shows the taxable value and the tax separately.",
+            },
+            {
+              q: "Do I get my challenge fee back?",
+              a: "Yes, once you are earning. For any account bought on or after 14 September 2026, when the third payout on that account is paid we refund the fee you paid for it: the amount actually charged, including GST, after any discount code or points. It goes to the same verified UPI ID or bank account as your payouts, and it applies to every account, including the ₹999 Starter. Payouts are not guaranteed, so neither is reaching the third one.",
+            },
+            {
+              q: "Can I get a refund?",
+              a: "Yes. You get a full refund if you ask within 7 days of purchase and no trade has been placed on the account. Once a trade is placed the fee has been used and is not refundable, except that we refund it with your third payout on that account. Approved refunds go back to your original payment method within 5–7 business days. See the Refund & Cancellation Policy for details.",
+            },
+            {
+              q: "How fast do I get my account after paying?",
+              a: "Usually within minutes. Your account appears in the trader dashboard and your login details are emailed to you as soon as the payment is confirmed, and always within 24 hours. If you have not received access within 24 hours, write to us and we will fix it or refund you in full.",
+            },
+            {
+              q: "What happens if I fail a challenge?",
+              a: "Breaking a loss limit ends that account, and that is all. You never owe anything beyond the fee. You get a personal code for 25% off a retry of the same challenge, valid for 7 days, and your trade journal stays in your dashboard so you can see exactly what went wrong.",
+            },
+          ].map((faq, idx) => {
+            const isOpen = openFaqIdx === idx;
+            return (
+              <div key={faq.q} className="bg-[var(--bg-1)]/40">
+                <button
+                  type="button"
+                  onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
+                  aria-expanded={isOpen}
+                  className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-[var(--bg-1)] transition-colors"
+                >
+                  <span className="font-display text-base text-[var(--text)]">
+                    {faq.q}
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    className={`text-[var(--muted-2)] shrink-0 transition-transform ${
+                      isOpen ? "rotate-180 text-[var(--accent)]" : ""
+                    }`}
+                  />
+                </button>
+                {isOpen && (
+                  <div className="px-6 pb-5 text-sm text-[var(--muted)] leading-relaxed">
+                    {faq.a}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* INTERACTIVE DRAWDOWN & PAYOUT SIMULATOR + AGREEMENT PREVIEW */}
       <section className="container-xl mt-16 space-y-10">
         <DrawdownSimulator />
@@ -1073,21 +1681,59 @@ export default function Challenges() {
                       {buying.payout_cycle} payout
                     </div>
                   )}
+                  {buying?.product_type === PRODUCT_TYPES.TWO_STEP && (
+                    <div className="text-[11px] font-mono text-[var(--emerald)] mt-0.5">
+                      Phase 1: {twoProd?.phase1_profit_target_pct ?? 8}% · Phase
+                      2: {twoProd?.phase2_profit_target_pct ?? 5}%
+                    </div>
+                  )}
                 </div>
                 <div className="text-right">
                   <div className="text-xs text-[var(--muted-2)]">Fee</div>
                   <div className="font-display text-xl text-[var(--accent)]">
                     {couponInfo
                       ? formatINR(couponInfo.final_amount)
-                      : buying && formatINR(buying.challenge_fee)}
+                      : buying && formatINR(activeBuyingFee)}
                   </div>
                   {couponInfo && (
                     <div className="text-[10px] text-[var(--muted-2)] line-through mt-0.5">
-                      {buying && formatINR(buying.challenge_fee)}
+                      {buying && formatINR(activeBuyingFee)}
                     </div>
                   )}
                 </div>
               </div>
+
+              {buying?.product_type === PRODUCT_TYPES.TWO_STEP &&
+                twoProd?.option_selling_addon_enabled &&
+                Number(buying?.option_selling_price || 0) > 0 && (
+                  <label className="flex items-start gap-3 rounded-xl border border-[var(--border-hi)] bg-[var(--bg-1)] p-3.5 cursor-pointer hover:border-[var(--accent)]/60 transition">
+                    <input
+                      type="checkbox"
+                      checked={buyOptionSelling}
+                      onChange={(e) => {
+                        setBuyOptionSelling(e.target.checked);
+                        setCouponInfo(null);
+                      }}
+                      className="mt-1 accent-[var(--accent)]"
+                      data-testid="checkout-option-selling-toggle"
+                    />
+                    <div className="flex-1 text-xs leading-relaxed">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text)]">
+                          Add Option Selling (incl. GST)
+                        </span>
+                        <span className="font-mono font-semibold text-[var(--emerald)]">
+                          +{formatINR(buying.option_selling_price)}
+                        </span>
+                      </div>
+                      <p className="text-[var(--muted)] mt-0.5">
+                        One-time add-on to sell calls/puts with broker-style
+                        hedge margin and basket orders. Carries over to Phase 2
+                        and Funded.
+                      </p>
+                    </div>
+                  </label>
+                )}
               <div>
                 <Label htmlFor="checkout-name">Full Name</Label>
                 <Input
@@ -1130,13 +1776,21 @@ export default function Challenges() {
 
               {/* COUPON */}
               <div>
-                <Label htmlFor="coupon-input" className="flex items-center gap-1.5">
+                <Label
+                  htmlFor="coupon-input"
+                  className="flex items-center gap-1.5"
+                >
                   <Tag size={12} /> Coupon Code{" "}
                   <span className="text-[var(--muted-2)] text-xs">
                     (optional)
                   </span>
                 </Label>
-                {couponInfo ? (
+                {buying?.coupon_eligible === false ? (
+                  <div className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg-1)] px-3 py-2.5 text-xs text-[var(--muted)]">
+                    Flat launch price — extra discount codes cannot be applied
+                    to this account.
+                  </div>
+                ) : couponInfo ? (
                   <div
                     className="mt-2 flex items-center gap-2 p-3 rounded-lg border border-[var(--emerald)]/40 bg-[rgba(41,211,154,0.08)]"
                     data-testid="coupon-applied"
@@ -1174,7 +1828,11 @@ export default function Challenges() {
                           coupon_code: e.target.value.toUpperCase(),
                         })
                       }
-                      placeholder="e.g. LAUNCH20"
+                      placeholder={
+                        buying?.suggested_coupon
+                          ? `e.g. ${buying.suggested_coupon}`
+                          : "e.g. FIRST10"
+                      }
                       className="bg-[var(--bg-1)] border-[var(--border-hi)] font-mono tracking-wider flex-1"
                     />
                     <button
@@ -1192,7 +1850,10 @@ export default function Challenges() {
 
               {/* REFERRAL */}
               <div>
-                <Label htmlFor="referral-input" className="flex items-center gap-1.5">
+                <Label
+                  htmlFor="referral-input"
+                  className="flex items-center gap-1.5"
+                >
                   <Gift size={12} /> Referral Code{" "}
                   <span className="text-[var(--muted-2)] text-xs">
                     (optional)
@@ -1371,12 +2032,38 @@ export default function Challenges() {
                           : buying?.challenge_fee),
                     )}
                   </div>
-                  {couponInfo && (
-                    <div className="text-[10px] text-[var(--muted-2)] mt-1">
-                      Coupon {form.coupon_code} applied · saved{" "}
-                      {formatINR(couponInfo.discount_amount)}
-                    </div>
-                  )}
+                  {(() => {
+                    const discountAmt = Number(
+                      qr?.discount_amount ?? couponInfo?.discount_amount ?? 0,
+                    );
+                    const appliedCode = String(
+                      qr?.coupon_code ||
+                        couponInfo?.code ||
+                        (discountAmt > 0 ? form.coupon_code : ""),
+                    )
+                      .trim()
+                      .toUpperCase();
+                    const baseAmt = Number(
+                      qr?.base_amount ?? activeBuyingFee ?? 0,
+                    );
+                    if (discountAmt <= 0 || !appliedCode) return null;
+                    return (
+                      <div
+                        className="text-[11px] text-[var(--emerald)] mt-1.5 font-mono tabular-nums"
+                        data-testid="qr-coupon-breakdown"
+                      >
+                        {baseAmt > 0 && (
+                          <span className="line-through text-[var(--muted-2)] mr-2">
+                            {formatINR(baseAmt)}
+                          </span>
+                        )}
+                        <span>
+                          Coupon {appliedCode} applied · saved{" "}
+                          {formatINR(discountAmt)}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {qr?.upi_id && (
                     <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-[var(--muted)]">
                       <span>UPI ID:</span>
@@ -1519,7 +2206,10 @@ export default function Challenges() {
                     onSubmit={submitUtrPayment}
                     className="mt-5 pt-4 border-t border-[var(--border)] space-y-3"
                   >
-                    <Label htmlFor="upi-utr-input" className="text-xs text-[var(--text)]">
+                    <Label
+                      htmlFor="upi-utr-input"
+                      className="text-xs text-[var(--text)]"
+                    >
                       Completed UPI payment? Enter your 12-digit UTR / Reference
                       Number
                     </Label>

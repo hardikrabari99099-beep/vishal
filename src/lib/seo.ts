@@ -27,11 +27,11 @@ export const HOME_SEO_FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "What is Instant Funding?",
-    a: "Instant Funding (Track 02 · Program A) lets traders start on a funded account from ₹50,000 to ₹10,00,000 without completing an evaluation profit target. It applies a 3% daily loss limit, a 5% trailing drawdown (Intraday or End-of-Day), a 3% permanent profit buffer, and offers an 80% bi-weekly or 90% monthly profit split.",
+    a: "Instant Funding (Track 02 · Program A) lets traders start on a funded account from ₹50,000 to ₹10,00,000 without completing an evaluation profit target. It applies a 3% daily loss limit, a 5% trailing drawdown (Intraday or End-of-Day), a 3% permanent profit buffer, and offers an 80% (8-day) or 90% (15-day) profit split.",
   },
   {
     q: "What is the difference between 1-Step and 2-Step challenges?",
-    a: "In proprietary trading, a 1-Step challenge requires passing a single evaluation phase, whereas a 2-Step challenge requires clearing two sequential profit-target phases. IndiFunded currently offers streamlined options—our 1-Step Challenge (10% profit target, minimum 3 trading days, no time limit, 80% profit split), Classic Challenges (70% split), and Instant Funding—rather than a 2-Step evaluation plan.",
+    a: "A 1-Step challenge requires passing a single evaluation phase (10% profit target, 3% daily loss, 6% overall loss, 80% split), whereas a 2-Step challenge requires clearing two sequential phases (8% Phase 1, then 5% Phase 2, 5% max daily loss, 10% max drawdown, up to 90% profit split, starting at ₹999 for ₹50K launch price). IndiFunded offers 2-Step Challenges, 1-Step Challenges, Classic Challenges, and Instant Funding.",
   },
   {
     q: "What are the trading rules for IndiFunded?",
@@ -43,7 +43,7 @@ export const HOME_SEO_FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "What are the profit-sharing terms?",
-    a: "IndiFunded Classic Challenge traders keep 70% of net funded profits (30% goes to IndiFunded). On Track 02, 1-Step Funded accounts offer an 80% trader profit split, and Instant Funding offers an 80% bi-weekly or 90% monthly profit split with no hidden recurring fees.",
+    a: "IndiFunded Classic Challenge traders keep 70% of net funded profits (30% goes to IndiFunded). On Track 02, 1-Step Funded accounts offer an 80% trader profit split, and Instant Funding offers an 80% (8-day) or 90% (15-day) profit split with no hidden recurring fees.",
   },
   {
     q: "How can I verify IndiFunded payout information?",
@@ -242,6 +242,18 @@ export function buildChallengesCatalogSchema(
         public_visible?: boolean;
       }>;
     };
+    two_step?: {
+      enabled?: boolean;
+      public_visible?: boolean;
+      name?: string;
+      tagline?: string;
+      tiers?: Array<{
+        size: number;
+        price: number;
+        enabled?: boolean;
+        public_visible?: boolean;
+      }>;
+    };
   },
 ) {
   const challengesUrl = getCanonicalUrl("/challenges");
@@ -325,6 +337,38 @@ export function buildChallengesCatalogSchema(
           offers: {
             "@type": "Offer",
             url: `${challengesUrl}?program=one_step`,
+            price: minPrice,
+            priceCurrency: "INR",
+            availability: "https://schema.org/InStock",
+          },
+        },
+      });
+    }
+  }
+
+  const twoStep = fundingCfg?.two_step;
+  if (twoStep?.enabled !== false && twoStep?.public_visible !== false) {
+    const visibleTiers = (twoStep?.tiers || []).filter(
+      (t) => t.enabled !== false && t.public_visible !== false,
+    );
+    if (visibleTiers.length > 0) {
+      const minPrice = Math.min(...visibleTiers.map((t) => t.price));
+      listItems.push({
+        "@type": "ListItem",
+        position: listItems.length + 1,
+        item: {
+          "@type": "Product",
+          name: `${twoStep?.name || "2-Step Challenge"} — ₹50,000 to ₹10,00,000 Funded Account`,
+          description:
+            twoStep?.tagline ||
+            "Two-phase evaluation: 8% Phase 1, then 5% Phase 2. 5% max daily loss, 10% max drawdown, no time limit, and up to 90% profit split.",
+          brand: {
+            "@type": "Brand",
+            name: SITE_NAME,
+          },
+          offers: {
+            "@type": "Offer",
+            url: `${challengesUrl}?program=two_step`,
             price: minPrice,
             priceCurrency: "INR",
             availability: "https://schema.org/InStock",

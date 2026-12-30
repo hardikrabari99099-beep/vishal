@@ -3,12 +3,26 @@ export const PRODUCT_TYPES = {
   INSTANT: "instant_funding",
   ONE_STEP: "one_step",
   ONE_STEP_FUNDED: "one_step_funded",
+  TWO_STEP: "two_step",
+  TWO_STEP_PHASE2: "two_step_phase2",
+  TWO_STEP_FUNDED: "two_step_funded",
 };
 
 export const INSTANT_ACCOUNT_SIZES = [
   50000, 100000, 200000, 300000, 500000, 1000000,
 ];
 export const ONE_STEP_ACCOUNT_SIZES = [100000, 200000, 300000, 500000, 1000000];
+export const TWO_STEP_ACCOUNT_SIZES = [
+  50000, 100000, 200000, 300000, 500000, 1000000,
+];
+export const OPTION_SELLING_ADDON_PRICES = {
+  50000: 599,
+  100000: 1099,
+  200000: 1699,
+  300000: 2099,
+  500000: 2999,
+  1000000: 4699,
+};
 
 export function formatSizeLabel(size) {
   return `₹${Number(size || 0).toLocaleString("en-IN")}`;
@@ -34,15 +48,15 @@ export const DEFAULT_FUNDING_PRODUCTS = {
     payout_cycles: {
       biweekly: {
         id: "biweekly",
-        label: "Bi-Weekly Payout",
+        label: "8-Day Payout",
         profit_split: 80,
-        interval_days: 14,
+        interval_days: 8,
       },
       monthly: {
         id: "monthly",
-        label: "Monthly Payout",
+        label: "15-Day Payout",
         profit_split: 90,
-        interval_days: 30,
+        interval_days: 15,
       },
     },
     tiers: [
@@ -150,6 +164,101 @@ export const DEFAULT_FUNDING_PRODUCTS = {
       },
     ],
   },
+  two_step: {
+    enabled: true,
+    public_visible: true,
+    name: "2-Step Challenge",
+    tagline:
+      "Two-phase evaluation: 8% Phase 1, then 5% Phase 2. 5% max daily loss, 10% max drawdown, no time limit.",
+    phase1_profit_target_pct: 8,
+    phase2_profit_target_pct: 5,
+    daily_loss_limit_pct: 5,
+    overall_loss_limit_pct: 10,
+    min_trading_days: 3,
+    no_time_limit: true,
+    profit_split: 90,
+    auto_activate_funded: true,
+    breach_policy: "close_all_and_fail",
+    trades_per_day: 0,
+    consistency_rule_pct: 100,
+    coupon_code: "FIRST10",
+    coupon_discount_pct: 10,
+    option_selling_addon_enabled: true,
+    tiers: [
+      {
+        size: 50000,
+        label: "₹50,000",
+        short_label: "₹50K",
+        badge: "Launch price",
+        price: 999,
+        discounted_price: 999,
+        coupon_eligible: false,
+        option_selling_price: 599,
+        enabled: true,
+        public_visible: true,
+      },
+      {
+        size: 100000,
+        label: "₹1,00,000",
+        short_label: "₹1L",
+        badge: "",
+        price: 2499,
+        discounted_price: 2249,
+        coupon_eligible: true,
+        option_selling_price: 1099,
+        enabled: true,
+        public_visible: true,
+      },
+      {
+        size: 200000,
+        label: "₹2,00,000",
+        short_label: "₹2L",
+        badge: "",
+        price: 3699,
+        discounted_price: 3329,
+        coupon_eligible: true,
+        option_selling_price: 1699,
+        enabled: true,
+        public_visible: true,
+      },
+      {
+        size: 300000,
+        label: "₹3,00,000",
+        short_label: "₹3L",
+        badge: "",
+        price: 4999,
+        discounted_price: 4499,
+        coupon_eligible: true,
+        option_selling_price: 2099,
+        enabled: true,
+        public_visible: true,
+      },
+      {
+        size: 500000,
+        label: "₹5,00,000",
+        short_label: "₹5L",
+        badge: "",
+        price: 6999,
+        discounted_price: 6299,
+        coupon_eligible: true,
+        option_selling_price: 2999,
+        enabled: true,
+        public_visible: true,
+      },
+      {
+        size: 1000000,
+        label: "₹10,00,000",
+        short_label: "₹10L",
+        badge: "",
+        price: 11999,
+        discounted_price: 10799,
+        coupon_eligible: true,
+        option_selling_price: 4699,
+        enabled: true,
+        public_visible: true,
+      },
+    ],
+  },
   updated_at: "",
 };
 
@@ -188,10 +297,24 @@ export function normalizeConsistencyRulePct(v, fb = 100) {
  * }} OneStepTier
  *
  * @typedef {{
+ *   size: number;
+ *   label: string;
+ *   short_label?: string;
+ *   badge?: string;
+ *   price: number;
+ *   discounted_price?: number;
+ *   coupon_eligible?: boolean;
+ *   option_selling_price: number;
+ *   enabled: boolean;
+ *   public_visible: boolean;
+ * }} TwoStepTier
+ *
+ * @typedef {{
  *   product_type?: string;
  *   account_size?: number;
  *   drawdown_mode?: string;
  *   payout_cycle?: string;
+ *   option_selling_addon?: boolean;
  * }} FundingSelectionInput
  *
  * @typedef {{
@@ -200,6 +323,9 @@ export function normalizeConsistencyRulePct(v, fb = 100) {
  *   max_loss_limit: number;
  *   profit_split: number;
  *   profit_target_pct: number;
+ *   phase1_profit_target_pct?: number;
+ *   phase2_profit_target_pct?: number;
+ *   phase?: number;
  *   min_trading_days: number;
  *   total_trading_days: number;
  *   no_time_limit: boolean;
@@ -213,6 +339,9 @@ export function normalizeConsistencyRulePct(v, fb = 100) {
  *   payout_interval_days?: number;
  *   overall_loss_limit_pct?: number;
  *   auto_activate_funded?: boolean;
+ *   option_selling_enabled?: boolean;
+ *   option_selling_addon_fee?: number;
+ *   coupon_eligible?: boolean;
  * }} FundingSelectionRules
  *
  * @typedef {{
@@ -314,6 +443,11 @@ export function normalizeFundingProductsConfig(raw) {
         ...dCycles.biweekly,
         ...(sCycles.biweekly || {}),
         id: "biweekly",
+        label:
+          !sCycles.biweekly?.label ||
+          /bi-?weekly/i.test(String(sCycles.biweekly.label))
+            ? dCycles.biweekly.label
+            : sCycles.biweekly.label,
         profit_split: Math.max(
           50,
           Math.min(
@@ -326,7 +460,13 @@ export function normalizeFundingProductsConfig(raw) {
         interval_days: Math.max(
           7,
           Math.round(
-            n(sCycles.biweekly?.interval_days, dCycles.biweekly.interval_days),
+            (() => {
+              const raw = n(
+                sCycles.biweekly?.interval_days,
+                dCycles.biweekly.interval_days,
+              );
+              return raw === 14 ? 8 : raw;
+            })(),
           ),
         ),
       },
@@ -334,6 +474,11 @@ export function normalizeFundingProductsConfig(raw) {
         ...dCycles.monthly,
         ...(sCycles.monthly || {}),
         id: "monthly",
+        label:
+          !sCycles.monthly?.label ||
+          /monthly/i.test(String(sCycles.monthly.label))
+            ? dCycles.monthly.label
+            : sCycles.monthly.label,
         profit_split: Math.max(
           50,
           Math.min(
@@ -344,9 +489,15 @@ export function normalizeFundingProductsConfig(raw) {
           ),
         ),
         interval_days: Math.max(
-          14,
+          8,
           Math.round(
-            n(sCycles.monthly?.interval_days, dCycles.monthly.interval_days),
+            (() => {
+              const raw = n(
+                sCycles.monthly?.interval_days,
+                dCycles.monthly.interval_days,
+              );
+              return raw === 30 ? 15 : raw;
+            })(),
           ),
         ),
       },
@@ -439,10 +590,155 @@ export function normalizeFundingProductsConfig(raw) {
     tiers: [...oneTierMap.values()].sort((a, b) => a.size - b.size),
   };
 
+  const dTwo = DEFAULT_FUNDING_PRODUCTS.two_step;
+  /** @type {Record<string, any>} */
+  const sTwo =
+    src.two_step && typeof src.two_step === "object" ? src.two_step : {};
+
+  /** @type {Map<number, TwoStepTier>} */
+  const twoTierMap = new Map();
+  for (const t of dTwo.tiers) twoTierMap.set(Number(t.size), { ...t });
+  if (Array.isArray(sTwo.tiers)) {
+    for (const t of sTwo.tiers) {
+      const sz = Math.round(n(t?.size));
+      if (!sz) continue;
+      const base = twoTierMap.get(sz) || {
+        size: sz,
+        label: formatSizeLabel(sz),
+        short_label:
+          sz >= 100000 ? `₹${sz / 100000}L` : `₹${Math.round(sz / 1000)}K`,
+        badge: "",
+        price: 2499,
+        discounted_price: 2249,
+        coupon_eligible: true,
+        option_selling_price: OPTION_SELLING_ADDON_PRICES[sz] || 1099,
+        enabled: true,
+        public_visible: true,
+      };
+      const priceVal = Math.max(0, n(t?.price, base.price));
+      const couponEligible =
+        t?.coupon_eligible !== undefined
+          ? Boolean(t.coupon_eligible)
+          : base.coupon_eligible !== false;
+      const discountPct = Math.max(
+        0,
+        Math.min(90, n(sTwo.coupon_discount_pct, dTwo.coupon_discount_pct)),
+      );
+      const computedDiscounted = couponEligible
+        ? Math.max(0, Math.round(priceVal - (priceVal * discountPct) / 100))
+        : priceVal;
+      twoTierMap.set(sz, {
+        ...base,
+        size: sz,
+        label: String(t?.label || base.label || formatSizeLabel(sz)),
+        short_label: String(
+          t?.short_label ||
+            base.short_label ||
+            (sz >= 100000 ? `₹${sz / 100000}L` : `₹${Math.round(sz / 1000)}K`),
+        ),
+        badge:
+          t?.badge !== undefined ? String(t.badge || "") : base.badge || "",
+        price: priceVal,
+        discounted_price:
+          t?.discounted_price !== undefined
+            ? Math.max(0, n(t.discounted_price, computedDiscounted))
+            : computedDiscounted,
+        coupon_eligible: couponEligible,
+        option_selling_price: Math.max(
+          0,
+          n(
+            t?.option_selling_price,
+            base.option_selling_price ?? OPTION_SELLING_ADDON_PRICES[sz] ?? 0,
+          ),
+        ),
+        enabled: t?.enabled !== undefined ? Boolean(t.enabled) : base.enabled,
+        public_visible:
+          t?.public_visible !== undefined
+            ? Boolean(t.public_visible)
+            : base.public_visible,
+      });
+    }
+  }
+
+  const two_step = {
+    ...dTwo,
+    ...sTwo,
+    enabled: sTwo.enabled !== undefined ? Boolean(sTwo.enabled) : dTwo.enabled,
+    public_visible:
+      sTwo.public_visible !== undefined
+        ? Boolean(sTwo.public_visible)
+        : dTwo.public_visible,
+    phase1_profit_target_pct: Math.max(
+      1,
+      Math.min(
+        50,
+        n(sTwo.phase1_profit_target_pct, dTwo.phase1_profit_target_pct),
+      ),
+    ),
+    phase2_profit_target_pct: Math.max(
+      1,
+      Math.min(
+        50,
+        n(sTwo.phase2_profit_target_pct, dTwo.phase2_profit_target_pct),
+      ),
+    ),
+    daily_loss_limit_pct: Math.max(
+      0.5,
+      Math.min(25, n(sTwo.daily_loss_limit_pct, dTwo.daily_loss_limit_pct)),
+    ),
+    overall_loss_limit_pct: Math.max(
+      1,
+      Math.min(50, n(sTwo.overall_loss_limit_pct, dTwo.overall_loss_limit_pct)),
+    ),
+    min_trading_days: Math.max(
+      0,
+      Math.round(n(sTwo.min_trading_days, dTwo.min_trading_days)),
+    ),
+    no_time_limit:
+      sTwo.no_time_limit !== undefined
+        ? Boolean(sTwo.no_time_limit)
+        : dTwo.no_time_limit,
+    profit_split: Math.max(
+      50,
+      Math.min(95, Math.round(n(sTwo.profit_split, dTwo.profit_split))),
+    ),
+    auto_activate_funded:
+      sTwo.auto_activate_funded !== undefined
+        ? Boolean(sTwo.auto_activate_funded)
+        : dTwo.auto_activate_funded,
+    trades_per_day: Math.max(
+      0,
+      Math.round(n(sTwo.trades_per_day, dTwo.trades_per_day)),
+    ),
+    consistency_rule_pct: normalizeConsistencyRulePct(
+      sTwo.consistency_rule_pct,
+      dTwo.consistency_rule_pct,
+    ),
+    coupon_code:
+      String(sTwo.coupon_code || dTwo.coupon_code || "FIRST10")
+        .trim()
+        .toUpperCase() || "FIRST10",
+    coupon_discount_pct: Math.max(
+      0,
+      Math.min(90, n(sTwo.coupon_discount_pct, dTwo.coupon_discount_pct)),
+    ),
+    option_selling_addon_enabled:
+      sTwo.option_selling_addon_enabled !== undefined
+        ? Boolean(sTwo.option_selling_addon_enabled)
+        : dTwo.option_selling_addon_enabled,
+    breach_policy: ["close_all_and_fail", "cancel_and_fail"].includes(
+      sTwo.breach_policy,
+    )
+      ? sTwo.breach_policy
+      : dTwo.breach_policy,
+    tiers: [...twoTierMap.values()].sort((a, b) => a.size - b.size),
+  };
+
   return {
     id: "funding_products",
     instant_funding,
     one_step,
+    two_step,
     updated_at: String(src.updated_at || ""),
   };
 }
@@ -450,7 +746,7 @@ export function normalizeFundingProductsConfig(raw) {
 /**
  * @param {any} rawConfig
  * @param {FundingSelectionInput} [selection]
- * @returns {{ ok: false; error: string } | { ok: true; product_type: string; plan_id: string; plan_name: string; account_size: number; challenge_fee: number; drawdown_mode: string; payout_cycle: string; rules: FundingSelectionRules }}
+ * @returns {{ ok: false; error: string } | { ok: true; product_type: string; plan_id: string; plan_name: string; account_size: number; challenge_fee: number; drawdown_mode: string; payout_cycle: string; option_selling_enabled?: boolean; option_selling_addon_fee?: number; coupon_eligible?: boolean; rules: FundingSelectionRules }}
  */
 export function resolveFundingProductSelection(rawConfig, selection = {}) {
   const cfg = normalizeFundingProductsConfig(rawConfig);
@@ -552,6 +848,63 @@ export function resolveFundingProductSelection(rawConfig, selection = {}) {
     };
   }
 
+  if (pType === PRODUCT_TYPES.TWO_STEP) {
+    const prod = cfg.two_step;
+    if (!prod.enabled) {
+      return { ok: false, error: "2-Step Challenge is currently disabled." };
+    }
+    const tier = prod.tiers.find((t) => Number(t.size) === accountSize);
+    if (!tier || !tier.enabled) {
+      return {
+        ok: false,
+        error: `Selected 2-Step Challenge size (${formatSizeLabel(accountSize)}) is not available.`,
+      };
+    }
+    const wantOptionSelling =
+      Boolean(selection.option_selling_addon) &&
+      Boolean(prod.option_selling_addon_enabled);
+    const addonFee = wantOptionSelling ? n(tier.option_selling_price, 0) : 0;
+    const baseFee = n(tier.price);
+    return {
+      ok: true,
+      product_type: PRODUCT_TYPES.TWO_STEP,
+      plan_id: wantOptionSelling
+        ? `two-step-${tier.size}-os`
+        : `two-step-${tier.size}`,
+      plan_name: wantOptionSelling
+        ? `2-Step Challenge ${tier.label} + Option Selling`
+        : `2-Step Challenge ${tier.label}`,
+      account_size: tier.size,
+      challenge_fee: baseFee + addonFee,
+      drawdown_mode: "fixed",
+      payout_cycle: "standard",
+      option_selling_enabled: wantOptionSelling,
+      option_selling_addon_fee: addonFee,
+      coupon_eligible: tier.coupon_eligible !== false,
+      rules: {
+        product_type: PRODUCT_TYPES.TWO_STEP,
+        phase: 1,
+        profit_target_pct: prod.phase1_profit_target_pct,
+        phase1_profit_target_pct: prod.phase1_profit_target_pct,
+        phase2_profit_target_pct: prod.phase2_profit_target_pct,
+        daily_loss_limit_pct: prod.daily_loss_limit_pct,
+        max_loss_limit: prod.overall_loss_limit_pct,
+        overall_loss_limit_pct: prod.overall_loss_limit_pct,
+        min_trading_days: prod.min_trading_days,
+        total_trading_days: 0,
+        no_time_limit: Boolean(prod.no_time_limit),
+        profit_split: prod.profit_split,
+        auto_activate_funded: Boolean(prod.auto_activate_funded),
+        trades_per_day: prod.trades_per_day,
+        consistency_rule_pct: prod.consistency_rule_pct,
+        breach_policy: prod.breach_policy,
+        option_selling_enabled: wantOptionSelling,
+        option_selling_addon_fee: addonFee,
+        coupon_eligible: tier.coupon_eligible !== false,
+      },
+    };
+  }
+
   return { ok: false, error: "Unsupported product type" };
 }
 
@@ -560,7 +913,10 @@ export function getAccountProductType(acct) {
   if (
     t === PRODUCT_TYPES.INSTANT ||
     t === PRODUCT_TYPES.ONE_STEP ||
-    t === PRODUCT_TYPES.ONE_STEP_FUNDED
+    t === PRODUCT_TYPES.ONE_STEP_FUNDED ||
+    t === PRODUCT_TYPES.TWO_STEP ||
+    t === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
+    t === PRODUCT_TYPES.TWO_STEP_FUNDED
   ) {
     return t;
   }
@@ -598,6 +954,9 @@ export function productBadgeLabel(acct) {
   }
   if (p === PRODUCT_TYPES.ONE_STEP) return "1-Step Challenge";
   if (p === PRODUCT_TYPES.ONE_STEP_FUNDED) return "1-Step Funded";
+  if (p === PRODUCT_TYPES.TWO_STEP) return "2-Step · Phase 1";
+  if (p === PRODUCT_TYPES.TWO_STEP_PHASE2) return "2-Step · Phase 2";
+  if (p === PRODUCT_TYPES.TWO_STEP_FUNDED) return "2-Step Funded";
   return acct?.account_type || "Challenge";
 }
 
@@ -692,7 +1051,10 @@ export function computeAccountRiskSnapshot({
     +(dailyStartingBalance - currentEquity).toFixed(2),
   );
   const dailyLossLimitPct =
-    productType === PRODUCT_TYPES.CLASSIC
+    productType === PRODUCT_TYPES.CLASSIC ||
+    productType === PRODUCT_TYPES.TWO_STEP ||
+    productType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
+    productType === PRODUCT_TYPES.TWO_STEP_FUNDED
       ? n(acct.daily_loss_limit_pct, n(evaluationRisk.daily_loss_limit_pct, 5))
       : n(acct.daily_loss_limit_pct, 3);
   const dailyLossLimitAmt = +(
@@ -711,10 +1073,7 @@ export function computeAccountRiskSnapshot({
       ? String(acct.drawdown_mode || "intraday").toLowerCase() === "eod"
         ? "eod"
         : "intraday"
-      : productType === PRODUCT_TYPES.ONE_STEP ||
-          productType === PRODUCT_TYPES.ONE_STEP_FUNDED
-        ? "fixed"
-        : "fixed";
+      : "fixed";
 
   const prevHigh = n(
     acct.highest_recorded_equity,
@@ -737,7 +1096,16 @@ export function computeAccountRiskSnapshot({
 
   const trailingDrawdownPct = n(
     acct.trailing_drawdown_pct,
-    n(acct.max_loss_limit, productType === PRODUCT_TYPES.INSTANT ? 5 : 6),
+    n(
+      acct.max_loss_limit,
+      productType === PRODUCT_TYPES.INSTANT
+        ? 5
+        : productType === PRODUCT_TYPES.TWO_STEP ||
+            productType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
+            productType === PRODUCT_TYPES.TWO_STEP_FUNDED
+          ? 10
+          : 6,
+    ),
   );
   const maxLossLimitPct =
     productType === PRODUCT_TYPES.INSTANT
@@ -745,7 +1113,11 @@ export function computeAccountRiskSnapshot({
       : productType === PRODUCT_TYPES.ONE_STEP ||
           productType === PRODUCT_TYPES.ONE_STEP_FUNDED
         ? n(acct.max_loss_limit, n(acct.overall_loss_limit_pct, 6))
-        : n(acct.max_loss_limit, n(evaluationRisk.max_loss_limit, 20));
+        : productType === PRODUCT_TYPES.TWO_STEP ||
+            productType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
+            productType === PRODUCT_TYPES.TWO_STEP_FUNDED
+          ? n(acct.max_loss_limit, n(acct.overall_loss_limit_pct, 10))
+          : n(acct.max_loss_limit, n(evaluationRisk.max_loss_limit, 20));
 
   let trailingDrawdownFloor = 0;
   let overallDrawdown = Math.max(
@@ -778,13 +1150,17 @@ export function computeAccountRiskSnapshot({
 
   // Profit target & progress
   const profitTargetPct =
-    productType === PRODUCT_TYPES.INSTANT
+    productType === PRODUCT_TYPES.INSTANT ||
+    productType === PRODUCT_TYPES.ONE_STEP_FUNDED ||
+    productType === PRODUCT_TYPES.TWO_STEP_FUNDED
       ? 0
       : productType === PRODUCT_TYPES.ONE_STEP
         ? n(acct.profit_target_pct, 10)
-        : productType === PRODUCT_TYPES.ONE_STEP_FUNDED
-          ? 0
-          : n(acct.profit_target_pct, n(evaluationRisk.profit_target_pct, 8));
+        : productType === PRODUCT_TYPES.TWO_STEP
+          ? n(acct.profit_target_pct, 8)
+          : productType === PRODUCT_TYPES.TWO_STEP_PHASE2
+            ? n(acct.profit_target_pct, 5)
+            : n(acct.profit_target_pct, n(evaluationRisk.profit_target_pct, 8));
   const profitTargetAmt = +((startingCapital * profitTargetPct) / 100).toFixed(
     2,
   );
@@ -816,7 +1192,11 @@ export function computeAccountRiskSnapshot({
   const profitSplit =
     productType === PRODUCT_TYPES.CLASSIC
       ? Math.round(n(acct.profit_split, n(evaluationRisk.profit_split, 70)))
-      : Math.round(n(acct.profit_split, 80));
+      : productType === PRODUCT_TYPES.TWO_STEP ||
+          productType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
+          productType === PRODUCT_TYPES.TWO_STEP_FUNDED
+        ? Math.round(n(acct.profit_split, 90))
+        : Math.round(n(acct.profit_split, 80));
 
   const eligibleProfitBase =
     productType === PRODUCT_TYPES.INSTANT
@@ -853,7 +1233,7 @@ export function computeAccountRiskSnapshot({
       (productType === PRODUCT_TYPES.INSTANT ? "biweekly" : "standard"),
   );
   const payoutIntervalDays =
-    payoutCycle === "monthly" ? 30 : payoutCycle === "biweekly" ? 14 : 0;
+    payoutCycle === "monthly" ? 15 : payoutCycle === "biweekly" ? 8 : 0;
   const payoutEligible =
     isFunded &&
     String(acct.status || "") !== "Failed" &&
@@ -862,15 +1242,17 @@ export function computeAccountRiskSnapshot({
     consistencyOk;
 
   const minTradingDays =
-    productType === PRODUCT_TYPES.INSTANT
+    productType === PRODUCT_TYPES.INSTANT ||
+    productType === PRODUCT_TYPES.ONE_STEP_FUNDED ||
+    productType === PRODUCT_TYPES.TWO_STEP_FUNDED
       ? 0
-      : productType === PRODUCT_TYPES.ONE_STEP
+      : productType === PRODUCT_TYPES.ONE_STEP ||
+          productType === PRODUCT_TYPES.TWO_STEP ||
+          productType === PRODUCT_TYPES.TWO_STEP_PHASE2
         ? Math.round(n(acct.min_trading_days, 3))
-        : productType === PRODUCT_TYPES.ONE_STEP_FUNDED
-          ? 0
-          : Math.round(
-              n(acct.min_trading_days, n(evaluationRisk.min_trading_days, 10)),
-            );
+        : Math.round(
+            n(acct.min_trading_days, n(evaluationRisk.min_trading_days, 10)),
+          );
 
   return {
     product_type: productType,

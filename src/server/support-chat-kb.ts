@@ -122,8 +122,8 @@ Support Languages: English & Hindi (सहायता हिंदी में
 4. **Is it simulated capital or real payouts?**
    Evaluation and programme accounts hold simulated/virtual capital (no real money is traded on evaluation accounts and no broker order is placed on an exchange). Qualifying traders receive real INR payouts (performance rewards) to verified UPI/bank after meeting conditions and KYC.
 5. **What are the payout cycles and profit split?**
-   - **Bi-weekly (every 14 days)**: **80% profit split** to trader.
-   - **Monthly (every 30 days)**: **90% profit split** to trader.
+   - **8-Day (every 8 days)**: **80% profit split** to trader.
+   - **15-Day (every 15 days)**: **90% profit split** to trader.
    - Requirements: minimum 3 trading days in the payout cycle, completed KYC, and no rule breach.
    - (Classic plans on ${website}, if purchased, carry their own published 70% split and 24-hour payout terms.)
 6. **Do I get my challenge fee back?**

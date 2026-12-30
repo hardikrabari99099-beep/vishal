@@ -332,14 +332,19 @@ export async function triggerChallengePass({
 
   const productType = getAccountProductType(account);
   const isClassic = productType === PRODUCT_TYPES.CLASSIC;
+  const isTwoStepPhase1 = productType === PRODUCT_TYPES.TWO_STEP;
+  const isTwoStepPhase2 = productType === PRODUCT_TYPES.TWO_STEP_PHASE2;
   const rawCfg = await db.get("settings", "funding_products");
   const cfg = normalizeFundingProductsConfig(rawCfg);
-  const autoActivate =
-    account.auto_activate_funded !== undefined
+  const autoActivate = isTwoStepPhase1
+    ? true
+    : account.auto_activate_funded !== undefined
       ? Boolean(account.auto_activate_funded)
       : isClassic
         ? true
-        : Boolean(cfg.one_step.auto_activate_funded);
+        : isTwoStepPhase2
+          ? Boolean(cfg.two_step.auto_activate_funded)
+          : Boolean(cfg.one_step.auto_activate_funded);
 
   let fundedAccount = null;
   if (autoActivate) {
@@ -352,27 +357,60 @@ export async function triggerChallengePass({
     } else {
       const cap = num(account.starting_capital, 100000);
       const todayKey = getIstDateKey(ts);
-      const fundedPrefix = isClassic ? "IF-FD" : "IF-1F";
+      const fundedPrefix = isClassic
+        ? "IF-FD"
+        : isTwoStepPhase1
+          ? "IF-2P2"
+          : isTwoStepPhase2
+            ? "IF-2F"
+            : "IF-1F";
       const fundedProductType = isClassic
         ? PRODUCT_TYPES.CLASSIC
-        : PRODUCT_TYPES.ONE_STEP_FUNDED;
-      const defaultSplit = isClassic ? 70 : cfg.one_step.profit_split || 80;
+        : isTwoStepPhase1
+          ? PRODUCT_TYPES.TWO_STEP_PHASE2
+          : isTwoStepPhase2
+            ? PRODUCT_TYPES.TWO_STEP_FUNDED
+            : PRODUCT_TYPES.ONE_STEP_FUNDED;
+      const defaultSplit = isClassic
+        ? 70
+        : isTwoStepPhase1 || isTwoStepPhase2
+          ? cfg.two_step.profit_split || 90
+          : cfg.one_step.profit_split || 80;
       const cleanPlan = String(
-        account.plan_name || (isClassic ? "IndiFunded" : "1-Step"),
+        account.plan_name ||
+          (isClassic
+            ? "IndiFunded"
+            : isTwoStepPhase1 || isTwoStepPhase2
+              ? "2-Step"
+              : "1-Step"),
       )
-        .replace(/Challenge/i, "")
+        .replace(/Phase\s*1|Phase\s*2|Challenge/gi, "")
+        .replace(/\s{2,}/g, " ")
         .trim();
+      const nextTargetPct = isTwoStepPhase1
+        ? num(
+            account.phase2_profit_target_pct,
+            num(cfg.two_step.phase2_profit_target_pct, 5),
+          )
+        : 0;
+      const nextAccountType = isTwoStepPhase1 ? "Challenge" : "Funded";
+      const nextPlanName = isTwoStepPhase1
+        ? `${cleanPlan || "2-Step"} Phase 2`
+        : `${cleanPlan || "IndiFunded"} Funded`;
       fundedAccount = {
-        id: `acct-funded-${account.id}`,
+        id: isTwoStepPhase1
+          ? `acct-phase2-${account.id}`
+          : `acct-funded-${account.id}`,
         parent_account_id: account.id,
         order_id: account.order_id || "",
         account_number: `${fundedPrefix}-${String(account.id).slice(-6).toUpperCase()}`,
         user_id: account.user_id,
         user_email: account.user_email,
         product_type: fundedProductType,
+        phase: isTwoStepPhase1 ? 2 : undefined,
         plan_id: account.plan_id,
-        plan_name: `${cleanPlan || "IndiFunded"} Funded`,
-        account_type: "Funded",
+        plan_name: nextPlanName,
+        account_type: nextAccountType,
         starting_capital: cap,
         balance: cap,
         current_equity: cap,
@@ -389,11 +427,14 @@ export async function triggerChallengePass({
           cap *
           (1 - snapshot.max_loss_limit_pct / 100)
         ).toFixed(2),
-        profit_target_pct: 0,
+        profit_target_pct: nextTargetPct,
+        phase2_profit_target_pct: isTwoStepPhase1 ? nextTargetPct : undefined,
         daily_loss_limit_pct: snapshot.daily_loss_limit_pct,
         max_loss_limit: snapshot.max_loss_limit_pct,
         overall_loss_limit_pct: snapshot.max_loss_limit_pct,
-        min_trading_days: 0,
+        min_trading_days: isTwoStepPhase1
+          ? num(account.min_trading_days, num(cfg.two_step.min_trading_days, 3))
+          : 0,
         total_trading_days: isClassic ? account.total_trading_days || 30 : 0,
         no_time_limit: !isClassic,
         trades_per_day:
@@ -401,12 +442,21 @@ export async function triggerChallengePass({
             ? Number(account.trades_per_day) || 0
             : 0,
         profit_split: account.profit_split || defaultSplit,
+        auto_activate_funded: isTwoStepPhase1
+          ? account.auto_activate_funded !== undefined
+            ? Boolean(account.auto_activate_funded)
+            : Boolean(cfg.two_step.auto_activate_funded)
+          : undefined,
+        option_selling_enabled: Boolean(account.option_selling_enabled),
+        consistency_rule_pct: account.consistency_rule_pct,
         breach_policy: account.breach_policy || "close_all_and_fail",
         automation_enabled: true,
         automation_started_at: ts,
-        status: "Funded",
+        status: isTwoStepPhase1 ? "Active" : "Funded",
         trading_enabled: true,
-        note: `Auto-activated after passing ${account.account_number}`,
+        note: isTwoStepPhase1
+          ? `Auto-advanced to Phase 2 after passing ${account.account_number}`
+          : `Auto-activated after passing ${account.account_number}`,
         created_at: ts,
         updated_at: ts,
       };
@@ -748,9 +798,11 @@ export async function evaluateAccountRisk({
     });
   }
 
-  // Check Challenge auto-pass conditions for 1-Step and IndiFunded Classic Challenge accounts
+  // Check Challenge auto-pass conditions for 1-Step, 2-Step (Phase 1 & 2), and IndiFunded Classic Challenge accounts
   const isChallengeAccount =
     productType === PRODUCT_TYPES.ONE_STEP ||
+    productType === PRODUCT_TYPES.TWO_STEP ||
+    productType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
     (productType === PRODUCT_TYPES.CLASSIC &&
       String(working.account_type || "") === "Challenge");
   if (

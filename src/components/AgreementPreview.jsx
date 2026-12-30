@@ -8,12 +8,7 @@ import {
   ShieldCheck,
   Wallet,
 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { useSettings } from "../context/SettingsContext";
 import { toast } from "sonner";
 
@@ -64,7 +59,7 @@ function buildDocuments(brandName, companyName, address, email) {
         },
         {
           heading: "3. Profit Split Structure",
-          body: "Track 01 Classic Funded accounts share 70% of net profits with the Trader and 30% with the Company. Track 02 Instant Funding and 1-Step accounts share 80% bi-weekly or up to 90% on monthly payout cycles.",
+          body: "Track 01 Classic Funded accounts share 70% of net profits with the Trader and 30% with the Company. Track 02 Instant Funding and 1-Step accounts share 80% on 8-day or up to 90% on 15-day payout cycles.",
         },
         {
           heading: "4. Supported Execution Platforms & Segments",
@@ -230,7 +225,12 @@ export default function AgreementPreview() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadPrintableDocument(doc, brandName, companyName, address)
+                    downloadPrintableDocument(
+                      doc,
+                      brandName,
+                      companyName,
+                      address,
+                    )
                   }
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[var(--border-hi)] bg-[var(--bg-1)] hover:border-[var(--accent-hi)] text-[var(--text)] text-xs font-medium transition-colors whitespace-nowrap"
                 >
@@ -258,10 +258,12 @@ export default function AgreementPreview() {
                 <Clock size={14} className="text-[var(--emerald)]" /> 24h SLA
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Wallet size={14} className="text-[var(--emerald)]" /> UPI / IMPS / NEFT
+                <Wallet size={14} className="text-[var(--emerald)]" /> UPI /
+                IMPS / NEFT
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck size={14} className="text-[var(--emerald)]" /> Zero Loss Liability
+                <ShieldCheck size={14} className="text-[var(--emerald)]" /> Zero
+                Loss Liability
               </span>
             </div>
           </div>

@@ -712,6 +712,95 @@ export function useLiveMarketQuotes(
     };
   }, [fetchQuotes, pollMs, enabled, marketStatus, symbolKey]);
 
+  // Smooth real-time Server-Sent Events stream (powered by Upstox V3 WebSocket when configured).
+  // Automatically skipped in SSR/tests and degrades gracefully to the polling interval above.
+  useEffect(() => {
+    if (
+      !enabled ||
+      !pollMs ||
+      pollMs < 1000 ||
+      !symbolKey ||
+      typeof window === "undefined" ||
+      typeof EventSource === "undefined" ||
+      import.meta.env?.MODE === "test"
+    ) {
+      return;
+    }
+    const streamSymbols = symbolList.slice(0, 25);
+    if (!streamSymbols.length) return;
+
+    let es = null;
+    try {
+      es = new EventSource(
+        `/api/market/stream?symbols=${encodeURIComponent(streamSymbols.join(","))}`,
+      );
+    } catch {
+      return;
+    }
+
+    const onQuotes = (evt) => {
+      if (!aliveQuotesRef.current || currentSymbolKeyRef.current !== symbolKey)
+        return;
+      let payload = null;
+      try {
+        payload = JSON.parse(evt.data);
+      } catch {
+        return;
+      }
+      const incoming = Array.isArray(payload?.quotes) ? payload.quotes : [];
+      if (!incoming.length) return;
+      const status = payload.marketStatus === "LIVE" ? "LIVE" : "CLOSED";
+      const isLiveStatus = status === "LIVE";
+      serverConfirmedStatusRef.current = status;
+      lastMarketStatus = status;
+
+      const bySym = new Map();
+      for (const q of prevQuotesRef.current || []) {
+        if (q?.symbol) bySym.set(q.symbol.toUpperCase(), q);
+      }
+      const now = Date.now();
+      for (const q of incoming) {
+        if (!q?.symbol || !(Number(q.ltp) > 0)) continue;
+        const sym = q.symbol.toUpperCase();
+        const normalized = { ...q, symbol: sym, marketStatus: status };
+        bySym.set(sym, normalized);
+        authoritativeQuotesRef.current[sym] = normalized;
+        quoteMemCache.set(sym, { quote: normalized, ts: now });
+        recordAuthoritativeBase(
+          sym,
+          normalized,
+          Boolean(chartFeedCfg.reconcile_on_api),
+        );
+        emitLiveTick(sym, normalized);
+      }
+      const mergedList = Array.from(bySym.values());
+      liveWorkingQuotesRef.current = mergedList;
+      lastUiCommitRef.current = now;
+      triggerFlashes(mergedList, 650, isLiveStatus);
+      if (!quotesMatch(prevQuotesRef.current, mergedList)) {
+        prevQuotesRef.current = mergedList;
+        setQuotes(mergedList);
+      }
+      setMarketStatus((cur) => (cur === status ? cur : status));
+      if (payload.fetchedAt) setFetchedAt(payload.fetchedAt);
+      setLoading(false);
+      setError(null);
+    };
+
+    es.addEventListener("quotes", onQuotes);
+    return () => {
+      es.removeEventListener("quotes", onQuotes);
+      es.close();
+    };
+  }, [
+    enabled,
+    pollMs,
+    symbolKey,
+    symbolList,
+    chartFeedCfg.reconcile_on_api,
+    triggerFlashes,
+  ]);
+
   // High-frequency millisecond trailing-3-digit tick loop strictly active during server-confirmed live market hours
   useEffect(() => {
     const isMarketLive =

@@ -3,6 +3,13 @@
 // - BennyThadikaran/BseIndiaApi pattern (BSE Sensex / scrip feed)
 // - 0xramm/Indian-Stock-Market-API pattern (NSE .NS / BSE .BO / index chart & search feed)
 // - Mathieu2301/Tradingview-API pattern (TradingView scanner + wss://data.tradingview.com/socket.io/websocket historical OHLCV)
+// - upstox/upstox-nodejs (official upstox-js-sdk live quotes, HistoryV3Api candles, MarketDataStreamerV3 ticks)
+import {
+  getUpstoxCandles,
+  getUpstoxLiveTick,
+  getUpstoxQuotes,
+  isUpstoxConfigured,
+} from "./upstox-feed";
 
 export type MarketInstrument = {
   symbol: string;
@@ -36,6 +43,7 @@ export type MarketQuote = {
   changePct: number;
   volume: number;
   source:
+    | "Upstox"
     | "NSE"
     | "BSE"
     | "TradingView"
@@ -2614,7 +2622,23 @@ async function fetchUnifiedChart(
   inst: MarketInstrument,
   tf = "5m",
 ): Promise<{ quote: MarketQuote; candles: MarketCandle[] } | null> {
-  // Start both providers concurrently, preferring Yahoo when valid because
+  // Primary: official Upstox HistoryV3Api when UPSTOX_ACCESS_TOKEN is configured.
+  if (
+    isUpstoxConfigured() &&
+    inst.kind !== "OPTION" &&
+    inst.kind !== "FUTURE"
+  ) {
+    const upstoxChart = await getUpstoxCandles(
+      inst,
+      tf,
+      getIndianMarketStatus(),
+    );
+    if (upstoxChart && upstoxChart.candles.length >= 15) {
+      return upstoxChart;
+    }
+  }
+
+  // Fallback: start both providers concurrently, preferring Yahoo when valid because
   // unauthenticated TradingView WS sessions truncate NSE bars at 15:10 IST.
   const yahooPromise = fetchYahooChart(inst, tf);
   const tvPromise = tryTradingViewChartHistory(inst, tf);
@@ -3095,8 +3119,11 @@ async function refreshBaseInstruments(
   const fastMcIndexes = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY"].filter(
     (s) => stale.some((i) => i.symbol === s),
   );
-  const [tvMap, nseMap, legacyIndexMap, bseSensex, mcEntries] =
+  const [upstoxMap, tvMap, nseMap, legacyIndexMap, bseSensex, mcEntries] =
     await Promise.all([
+      isUpstoxConfigured()
+        ? getUpstoxQuotes(stale)
+        : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
       tryTradingViewScannerQuotes(stale),
       wantsNseIdx
         ? tryNseIndices()
@@ -3116,6 +3143,7 @@ async function refreshBaseInstruments(
   await Promise.all(
     stale.map(async (inst) => {
       let direct =
+        upstoxMap.get(inst.symbol) ||
         tvMap.get(inst.symbol) ||
         mcMap.get(inst.symbol) ||
         (inst.symbol === "SENSEX" ? bseSensex : nseMap.get(inst.symbol)) ||
@@ -3219,6 +3247,31 @@ export async function getQuotes(rawSymbols?: string[]): Promise<{
   const results = new Map<string, MarketQuote>();
 
   for (const inst of baseList) {
+    const wsTick = isUpstoxConfigured() ? getUpstoxLiveTick(inst.symbol) : null;
+    if (wsTick && now - wsTick.ts < 5_000) {
+      const liveQuote: MarketQuote = {
+        symbol: inst.symbol,
+        providerSymbol: inst.providerSymbol,
+        name: inst.name,
+        exchange: inst.exchange,
+        kind: inst.kind,
+        lot: inst.lot,
+        ltp: wsTick.ltp,
+        prevClose: wsTick.prevClose,
+        open: wsTick.open,
+        high: wsTick.high,
+        low: wsTick.low,
+        change: wsTick.change,
+        changePct: wsTick.changePct,
+        volume: wsTick.volume,
+        source: "Upstox",
+        marketStatus: getIndianMarketStatus(),
+        updatedAt: new Date(wsTick.ts).toISOString(),
+      };
+      results.set(inst.symbol, liveQuote);
+      quoteCache.set(inst.symbol, { data: liveQuote, ts: wsTick.ts });
+      continue;
+    }
     const cached = quoteCache.get(inst.symbol);
     if (cached) {
       results.set(inst.symbol, cached.data);

@@ -9,7 +9,7 @@ export const Route = createFileRoute("/_site/challenges")({
     buildRouteHead({
       title: "Trading Challenges & Instant Funding India | IndiFunded",
       description:
-        "Compare IndiFunded NIFTY and BANK NIFTY trading challenges (70% split), Instant Funding, and 1-Step funded accounts up to ₹10,00,000 with one-time INR fees.",
+        "Compare IndiFunded 2-Step Challenges (₹50K–₹10L, from ₹999, up to 90% split), Classic Challenges (70% split), Instant Funding, and 1-Step accounts with one-time INR fees.",
       path: "/challenges",
       breadcrumbs: [
         { name: "Home", path: "/" },

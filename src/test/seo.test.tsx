@@ -113,11 +113,12 @@ describe("IndiFunded Technical SEO, AI Search & Schema Verification", () => {
 
     expect(catalog["@type"]).toBe("ItemList");
     expect(catalog.url).toBe("https://indifunded.com/challenges");
-    expect(catalog.itemListElement.length).toBe(DEFAULT_PLANS.length + 2);
+    expect(catalog.itemListElement.length).toBe(DEFAULT_PLANS.length + 3);
     const catalogJson = JSON.stringify(catalog);
     expect(catalogJson).toContain('"priceCurrency":"INR"');
     expect(catalogJson).toContain("Instant Funding");
     expect(catalogJson).toContain("1-Step Challenge");
+    expect(catalogJson).toContain("2-Step Challenge");
   });
 
   it("emits exact homepage metadata, canonical https://indifunded.com/, Organization, WebSite, BreadcrumbList, and 10-question FAQPage JSON-LD", () => {
@@ -272,7 +273,7 @@ describe("IndiFunded Technical SEO, AI Search & Schema Verification", () => {
       expect(ssrHtml).toContain(item.q);
     }
     expect(ssrHtml).toContain("BRVS Education Pvt Ltd");
-    expect(ssrHtml).toContain("80% bi-weekly or 90% monthly profit split");
+    expect(ssrHtml).toContain("80% (8-day) or 90% (15-day) profit split");
     expect(ssrHtml).toContain("Within 24 hours of profit verification");
   });
 });
