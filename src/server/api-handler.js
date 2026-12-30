@@ -2258,11 +2258,12 @@ async function route(request, path) {
     return json(MARKET_INSTRUMENTS);
   }
   if (is("GET", "/market/status")) {
-    const [{ getUpstoxFeedStatus }, { getIndianMarketStatus }] =
-      await Promise.all([import("./upstox-feed"), import("./market-data")]);
+    const { getIndianMarketStatus } = await import("./market-data");
     return json(
       {
-        ...getUpstoxFeedStatus(),
+        configured: false,
+        connected: false,
+        provider: "Hybrid",
         marketStatus: getIndianMarketStatus(),
       },
       200,
@@ -2270,15 +2271,7 @@ async function route(request, path) {
     );
   }
   if (is("GET", "/market/stream")) {
-    const [
-      { getQuotes, getIndianMarketStatus, resolveInstrument },
-      {
-        ensureUpstoxStreamer,
-        getUpstoxFeedStatus,
-        resolveUpstoxInstrumentKey,
-        subscribeUpstoxTicks,
-      },
-    ] = await Promise.all([import("./market-data"), import("./upstox-feed")]);
+    const { getQuotes, getIndianMarketStatus } = await import("./market-data");
     const raw = url.searchParams.get("symbols") || "NIFTY,BANKNIFTY,SENSEX";
     const requestedSymbols = Array.from(
       new Set(
@@ -2288,16 +2281,12 @@ async function route(request, path) {
           .filter((s) => /^[A-Z0-9.&_-]{1,24}$/.test(s)),
       ),
     ).slice(0, 25);
-    const wantedSet = new Set(requestedSymbols);
     const encoder = new TextEncoder();
     let cleanup = () => {};
 
     const stream = new ReadableStream({
       start(controller) {
         let closed = false;
-        let lastFlush = 0;
-        let pendingTimer = null;
-        const pendingTicks = new Map();
 
         const sendEvent = (event, data) => {
           if (closed) return;
@@ -2312,62 +2301,6 @@ async function route(request, path) {
           }
         };
 
-        const flushTicks = () => {
-          pendingTimer = null;
-          if (closed || pendingTicks.size === 0) return;
-          lastFlush = Date.now();
-          const list = Array.from(pendingTicks.values());
-          pendingTicks.clear();
-          sendEvent("quotes", {
-            quotes: list,
-            marketStatus: getIndianMarketStatus(),
-            provider: getUpstoxFeedStatus().provider,
-            fetchedAt: new Date().toISOString(),
-          });
-        };
-
-        const unsubscribe = subscribeUpstoxTicks((tick) => {
-          if (closed || !wantedSet.has(tick.symbol)) return;
-          const inst = resolveInstrument(tick.symbol);
-          pendingTicks.set(tick.symbol, {
-            symbol: inst.symbol,
-            providerSymbol: inst.providerSymbol,
-            name: inst.name,
-            exchange: inst.exchange,
-            kind: inst.kind,
-            lot: inst.lot,
-            ltp: tick.ltp,
-            prevClose: tick.prevClose,
-            open: tick.open,
-            high: tick.high,
-            low: tick.low,
-            change: tick.change,
-            changePct: tick.changePct,
-            volume: tick.volume,
-            source: "Upstox",
-            marketStatus: getIndianMarketStatus(),
-            updatedAt: new Date(tick.ts).toISOString(),
-          });
-          const elapsed = Date.now() - lastFlush;
-          if (elapsed >= 120) {
-            flushTicks();
-          } else if (!pendingTimer) {
-            pendingTimer = setTimeout(flushTicks, 120 - elapsed);
-          }
-        });
-
-        // Push initial snapshot & ensure live Upstox WS subscriptions
-        Promise.all(
-          requestedSymbols.map((s) =>
-            resolveUpstoxInstrumentKey(resolveInstrument(s)).catch(() => null),
-          ),
-        )
-          .then((keys) => {
-            const validKeys = keys.filter(Boolean);
-            if (validKeys.length) void ensureUpstoxStreamer(validKeys);
-          })
-          .catch(() => {});
-
         const pushSnapshot = () => {
           if (closed) return;
           getQuotes(requestedSymbols)
@@ -2375,7 +2308,7 @@ async function route(request, path) {
               if (!closed && res?.quotes?.length) {
                 sendEvent("quotes", {
                   ...res,
-                  provider: getUpstoxFeedStatus().provider,
+                  provider: "Hybrid",
                 });
               }
             })
@@ -2385,11 +2318,7 @@ async function route(request, path) {
 
         const snapMs = getIndianMarketStatus() === "LIVE" ? 1500 : 15000;
         const intervalId = setInterval(() => {
-          if (!getUpstoxFeedStatus().connected) {
-            pushSnapshot();
-          } else {
-            sendEvent("ping", { ts: Date.now() });
-          }
+          pushSnapshot();
         }, snapMs);
         intervalId.unref?.();
 
@@ -2397,8 +2326,6 @@ async function route(request, path) {
           if (closed) return;
           closed = true;
           clearInterval(intervalId);
-          if (pendingTimer) clearTimeout(pendingTimer);
-          unsubscribe();
         };
 
         request.signal?.addEventListener?.(
