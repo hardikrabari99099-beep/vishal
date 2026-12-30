@@ -270,8 +270,8 @@ export default function UserAccounts() {
           [
             "Payout schedule",
             snap.payout_cycle === "monthly"
-              ? `Monthly (${snap.profit_split}% split · every 30d)`
-              : `Bi-Weekly (${snap.profit_split}% split · every 14d)`,
+              ? `15-Day (${snap.profit_split}% split · every 15d)`
+              : `8-Day (${snap.profit_split}% split · every 8d)`,
           ],
           ["Withdrawable share", formatINR(snap.withdrawable_profit)],
           [
@@ -1056,8 +1056,8 @@ export default function UserAccounts() {
                             <span className="text-[var(--muted)]">Payout cycle</span>
                             <span className="font-mono text-[var(--text)]">
                               {snap.payout_cycle === "monthly"
-                                ? "Monthly (90%)"
-                                : "Bi-Weekly (80%)"}
+                                ? "15-Day (90%)"
+                                : "8-Day (80%)"}
                             </span>
                           </div>
                         </>

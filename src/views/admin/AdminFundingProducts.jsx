@@ -705,7 +705,7 @@ export default function AdminFundingProducts() {
             <div className="grid md:grid-cols-2 gap-4 pt-3 border-t border-[var(--border)]">
               <div className="p-4 rounded-xl bg-[var(--bg-1)] border border-[var(--border)] space-y-3">
                 <div className="text-xs font-mono uppercase tracking-wider text-[var(--emerald)]">
-                  Bi-Weekly Payout Option
+                  8-Day Payout Option
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -738,7 +738,7 @@ export default function AdminFundingProducts() {
               </div>
               <div className="p-4 rounded-xl bg-[var(--bg-1)] border border-[var(--border)] space-y-3">
                 <div className="text-xs font-mono uppercase tracking-wider text-[var(--accent)]">
-                  Monthly Payout Option
+                  15-Day Payout Option
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1241,7 +1241,7 @@ export default function AdminFundingProducts() {
               <div>
                 <Label>Launch Coupon Code</Label>
                 <Input
-                  value={two.coupon_code || "INDI10"}
+                  value={two.coupon_code || "FIRST10"}
                   onChange={(e) =>
                     updateTwoStep({ coupon_code: e.target.value.toUpperCase() })
                   }

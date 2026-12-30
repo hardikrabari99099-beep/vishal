@@ -86,10 +86,26 @@ export function HeroFX() {
             <g
               key={i}
               className={`hero-candle ${isPulseCandle ? "hero-candle-live" : ""}`}
-              style={isPulseCandle ? { animationDelay: `${(i * 0.35).toFixed(2)}s` } : undefined}
+              style={
+                isPulseCandle
+                  ? { animationDelay: `${(i * 0.35).toFixed(2)}s` }
+                  : undefined
+              }
             >
-              <line x1={c.x + 5} x2={c.x + 5} y1={c.y - 10} y2={c.y + c.h + 10} />
-              <rect x={c.x} y={c.y} width="10" height={c.h} rx="2" className={c.up ? "up" : "down"} />
+              <line
+                x1={c.x + 5}
+                x2={c.x + 5}
+                y1={c.y - 10}
+                y2={c.y + c.h + 10}
+              />
+              <rect
+                x={c.x}
+                y={c.y}
+                width="10"
+                height={c.h}
+                rx="2"
+                className={c.up ? "up" : "down"}
+              />
             </g>
           );
         })}
@@ -135,11 +151,11 @@ export function HeroFX() {
 }
 
 const staticTicks = [
-  [Zap, "NSE & BSE market prices may be delayed"],
-  [Wallet, "Up to 70% profit split"],
-  [Trophy, "Funded up to ₹5,00,000"],
+  [Wallet, "Up to 90% profit split"],
+  [Trophy, "Funded up to ₹10,00,000"],
   [ShieldCheck, "Clear, published rules"],
-  [BadgeIndianRupee, "Payouts within 24 hours"],
+  [BadgeIndianRupee, "8-day & 15-day payouts"],
+  [Zap, "7-day full refund if no trade"],
 ];
 
 const TICKER_SYMBOLS = [
@@ -154,34 +170,19 @@ const TICKER_SYMBOLS = [
 ];
 
 export function Ticker() {
-  const [quotesReady, setQuotesReady] = useState(false);
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    if (typeof window === "undefined") return undefined;
-    let cancelled = false;
-    let timerId = 0;
-    let idleId = 0;
-    const activate = () => {
-      if (!cancelled) setQuotesReady(true);
-    };
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(activate, { timeout: 1200 });
-    } else {
-      timerId = window.setTimeout(activate, 700);
-    }
-    return () => {
-      cancelled = true;
-      if (idleId && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
-      if (timerId) window.clearTimeout(timerId);
-    };
+    setMounted(true);
   }, []);
-  const { quotes, flashMap, marketStatus } = useLiveMarketQuotes(TICKER_SYMBOLS, {
-    enabled: quotesReady,
-    pollMs: 6000,
-    microTick: true,
-  });
-  const [tickerRef, tickerPaused] = useOffscreenPause("0px");
+  const { quotes, flashMap, marketStatus } = useLiveMarketQuotes(
+    TICKER_SYMBOLS,
+    {
+      enabled: mounted,
+      pollMs: 6000,
+      microTick: true,
+    },
+  );
+  const [tickerRef, tickerPaused] = useOffscreenPause("160px 0px");
   const hasQuotes = quotes.length > 0;
   const isLive = marketStatus === "LIVE";
 
@@ -190,27 +191,47 @@ export function Ticker() {
       ref={tickerRef}
       className={`home-ticker ${tickerPaused ? "is-marquee-paused" : ""}`}
       aria-label="Live NSE and BSE market prices"
+      data-testid="home-price-ticker"
     >
       <div className="home-ticker-track">
         {[0, 1].map((k) => (
-          <div className="home-ticker-group" key={k}>
+          <div
+            className="home-ticker-group"
+            key={k}
+            aria-hidden={k === 1 ? "true" : undefined}
+          >
             {hasQuotes
               ? quotes.map((q) => {
                   const up = q.changePct >= 0;
                   const Icon = up ? TrendingUp : TrendingDown;
                   const flash = isLive ? flashMap?.[q.symbol] : "";
                   const flashCls =
-                    flash === "up" ? "price-tick-up" : flash === "down" ? "price-tick-down" : "";
+                    flash === "up"
+                      ? "price-tick-up"
+                      : flash === "down"
+                        ? "price-tick-down"
+                        : "";
                   return (
-                    <span key={`${k}-${q.symbol}`} className="tabular-nums">
-                      <Icon size={15} className={up ? "ticker-ico-up" : "ticker-ico-down"} />
+                    <span
+                      key={`${k}-${q.symbol}`}
+                      className="home-ticker-item tabular-nums"
+                    >
+                      <Icon
+                        size={14}
+                        className={up ? "ticker-ico-up" : "ticker-ico-down"}
+                      />
                       <strong className="ticker-sym">{q.symbol}</strong>
                       <em className="ticker-ex">{q.exchange}</em>
                       <strong className={`ticker-px ${flashCls}`}>
-                        {q.kind === "EQUITY" ? `₹${formatPrice(q.ltp)}` : formatPrice(q.ltp)}
+                        {q.kind === "EQUITY"
+                          ? `₹${formatPrice(q.ltp)}`
+                          : formatPrice(q.ltp)}
                       </strong>
-                      {isLive && q.tickLive && <em>Simulated</em>}
-                      <em className={up ? "ticker-chg is-up" : "ticker-chg is-down"}>
+                      <em
+                        className={
+                          up ? "ticker-chg is-up" : "ticker-chg is-down"
+                        }
+                      >
                         {up ? "+" : ""}
                         {q.changePct.toFixed(2)}%
                       </em>
@@ -219,8 +240,8 @@ export function Ticker() {
                 })
               : null}
             {staticTicks.map(([Icon, t], i) => (
-              <span key={`${k}-s-${i}`}>
-                <Icon size={15} />
+              <span key={`${k}-s-${i}`} className="home-ticker-item">
+                <Icon size={14} />
                 {t}
               </span>
             ))}

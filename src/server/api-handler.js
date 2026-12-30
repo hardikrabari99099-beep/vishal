@@ -2257,6 +2257,177 @@ async function route(request, path) {
     const { MARKET_INSTRUMENTS } = await import("./market-data");
     return json(MARKET_INSTRUMENTS);
   }
+  if (is("GET", "/market/status")) {
+    const [{ getUpstoxFeedStatus }, { getIndianMarketStatus }] =
+      await Promise.all([import("./upstox-feed"), import("./market-data")]);
+    return json(
+      {
+        ...getUpstoxFeedStatus(),
+        marketStatus: getIndianMarketStatus(),
+      },
+      200,
+      { "cache-control": "no-store" },
+    );
+  }
+  if (is("GET", "/market/stream")) {
+    const [
+      { getQuotes, getIndianMarketStatus, resolveInstrument },
+      {
+        ensureUpstoxStreamer,
+        getUpstoxFeedStatus,
+        resolveUpstoxInstrumentKey,
+        subscribeUpstoxTicks,
+      },
+    ] = await Promise.all([import("./market-data"), import("./upstox-feed")]);
+    const raw = url.searchParams.get("symbols") || "NIFTY,BANKNIFTY,SENSEX";
+    const requestedSymbols = Array.from(
+      new Set(
+        raw
+          .split(",")
+          .map((s) => s.trim().toUpperCase())
+          .filter((s) => /^[A-Z0-9.&_-]{1,24}$/.test(s)),
+      ),
+    ).slice(0, 25);
+    const wantedSet = new Set(requestedSymbols);
+    const encoder = new TextEncoder();
+    let cleanup = () => {};
+
+    const stream = new ReadableStream({
+      start(controller) {
+        let closed = false;
+        let lastFlush = 0;
+        let pendingTimer = null;
+        const pendingTicks = new Map();
+
+        const sendEvent = (event, data) => {
+          if (closed) return;
+          try {
+            controller.enqueue(
+              encoder.encode(
+                `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
+              ),
+            );
+          } catch {
+            cleanup();
+          }
+        };
+
+        const flushTicks = () => {
+          pendingTimer = null;
+          if (closed || pendingTicks.size === 0) return;
+          lastFlush = Date.now();
+          const list = Array.from(pendingTicks.values());
+          pendingTicks.clear();
+          sendEvent("quotes", {
+            quotes: list,
+            marketStatus: getIndianMarketStatus(),
+            provider: getUpstoxFeedStatus().provider,
+            fetchedAt: new Date().toISOString(),
+          });
+        };
+
+        const unsubscribe = subscribeUpstoxTicks((tick) => {
+          if (closed || !wantedSet.has(tick.symbol)) return;
+          const inst = resolveInstrument(tick.symbol);
+          pendingTicks.set(tick.symbol, {
+            symbol: inst.symbol,
+            providerSymbol: inst.providerSymbol,
+            name: inst.name,
+            exchange: inst.exchange,
+            kind: inst.kind,
+            lot: inst.lot,
+            ltp: tick.ltp,
+            prevClose: tick.prevClose,
+            open: tick.open,
+            high: tick.high,
+            low: tick.low,
+            change: tick.change,
+            changePct: tick.changePct,
+            volume: tick.volume,
+            source: "Upstox",
+            marketStatus: getIndianMarketStatus(),
+            updatedAt: new Date(tick.ts).toISOString(),
+          });
+          const elapsed = Date.now() - lastFlush;
+          if (elapsed >= 120) {
+            flushTicks();
+          } else if (!pendingTimer) {
+            pendingTimer = setTimeout(flushTicks, 120 - elapsed);
+          }
+        });
+
+        // Push initial snapshot & ensure live Upstox WS subscriptions
+        Promise.all(
+          requestedSymbols.map((s) =>
+            resolveUpstoxInstrumentKey(resolveInstrument(s)).catch(() => null),
+          ),
+        )
+          .then((keys) => {
+            const validKeys = keys.filter(Boolean);
+            if (validKeys.length) void ensureUpstoxStreamer(validKeys);
+          })
+          .catch(() => {});
+
+        const pushSnapshot = () => {
+          if (closed) return;
+          getQuotes(requestedSymbols)
+            .then((res) => {
+              if (!closed && res?.quotes?.length) {
+                sendEvent("quotes", {
+                  ...res,
+                  provider: getUpstoxFeedStatus().provider,
+                });
+              }
+            })
+            .catch(() => {});
+        };
+        pushSnapshot();
+
+        const snapMs = getIndianMarketStatus() === "LIVE" ? 1500 : 15000;
+        const intervalId = setInterval(() => {
+          if (!getUpstoxFeedStatus().connected) {
+            pushSnapshot();
+          } else {
+            sendEvent("ping", { ts: Date.now() });
+          }
+        }, snapMs);
+        intervalId.unref?.();
+
+        cleanup = () => {
+          if (closed) return;
+          closed = true;
+          clearInterval(intervalId);
+          if (pendingTimer) clearTimeout(pendingTimer);
+          unsubscribe();
+        };
+
+        request.signal?.addEventListener?.(
+          "abort",
+          () => {
+            cleanup();
+            try {
+              controller.close();
+            } catch {
+              /* already closed */
+            }
+          },
+          { once: true },
+        );
+      },
+      cancel() {
+        cleanup();
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-store, must-revalidate",
+        connection: "keep-alive",
+      },
+    });
+  }
   // ===== Live Sync Endpoints (Admin -> Website real-time propagation) =====
   if (is("GET", "/sync/version")) {
     return json({
@@ -3413,7 +3584,7 @@ async function route(request, path) {
           payout_cycle: cycle,
           payout_interval_days: int(
             snap.payout_interval_days,
-            cycle === "monthly" ? 30 : 14,
+            cycle === "monthly" ? 15 : 8,
           ),
           starting_capital: cap,
           balance: cap,
@@ -5935,7 +6106,7 @@ async function route(request, path) {
           product_type: PRODUCT_TYPES.INSTANT,
           drawdown_mode: ddMode,
           payout_cycle: cycle,
-          payout_interval_days: cycle === "monthly" ? 30 : 14,
+          payout_interval_days: cycle === "monthly" ? 15 : 8,
           starting_capital: cap,
           balance: cap,
           current_equity: cap,
@@ -8512,8 +8683,8 @@ async function route(request, path) {
 
   // ===== Orders / pricing =====
   const BUILTIN_COUPONS = {
-    INDI10: {
-      code: "INDI10",
+    FIRST10: {
+      code: "FIRST10",
       discount_percent: 10,
       active: true,
       once_per_trader: true,
@@ -8545,6 +8716,7 @@ async function route(request, path) {
     couponCode,
     referralCode,
     customerEmail = "",
+    strictCoupon = false,
   ) => {
     const base = num(plan.challenge_fee);
     let final = base;
@@ -8556,7 +8728,13 @@ async function route(request, path) {
       }
       const up = str(couponCode).trim().toUpperCase();
       const c = await lookupCouponDoc(up);
+      if (strictCoupon && !couponUsable(c)) {
+        fail(400, "Invalid or expired coupon code");
+      }
       const isOnceOk = await checkCouponOncePerTrader(c, customerEmail);
+      if (strictCoupon && !isOnceOk) {
+        fail(400, "You have already used this coupon code");
+      }
       if (couponUsable(c) && isOnceOk) {
         const discountableBase =
           plan.discountable_fee != null
@@ -8870,6 +9048,7 @@ async function route(request, path) {
       b.coupon_code,
       b.referral_code,
       cust.customer_email,
+      true,
     );
     const order = {
       id: uuid(),
@@ -8910,6 +9089,7 @@ async function route(request, path) {
       b.coupon_code,
       b.referral_code,
       cust.customer_email,
+      true,
     );
     const paise = Math.round(pr.final * 100);
     if (paise < 100) fail(400, "Amount too low for online payment");
@@ -9001,6 +9181,9 @@ async function route(request, path) {
         upi_link: resolvedUpiLink,
         upi_link_is_razorpay: upiLinkIsRazorpay,
         amount: pr.final,
+        base_amount: pr.base,
+        discount_amount: pr.discount,
+        coupon_code: pr.ccode,
         amount_paise: paise,
         payment_mode: "razorpay_qr",
         razorpay_configured: true,
@@ -9089,6 +9272,9 @@ async function route(request, path) {
       upi_id: upiId,
       upi_link: upiLink,
       amount: pr.final,
+      base_amount: pr.base,
+      discount_amount: pr.discount,
+      coupon_code: pr.ccode,
       amount_paise: paise,
       payment_mode: "upi_qr",
       razorpay_configured: razorpayConfigured,

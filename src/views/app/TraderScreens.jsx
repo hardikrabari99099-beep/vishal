@@ -1529,8 +1529,8 @@ export function FundedAccount() {
           sub={
             isInstant
               ? snap.payout_cycle === "monthly"
-                ? "Monthly payout schedule (30d)"
-                : "Bi-weekly payout schedule (14d)"
+                ? "15-day payout schedule (15d)"
+                : "8-day payout schedule (8d)"
               : "Funded trader split"
           }
           icon={BadgeCheck}
