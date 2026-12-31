@@ -14,7 +14,6 @@ import PayoutSpeedTracker from "../components/PayoutSpeedTracker";
 import CompanyVerificationCard from "../components/CompanyVerificationCard";
 import {
   ProductCards,
-  PlatformPreview,
   MonthlyLeaderboard,
   WhyChoose,
 } from "../components/HomeSections";
@@ -509,7 +508,6 @@ export default function Home({
           </div>
         </section>
       )}
-      <PlatformPreview />
       {show("payouts") && (
         <section data-reveal="wipe" className="home-band">
           <div className="container-xl">

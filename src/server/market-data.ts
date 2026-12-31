@@ -88,7 +88,7 @@ export const MARKET_INSTRUMENTS: MarketInstrument[] = [
     name: "NIFTY 50",
     exchange: "NSE",
     kind: "INDEX",
-    lot: 75,
+    lot: 65,
   },
   {
     symbol: "BANKNIFTY",
@@ -159,7 +159,7 @@ export const MARKET_INSTRUMENTS: MarketInstrument[] = [
     name: "NIFTY 50 Futures (Near)",
     exchange: "NSE",
     kind: "FUTURE",
-    lot: 75,
+    lot: 65,
     underlyingSymbol: "NIFTY",
   },
   {
@@ -950,7 +950,7 @@ const OPTION_SPECS: Record<
   string,
   { lot: number; step: number; exchange: "NSE" | "BSE"; fallbackSpot: number }
 > = {
-  NIFTY: { lot: 75, step: 50, exchange: "NSE", fallbackSpot: 25450 },
+  NIFTY: { lot: 65, step: 50, exchange: "NSE", fallbackSpot: 25450 },
   BANKNIFTY: { lot: 30, step: 100, exchange: "NSE", fallbackSpot: 62350 },
   FINNIFTY: { lot: 65, step: 50, exchange: "NSE", fallbackSpot: 28280 },
   MIDCPNIFTY: { lot: 120, step: 25, exchange: "NSE", fallbackSpot: 17870 },
@@ -2434,7 +2434,11 @@ async function tryTradingViewChartHistory(
           volume: Math.max(0, Math.round(b.volume)),
         });
       }
-      const candles = cleanIntradayFlatBars(rawCandles, tf);
+      const candles = cleanIntradayFlatBars(
+        rawCandles,
+        tf,
+        inst.kind === "OPTION" || inst.symbol === "INDIAVIX",
+      );
       if (candles.length < 10) {
         finish(null);
         return;
@@ -2790,7 +2794,13 @@ async function fetchYahooChartWithQuery(
         };
         const sliced = candles.slice(-limit);
         const cleaned = (
-          cleanFlats ? cleanIntradayFlatBars(sliced, tfLabel) : sliced
+          cleanFlats
+            ? cleanIntradayFlatBars(
+                sliced,
+                tfLabel,
+                inst.kind === "OPTION" || inst.symbol === "INDIAVIX",
+              )
+            : sliced
         ).map((b, idx) => ({
           ...b,
           i: idx,
@@ -2892,6 +2902,7 @@ async function fetchYahooDailyFromHourly(
 export function cleanIntradayFlatBars(
   candles: MarketCandle[],
   tf = "5m",
+  allowLargeMoves = false,
 ): MarketCandle[] {
   if (tf === "1D" || !Array.isArray(candles) || candles.length < 3) {
     return candles;
@@ -2955,13 +2966,14 @@ export function cleanIntradayFlatBars(
   if (out.length < minKeep) {
     return candles;
   }
-  const repaired = sanitizeIntradaySpikes(out, tf);
+  const repaired = sanitizeIntradaySpikes(out, tf, allowLargeMoves);
   return repaired.map((b, idx) => ({ ...b, i: idx }));
 }
 
 export function sanitizeIntradaySpikes(
   candles: MarketCandle[],
   tf = "5m",
+  allowLargeMoves = false,
 ): MarketCandle[] {
   if (tf === "1D" || !Array.isArray(candles) || candles.length < 5) {
     return candles;
@@ -3058,6 +3070,35 @@ export function sanitizeIntradaySpikes(
     cur.low = +Math.min(cur.low, cur.open, cur.close).toFixed(2);
   }
 
+  // Pass 3: Drop isolated catastrophic intraday close spikes (including a bogus final bar)
+  // on indices/futures/equities where the entire OHLC bar prints far outside surrounding range.
+  if (!allowLargeMoves && bars.length >= 10) {
+    const closes = bars
+      .map((b) => b.close)
+      .filter((v) => Number.isFinite(v) && v > 0)
+      .sort((a, b) => a - b);
+    const medianClose = closes[Math.floor(closes.length / 2)] || 0;
+    if (medianClose > 0) {
+      const filtered: MarketCandle[] = [];
+      for (let i = 0; i < bars.length; i++) {
+        const cur = bars[i]!;
+        const prev = filtered.length ? filtered[filtered.length - 1]! : null;
+        const next = i < bars.length - 1 ? bars[i + 1]! : null;
+        const vsMedian = Math.abs(cur.close / medianClose - 1);
+        const vsPrev = prev ? Math.abs(cur.close / prev.close - 1) : 0;
+        const nextBackNearPrev =
+          !next || !prev || Math.abs(next.close / prev.close - 1) <= 0.1;
+        if (vsMedian > 0.2 && vsPrev > 0.15 && nextBackNearPrev) {
+          continue;
+        }
+        filtered.push(cur);
+      }
+      if (filtered.length >= Math.max(5, Math.floor(bars.length * 0.5))) {
+        return filtered;
+      }
+    }
+  }
+
   return bars;
 }
 
@@ -3142,20 +3183,11 @@ async function fetchUnifiedChart(
     return partial;
   }
 
-  // If short timeframe (e.g. 1m/3m) had sparse or empty bars, fall back to 5m -> 1h -> 1D real history
-  if (tf !== "5m" && tf !== "1D") {
+  // Only fall back to 5m for sub-5m intraday requests that have no direct history;
+  // never silently replace an intraday chart with 1h/1D daily candles.
+  if (tf === "1m" || tf === "3m") {
     const fb5m = await fetchYahooChart(inst, "5m");
     if (fb5m && fb5m.candles.length >= 5) return fb5m;
-  }
-  if (tf !== "1h" && tf !== "1D") {
-    const fb1h = await fetchYahooChart(inst, "1h");
-    if (fb1h && fb1h.candles.length >= 5) return fb1h;
-  }
-  if (tf !== "1D") {
-    const fb1d = await fetchYahooChart(inst, "1D");
-    if (fb1d && fb1d.candles.length >= 5) return fb1d;
-    const fbAgg = await fetchYahooDailyFromHourly(inst);
-    if (fbAgg && fbAgg.candles.length >= 5) return fbAgg;
   }
   return null;
 }
@@ -3254,13 +3286,47 @@ function deriveFutureQuoteFromUnderlying(
   };
 }
 
+function alignQuoteToLastCandle(
+  baseQuote: MarketQuote,
+  baseCandles: MarketCandle[],
+): MarketQuote {
+  const lastBaseClose = Number(baseCandles[baseCandles.length - 1]?.close) || 0;
+  if (
+    lastBaseClose <= 0 ||
+    !Number.isFinite(baseQuote.ltp) ||
+    baseQuote.ltp <= 0
+  ) {
+    return baseQuote;
+  }
+  // When candle history lags a real-time quote provider (e.g. delayed Yahoo BSE bars vs live Moneycontrol quote),
+  // keep the derived chart and quote anchored to the last candle close to avoid a vertical cliff on the final bar.
+  if (Math.abs(baseQuote.ltp / lastBaseClose - 1) > 0.0015) {
+    const prevClose = Number(baseQuote.prevClose) || lastBaseClose;
+    const change = +(lastBaseClose - prevClose).toFixed(2);
+    const changePct =
+      prevClose > 0 ? +((change / prevClose) * 100).toFixed(2) : 0;
+    return {
+      ...baseQuote,
+      ltp: +lastBaseClose.toFixed(2),
+      high: +Math.max(baseQuote.high || lastBaseClose, lastBaseClose).toFixed(
+        2,
+      ),
+      low: +Math.min(baseQuote.low || lastBaseClose, lastBaseClose).toFixed(2),
+      change,
+      changePct,
+    };
+  }
+  return baseQuote;
+}
+
 function buildDerivedFutureChart(
   inst: MarketInstrument,
   baseQuote: MarketQuote,
   baseCandles: MarketCandle[],
   isBaseline = false,
 ): { quote: MarketQuote; candles: MarketCandle[]; isBaseline: boolean } {
-  const futQuote = deriveFutureQuoteFromUnderlying(inst, baseQuote);
+  const alignedBase = alignQuoteToLastCandle(baseQuote, baseCandles);
+  const futQuote = deriveFutureQuoteFromUnderlying(inst, alignedBase);
   const dteDays = futQuote.dteDays ?? 20;
   const futCandles: MarketCandle[] = baseCandles.map((b) => {
     const o = computeFutureCarryPrice(b.open, dteDays);
@@ -3287,13 +3353,18 @@ function buildDerivedOptionChart(
   baseCandles: MarketCandle[],
   isBaseline = false,
 ): { quote: MarketQuote; candles: MarketCandle[]; isBaseline: boolean } {
-  const optQuote = deriveOptionQuoteFromUnderlying(inst, baseQuote);
+  const alignedBase = alignQuoteToLastCandle(baseQuote, baseCandles);
+  const optQuote = deriveOptionQuoteFromUnderlying(inst, alignedBase);
   const strike =
-    optQuote.strike || inst.strike || Math.round(baseQuote.ltp / 50) * 50;
+    optQuote.strike || inst.strike || Math.round(alignedBase.ltp / 50) * 50;
   const optType = optQuote.optionType || inst.optionType || "CE";
   const vix = quoteCache.get("INDIAVIX")?.data.ltp;
   const iv =
-    baseQuote.kind === "INDEX" ? (vix && vix > 8 && vix < 45 ? vix : 14.5) : 24;
+    alignedBase.kind === "INDEX"
+      ? vix && vix > 8 && vix < 45
+        ? vix
+        : 14.5
+      : 24;
 
   let optCandles: MarketCandle[] = baseCandles.map((b) => {
     const o = computeOptionPremium(b.open, strike, optType, iv);
@@ -3315,17 +3386,23 @@ function buildDerivedOptionChart(
   if (optCandles.length >= 2) {
     const maxHi = Math.max(...optCandles.map((c) => c.high));
     const minLo = Math.min(...optCandles.map((c) => c.low));
-    // Deep-OTM strikes can clamp every bar to 0.05 -> derive proportional moves from underlying swings
+    // Deep-OTM strikes can clamp every bar to 0.05 -> derive small, smooth proportional moves anchored at optQuote.ltp
     if (maxHi - minLo < Math.max(0.02, optQuote.ltp * 0.002)) {
       const anchorBase =
-        baseCandles[baseCandles.length - 1]?.close || baseQuote.ltp || 1;
-      const anchorOpt = Math.max(0.5, optQuote.ltp);
-      const sensitivity = optType === "CE" ? 4.5 : -4.5;
+        baseCandles[baseCandles.length - 1]?.close || alignedBase.ltp || 1;
+      const anchorOpt = Math.max(0.05, optQuote.ltp);
+      const baseRange = Math.max(
+        anchorBase * 0.001,
+        Math.max(...baseCandles.map((b) => b.high)) -
+          Math.min(...baseCandles.map((b) => b.low)),
+      );
+      const amplitude = Math.max(0.01, Math.min(anchorOpt * 0.25, 0.03));
+      const dir = optType === "CE" ? 1 : -1;
       optCandles = baseCandles.map((b) => {
         const mapVal = (u: number) =>
           +Math.max(
             0.05,
-            anchorOpt * (1 + ((u - anchorBase) / anchorBase) * sensitivity),
+            anchorOpt + dir * ((u - anchorBase) / baseRange) * amplitude,
           ).toFixed(2);
         const o = mapVal(b.open);
         const c = mapVal(b.close);
@@ -3344,9 +3421,15 @@ function buildDerivedOptionChart(
       });
     }
     const last = optCandles[optCandles.length - 1]!;
-    last.close = optQuote.ltp;
-    last.high = +Math.max(last.high, last.open, last.close).toFixed(2);
-    last.low = +Math.min(last.low, last.open, last.close).toFixed(2);
+    if (
+      Math.abs(optQuote.ltp - last.close) <= Math.max(0.05, last.close * 0.2)
+    ) {
+      last.close = optQuote.ltp;
+      last.high = +Math.max(last.high, last.open, last.close).toFixed(2);
+      last.low = +Math.min(last.low, last.open, last.close).toFixed(2);
+    } else {
+      optQuote.ltp = last.close;
+    }
   }
 
   return { quote: optQuote, candles: optCandles, isBaseline };
@@ -3945,6 +4028,21 @@ export async function getCandles(
 
     const baseChart = await getCandles(inst.underlyingSymbol, normTf);
     const underlyingInst = resolveInstrument(inst.underlyingSymbol);
+    if (
+      cached &&
+      !cached.data.isBaseline &&
+      cached.data.candles.length >= 5 &&
+      (!baseChart.candles.length || baseChart.isBaseline)
+    ) {
+      return {
+        symbol: inst.symbol,
+        tf: normTf,
+        quote: cached.data.quote,
+        candles: cached.data.candles,
+        marketStatus: getIndianMarketStatus(),
+        isBaseline: false,
+      };
+    }
     const effectiveBase =
       baseChart.candles.length && baseChart.quote?.ltp
         ? baseChart
@@ -4028,8 +4126,17 @@ export async function getCandles(
         });
     }
     const freshQ = quoteCache.get(inst.symbol)?.data;
+    const lastCandleClose = Number(
+      cached.data.candles[cached.data.candles.length - 1]?.close,
+    );
+    const freshMatchesCandles =
+      !Number.isFinite(lastCandleClose) ||
+      lastCandleClose <= 0 ||
+      !freshQ ||
+      Math.abs(freshQ.ltp / lastCandleClose - 1) <= 0.0015;
     const rawResolvedQuote =
       freshQ &&
+      freshMatchesCandles &&
       freshQ.source !== "Cache" &&
       (freshQ.source !== "TradingView" ||
         cached.data.quote?.source === "TradingView" ||

@@ -139,6 +139,7 @@ describe("2-Step Challenge plans, Option Selling add-on & branding", () => {
       plan_name: "2-Step Challenge ₹1,00,000 + Option Selling",
       account_type: "Challenge",
       product_type: PRODUCT_TYPES.TWO_STEP,
+      plan_account_size: 500000,
       starting_capital: 100000,
       balance: 108500,
       profit_target_pct: 8,
@@ -165,6 +166,8 @@ describe("2-Step Challenge plans, Option Selling add-on & branding", () => {
     expect(res1.fundedAccount?.product_type).toBe(
       PRODUCT_TYPES.TWO_STEP_PHASE2,
     );
+    expect(res1.fundedAccount?.starting_capital).toBe(100000);
+    expect(res1.fundedAccount?.plan_account_size).toBe(500000);
     expect(res1.fundedAccount?.profit_target_pct).toBe(5);
     expect(res1.fundedAccount?.option_selling_enabled).toBe(true);
     expect(res1.fundedAccount?.status).toBe("Active");
@@ -180,6 +183,8 @@ describe("2-Step Challenge plans, Option Selling add-on & branding", () => {
     expect(res2.fundedAccount?.product_type).toBe(
       PRODUCT_TYPES.TWO_STEP_FUNDED,
     );
+    expect(res2.fundedAccount?.starting_capital).toBe(500000);
+    expect(res2.fundedAccount?.balance).toBe(500000);
     expect(res2.fundedAccount?.profit_target_pct).toBe(0);
     expect(res2.fundedAccount?.profit_split).toBe(90);
     expect(res2.fundedAccount?.option_selling_enabled).toBe(true);

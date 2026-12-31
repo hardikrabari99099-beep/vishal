@@ -26,7 +26,7 @@ describe("All NSE/BSE index & stock futures support", () => {
     for (let i = 0; i < futs.length; i++) {
       const f = futs[i]!;
       expect(f.symbol).toMatch(/^NIFTY\d{2}[A-Z]{3}FUT$/);
-      expect(f.lot).toBe(75);
+      expect(f.lot).toBe(65);
       expect(f.exchange).toBe("NSE");
       expect(isFutureSymbol(f.symbol)).toBe(true);
       expect(extractUnderlyingFromSymbol(f.symbol)).toBe("NIFTY");
@@ -72,7 +72,7 @@ describe("All NSE/BSE index & stock futures support", () => {
     const nifty = parseFutureSymbol("NIFTY 27JAN FUT");
     expect(nifty?.symbol).toBe("NIFTY27JANFUT");
     expect(nifty?.kind).toBe("FUTURE");
-    expect(nifty?.lot).toBe(75);
+    expect(nifty?.lot).toBe(65);
 
     const relJan = parseFutureSymbol("RELIANCE27JANFUT");
     expect(relJan?.symbol).toBe("RELIANCE27JANFUT");

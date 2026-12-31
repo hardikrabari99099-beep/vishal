@@ -165,8 +165,9 @@ export function computeLast3DigitTick(basePrice, prevOffset = 0, stepSeq = 0) {
   }
   const abs = Math.abs(base);
   const tickSize = abs >= 100 ? 0.05 : 0.01;
-  // Trailing 3 digits scale (e.g., 25450.35 -> last 3 digits oscillate within +-4.95 without shifting higher digits unpredictably)
-  const maxAmp =
+  // Trailing 3 digits scale capped proportionally so low-priced options (e.g. 0.05–5.00)
+  // never spike hundreds of percent on a single micro-tick.
+  const rawMaxAmp =
     abs >= 10000
       ? 4.95
       : abs >= 1000
@@ -176,6 +177,11 @@ export function computeLast3DigitTick(basePrice, prevOffset = 0, stepSeq = 0) {
           : abs >= 10
             ? 0.35
             : 0.12;
+  const maxAmp =
+    abs < 1 ? 0 : Math.min(rawMaxAmp, Math.max(tickSize, abs * 0.008));
+  if (maxAmp <= 0) {
+    return { price: +base.toFixed(2), offset: 0 };
+  }
   const maxTicks = Math.max(1, Math.round(maxAmp / tickSize));
 
   // Deterministic+jittered step: biases back toward 0 when far from basePrice so prices stay tightly anchored
@@ -289,7 +295,26 @@ function candlesMatch(prevList, nextList) {
   );
 }
 
-const MKT_STORAGE_KEY = "if_mkt_cache_v4";
+function hasCorruptTrailingSpike(candles, cacheKey = "") {
+  if (!Array.isArray(candles) || candles.length < 10) return false;
+  const [rawSym = "", rawTf = ""] = String(cacheKey).split(":");
+  const sym = rawSym.toUpperCase();
+  if (rawTf === "1D" || sym === "INDIAVIX" || /(CE|PE)$/i.test(sym)) {
+    return false;
+  }
+  const last = Number(candles[candles.length - 1]?.close);
+  const prev = Number(candles[candles.length - 2]?.close);
+  if (
+    !Number.isFinite(last) ||
+    !Number.isFinite(prev) ||
+    prev <= 0 ||
+    last <= 0
+  )
+    return true;
+  return Math.abs(last / prev - 1) > 0.2;
+}
+
+const MKT_STORAGE_KEY = "if_mkt_cache_v5";
 let persistTimer = null;
 let sessionCacheHydrated = false;
 
@@ -319,6 +344,7 @@ function ensureSessionMarketCacheHydrated() {
           Array.isArray(v?.candles) &&
           v.candles.length >= 5 &&
           !v.isBaseline &&
+          !hasCorruptTrailingSpike(v.candles, k) &&
           !candleMemCache.has(k)
         ) {
           const cleanQuote = v.quote?.tickLive
@@ -1146,7 +1172,34 @@ export function useLiveCandles(symbol, tf = "5m", options = {}) {
           const hasExistingReal =
             Boolean(existingEntry?.candles?.length >= 5) &&
             !existingEntry?.isBaseline;
-          if (!isBaseline || !hasExistingReal) {
+          const prevLen = prevCandlesRef.current?.length || 0;
+          const nextStep =
+            nextCandles.length >= 2
+              ? Math.abs(
+                  Number(nextCandles[nextCandles.length - 1]?.time) -
+                    Number(nextCandles[nextCandles.length - 2]?.time),
+                )
+              : 0;
+          const prevStep =
+            prevLen >= 2
+              ? Math.abs(
+                  Number(prevCandlesRef.current[prevLen - 1]?.time) -
+                    Number(prevCandlesRef.current[prevLen - 2]?.time),
+                )
+              : 0;
+          const mismatchedTf =
+            !isBaseline &&
+            hasExistingReal &&
+            tf !== "1D" &&
+            prevStep > 0 &&
+            nextStep >= 86400 &&
+            prevStep < 3600;
+          const corruptSpike = hasCorruptTrailingSpike(nextCandles, cacheKey);
+          if (
+            (!isBaseline || !hasExistingReal) &&
+            !mismatchedTf &&
+            !corruptSpike
+          ) {
             if (!candlesMatch(prevCandlesRef.current, nextCandles)) {
               prevCandlesRef.current = nextCandles;
               setCandles(nextCandles);
@@ -1406,10 +1459,19 @@ export function useLiveCandles(symbol, tf = "5m", options = {}) {
         (Array.isArray(curBars) ? curBars[curBars.length - 1] : null);
       if (!lastBar) return;
 
-      const baseAnchor =
+      const lastBarClose = Number(lastBar.close);
+      const rawAnchor =
         Number(authoritativeBaseRef.current) ||
         Number(prevQuoteRef.current?.ltp) ||
-        Number(lastBar.close);
+        lastBarClose;
+      const baseAnchor =
+        Number.isFinite(lastBarClose) &&
+        lastBarClose > 0 &&
+        (!Number.isFinite(rawAnchor) ||
+          rawAnchor <= 0 ||
+          Math.abs(rawAnchor / lastBarClose - 1) > 0.0035)
+          ? lastBarClose
+          : rawAnchor;
       if (!Number.isFinite(baseAnchor) || baseAnchor <= 0) return;
 
       const nextPrice = advanceMicroTickForSymbol(symUpper, baseAnchor);

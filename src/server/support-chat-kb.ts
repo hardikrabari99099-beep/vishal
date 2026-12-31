@@ -185,7 +185,7 @@ Support Languages: English & Hindi (सहायता हिंदी में
   - Max risk per trade formula: \`Max Drawdown ÷ Number of losing trades you want to survive\`.
   - Keep a tighter personal daily stop (e.g., **60% of the firm's daily loss limit**) so slippage never breaches the account.
   - Size positions based on **option premium risk**, not underlying index points; account for **theta (time decay)** and **MIS auto-square-off vs NRML overnight risk**.
-  - Example round-trip options charges: roughly **₹68** for 1 lot of 75 bought at ₹100 and sold at ₹120 (₹20/order + statutory taxes/GST).
+  - Example round-trip options charges: roughly **₹68** for 1 lot of 65 bought at ₹100 and sold at ₹120 (₹20/order + statutory taxes/GST).
   - Pre-trade 5-point checklist: daily loss buffer left, clear stop-loss, exact lot size, theta/expiry check, and event/volatility check.
 - **Drawdown Explained**:
   - Daily loss floor = \`Start-of-day balance × (1 − daily loss %)\`.

@@ -41,7 +41,16 @@ export const TV_TIME_SCALE_DEFAULTS = {
   shiftVisibleRangeOnNewBar: false,
 };
 
-function normalizeCandles(candles) {
+function isOptionChartSymbol(symbol) {
+  return /(CE|PE)$/i.test(String(symbol || "").trim());
+}
+
+function isHighVolChartSymbol(symbol) {
+  const upper = String(symbol || "").trim().toUpperCase();
+  return upper === "INDIAVIX" || isOptionChartSymbol(upper);
+}
+
+function normalizeCandles(candles, symbol = "", timeframe = "") {
   if (!Array.isArray(candles) || !candles.length) return [];
   const seen = new Set();
   const normalized = [];
@@ -75,6 +84,39 @@ function normalizeCandles(candles) {
     });
   }
   normalized.sort((a, b) => a.time - b.time);
+
+  // Drop isolated catastrophic intraday bar spikes (e.g. poisoned cache or bad feed print)
+  // on indices, futures, and equities so a single glitch never squashes the entire chart.
+  if (
+    timeframe !== "1D" &&
+    normalized.length >= 10 &&
+    !isHighVolChartSymbol(symbol)
+  ) {
+    const closes = normalized
+      .map((b) => b.close)
+      .filter((v) => Number.isFinite(v) && v > 0)
+      .sort((a, b) => a - b);
+    const medianClose = closes[Math.floor(closes.length / 2)] || 0;
+    if (medianClose > 0) {
+      const cleaned = [];
+      for (let i = 0; i < normalized.length; i++) {
+        const cur = normalized[i];
+        const prev = cleaned.length ? cleaned[cleaned.length - 1] : null;
+        const next = i < normalized.length - 1 ? normalized[i + 1] : null;
+        const vsMedian = Math.abs(cur.close / medianClose - 1);
+        const vsPrev = prev ? Math.abs(cur.close / prev.close - 1) : 0;
+        const nextMatchesPrev =
+          !next || !prev || Math.abs(next.close / prev.close - 1) <= 0.1;
+        if (vsMedian > 0.25 && vsPrev > 0.15 && nextMatchesPrev) {
+          continue;
+        }
+        cleaned.push(cur);
+      }
+      if (cleaned.length >= Math.max(5, Math.floor(normalized.length * 0.5))) {
+        return cleaned;
+      }
+    }
+  }
   return normalized;
 }
 
@@ -632,6 +674,7 @@ export const CandleChart = memo(function CandleChart({
 
   const renderedStateRef = useRef({
     symbol: "",
+    timeframe: "",
     mode: "",
     indicatorsKey: "",
     isLight: null,
@@ -641,7 +684,10 @@ export const CandleChart = memo(function CandleChart({
     prevCloseKey: "",
   });
 
-  const bars = useMemo(() => normalizeCandles(candles), [candles]);
+  const bars = useMemo(
+    () => normalizeCandles(candles, symbol, timeframe),
+    [candles, symbol, timeframe],
+  );
   const barsRef = useRef(bars);
   barsRef.current = bars;
   barsCountRef.current = bars.length;
@@ -1155,6 +1201,7 @@ export const CandleChart = memo(function CandleChart({
     fittedKeyRef.current = "";
     renderedStateRef.current = {
       symbol: "",
+      timeframe: "",
       mode: "",
       indicatorsKey: "",
       isLight: null,
@@ -1252,6 +1299,15 @@ export const CandleChart = memo(function CandleChart({
   }, [effectiveHeight, fillContainer, isLight, hasRsi, hasMacd, notifyRedraw]);
 
   useEffect(() => {
+    liveTailStateRef.current = {
+      lastBar: null,
+      prevEma: null,
+      lastEma: null,
+    };
+    simulatedBarRef.current = false;
+  }, [symbol, timeframe]);
+
+  useEffect(() => {
     const chart = chartRef.current;
     const refs = seriesRefs.current;
     if (!chart || !refs.candleSeries || !refs.areaSeries || !bars.length) {
@@ -1264,10 +1320,8 @@ export const CandleChart = memo(function CandleChart({
     const lastBar = bars[bars.length - 1];
     const lastTime = lastBar.time;
     const prevEmaVal =
-      ema20.length >= 2 ? ema20[ema20.length - 2].value : lastBar.close;
-    const lastEmaVal = ema20.length
-      ? ema20[ema20.length - 1].value
-      : lastBar.close;
+      ema20.length >= 2 ? ema20[ema20.length - 2].value : null;
+    const lastEmaVal = ema20.length ? ema20[ema20.length - 1].value : null;
 
     liveTailStateRef.current = {
       lastBar: { ...lastBar },
@@ -1277,6 +1331,7 @@ export const CandleChart = memo(function CandleChart({
 
     const canIncrementalUpdate =
       prev.symbol === symbol &&
+      prev.timeframe === timeframe &&
       prev.mode === mode &&
       prev.indicatorsKey === indicatorsKey &&
       prev.isLight === isLight &&
@@ -1446,11 +1501,12 @@ export const CandleChart = memo(function CandleChart({
       (max, b) => (b.high > max ? b.high : max),
       bars[0].high,
     );
+    const isOption = isOptionChartSymbol(symbol);
     const prevCloseInRange =
       Number.isFinite(pcVal) &&
       pcVal > 0 &&
-      pcVal >= priceMin * 0.35 &&
-      pcVal <= priceMax * 2.5;
+      pcVal >= priceMin * (isOption ? 0.35 : 0.75) &&
+      pcVal <= priceMax * (isOption ? 2.5 : 1.25);
     const nextPrevCloseKey = prevCloseInRange
       ? `${isArea ? "area" : "candle"}:${pcVal}`
       : "";
@@ -1486,6 +1542,7 @@ export const CandleChart = memo(function CandleChart({
 
     renderedStateRef.current = {
       symbol,
+      timeframe,
       mode,
       indicatorsKey,
       isLight,
@@ -1495,11 +1552,17 @@ export const CandleChart = memo(function CandleChart({
       prevCloseKey: nextPrevCloseKey,
     };
 
-    const barStep =
-      bars.length > 1 ? Math.abs(bars[1].time - bars[0].time) : 300;
-    const bucket =
-      bars.length >= 250 ? "deep" : bars.length >= 120 ? "mid" : "short";
-    const fitKey = `${symbol}:${barStep}:${mode}:${bucket}`;
+    const recentGaps = [];
+    for (let i = Math.max(1, bars.length - 12); i < bars.length; i++) {
+      const gap = Math.abs(bars[i].time - bars[i - 1].time);
+      if (Number.isFinite(gap) && gap > 0) recentGaps.push(gap);
+    }
+    recentGaps.sort((a, b) => a - b);
+    const barStep = recentGaps.length
+      ? recentGaps[Math.floor(recentGaps.length / 2)]
+      : 300;
+    const hasBarsBucket = bars.length >= 5 ? "ready" : "tiny";
+    const fitKey = `${symbol}:${timeframe || barStep}:${mode}:${hasBarsBucket}`;
     if (fittedKeyRef.current !== fitKey) {
       fittedKeyRef.current = fitKey;
       requestAnimationFrame(() => {
@@ -1532,6 +1595,7 @@ export const CandleChart = memo(function CandleChart({
     indicatorsKey,
     showVolume,
     symbol,
+    timeframe,
     prevClose,
     isLight,
     compact,
@@ -1545,20 +1609,30 @@ export const CandleChart = memo(function CandleChart({
   useEffect(() => {
     if (
       !symbol ||
+      !bars.length ||
+      renderedStateRef.current.symbol !== symbol ||
+      renderedStateRef.current.timeframe !== timeframe ||
       String(quote?.symbol || "").toUpperCase() !== String(symbol).toUpperCase()
     )
       return;
     const k = 2 / (20 + 1);
     const tail = liveTailStateRef.current;
     const cur = tail.lastBar;
+    if (!cur || !Number.isFinite(Number(cur.close)) || Number(cur.close) <= 0) {
+      return;
+    }
     const price = Number(quote.ltp);
+    const closeNum = Number(cur.close);
+    const isOpt = isOptionChartSymbol(symbol);
+    const maxPctJump = closeNum < 1 ? 0.01 : 0.05;
+    const maxAbsJump = closeNum < 1 ? 0.05 : Infinity;
     const simulated =
       quote.marketStatus === "LIVE" &&
       quote.tickLive &&
-      cur &&
       Number.isFinite(price) &&
       price > 0 &&
-      Math.abs(price / Number(cur.close) - 1) <= 0.05;
+      Math.abs(price / closeNum - 1) <= maxPctJump &&
+      Math.abs(price - closeNum) <= maxAbsJump;
     const updated = simulated
       ? {
           ...cur,
@@ -1572,16 +1646,23 @@ export const CandleChart = memo(function CandleChart({
     simulatedBarRef.current = Boolean(simulated);
     if (!simulated) tail.lastBar = updated;
 
-    const prevEma = Number(tail.prevEma) || updated.close;
-    const nextEma = +(updated.close * k + prevEma * (1 - k)).toFixed(2);
-    if (!simulated) tail.lastEma = nextEma;
+    const rawPrevEma = Number(tail.prevEma);
+    const maxEmaGap = isOpt ? 0.15 : 0.05;
+    const hasValidPrevEma =
+      Number.isFinite(rawPrevEma) &&
+      rawPrevEma > 0 &&
+      Math.abs(updated.close / rawPrevEma - 1) <= maxEmaGap;
+    const nextEma = hasValidPrevEma
+      ? +(updated.close * k + rawPrevEma * (1 - k)).toFixed(2)
+      : null;
+    if (!simulated && nextEma !== null) tail.lastEma = nextEma;
 
     if (!simulated) {
       const existing = barByTimeRef.current.get(updated.time);
       barByTimeRef.current.set(updated.time, {
         ...(existing || {}),
         ...updated,
-        ema: nextEma,
+        ema: nextEma !== null ? nextEma : existing?.ema,
       });
     }
     liveSubRef.current?.({ bar: updated, ema: nextEma });
@@ -1617,7 +1698,7 @@ export const CandleChart = memo(function CandleChart({
               : TV_CHART_COLORS.volDown,
         });
       }
-      if (showEmaRef.current && refs.emaSeries) {
+      if (showEmaRef.current && refs.emaSeries && nextEma !== null) {
         refs.emaSeries.update({ time: updated.time, value: nextEma });
       }
     } catch {

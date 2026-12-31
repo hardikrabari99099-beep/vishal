@@ -2739,7 +2739,7 @@ export function TradingTerminal({ embedded = false } = {}) {
   const otmUpRow =
     basketRows[Math.min(basketRows.length - 1, basketAtmIdx + 2)] || atmRow;
   const otmDnRow = basketRows[Math.max(0, basketAtmIdx - 2)] || atmRow;
-  const basketLot = optionChain.spec.lot || 75;
+  const basketLot = optionChain.spec.lot || 65;
 
   const basketLegs = useMemo(() => {
     if (!atmRow) return [];
@@ -3229,14 +3229,6 @@ export function TradingTerminal({ embedded = false } = {}) {
           </div>
         )}
 
-        <p className="text-xs text-[var(--muted)]" role="status">
-          Market quotes may be delayed.{" "}
-          {marketStatus === "LIVE" &&
-            quotes.some((quote) => quote.tickLive) &&
-            "Some prices are simulated while waiting for provider data; they are not executable prices. "}
-          Option-chain figures are illustrative, not exchange prices.
-        </p>
-
         {/* Index Strip + Live Guardrails Bar */}
         {!fullscreenChart && (
           <div className="grid xl:grid-cols-[1.5fr_1fr] gap-2.5 sm:gap-3">
@@ -3342,14 +3334,14 @@ export function TradingTerminal({ embedded = false } = {}) {
 
                     <div>
                       <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
-                        <span>Point Rule</span>
-                        <span>No qty ×</span>
+                        <span>Progress</span>
+                        <span>{Math.round(riskSnap.points_progress_pct)}%</span>
                       </div>
                       <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
-                        Buy 1200 → Sell 1250 = +50
+                        {riskSnap.points_target_reached ? "Target Reached" : "In Progress"}
                       </div>
                       <div className="text-[10px] text-[var(--muted-2)] mt-1 truncate">
-                        Raw price diff per closed trade
+                        {tradesToShow.length} closed trades
                       </div>
                     </div>
                   </>

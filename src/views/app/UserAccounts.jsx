@@ -259,9 +259,6 @@ export default function UserAccounts() {
           ["Point target", `${formatPoints(snap.profit_target_points)} pts`],
           ["Points earned", `${formatPoints(snap.points_earned, { signed: true })} pts`],
           ["Points remaining", `${formatPoints(snap.points_remaining)} pts`],
-          ["Point formula", "Exit − Entry (BUY) / Entry − Exit (SELL)"],
-          ["Example", "Buy 1200 → Sell 1250 = +50 pts"],
-          ["Quantity rule", "Raw price difference per trade (qty not multiplied)"],
           [
             "Started",
             selectedAcct.created_at
@@ -547,26 +544,6 @@ export default function UserAccounts() {
                       </div>
                       <div className="text-[11px] font-mono text-[var(--muted-2)] mt-1.5">
                         {formatPoints(snap.points_remaining)} pts remaining
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3.5 space-y-1.5 text-xs">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-                        How points are counted
-                      </div>
-                      <div className="text-[var(--text)]">
-                        Buy <span className="font-mono font-semibold">1200</span> → Sell{" "}
-                        <span className="font-mono font-semibold">1250</span> ={" "}
-                        <span className="font-mono font-semibold text-[var(--emerald)]">+50 pts</span>
-                      </div>
-                      <div className="text-[var(--muted)]">
-                        Sell <span className="font-mono text-[var(--text)]">1250</span> → Buy{" "}
-                        <span className="font-mono text-[var(--text)]">1200</span> ={" "}
-                        <span className="font-mono font-semibold text-[var(--emerald)]">+50 pts</span>
-                      </div>
-                      <div className="text-[11px] text-[var(--muted-2)] pt-1">
-                        Only raw price difference per closed trade is counted (quantity is not
-                        multiplied).
                       </div>
                     </div>
                   </>
@@ -1097,12 +1074,6 @@ export default function UserAccounts() {
                             {formatPoints(snap.points_remaining)} pts remaining
                           </div>
                         </div>
-                        <div className="text-xs text-[var(--muted)] bg-[var(--bg-2)] border border-[var(--border)] rounded-lg px-3 py-2">
-                          <span className="text-[var(--text)] font-medium">Point count rule:</span>{" "}
-                          Buy 1200 → Sell 1250 ={" "}
-                          <span className="font-mono text-[var(--emerald)]">+50 pts</span> (raw price
-                          difference per closed trade, qty not multiplied).
-                        </div>
                       </>
                     ) : (
                       <>
@@ -1188,12 +1159,6 @@ export default function UserAccounts() {
                             <span className="text-[var(--muted)]">Points remaining</span>
                             <span className="font-mono text-[var(--text)]">
                               {formatPoints(snap.points_remaining)} pts
-                            </span>
-                          </div>
-                          <div className="py-1.5 flex justify-between gap-3">
-                            <span className="text-[var(--muted)]">How points count</span>
-                            <span className="font-mono text-[var(--text)] text-right">
-                              Exit − Entry (BUY) · Entry − Exit (SELL)
                             </span>
                           </div>
                         </>

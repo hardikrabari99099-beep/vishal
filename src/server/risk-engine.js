@@ -1,4 +1,5 @@
 import {
+  CHALLENGE_SIMULATED_CAPITAL,
   PRODUCT_TYPES,
   computeAccountRiskSnapshot,
   getAccountProductType,
@@ -355,7 +356,11 @@ export async function triggerChallengePass({
     if (existingFunded) {
       fundedAccount = existingFunded;
     } else {
-      const cap = num(account.starting_capital, 100000);
+      const planCap =
+        num(account.plan_account_size) ||
+        num(account.funded_capital) ||
+        num(account.starting_capital, CHALLENGE_SIMULATED_CAPITAL);
+      const cap = isTwoStepPhase1 ? CHALLENGE_SIMULATED_CAPITAL : planCap;
       const todayKey = getIstDateKey(ts);
       const fundedPrefix = isClassic
         ? "IF-FD"
@@ -410,6 +415,7 @@ export async function triggerChallengePass({
         phase: isTwoStepPhase1 ? 2 : undefined,
         plan_id: account.plan_id,
         plan_name: nextPlanName,
+        plan_account_size: planCap,
         account_type: nextAccountType,
         starting_capital: cap,
         balance: cap,

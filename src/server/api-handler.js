@@ -17,9 +17,11 @@ import { DEFAULT_SETTINGS } from "../lib/default-settings";
 import { DEFAULT_PLANS } from "../lib/default-plans";
 import { utrLast4 } from "../lib/trust";
 import {
+  CHALLENGE_SIMULATED_CAPITAL,
   DEFAULT_FUNDING_PRODUCTS,
   PRODUCT_TYPES,
   computeAccountRiskSnapshot,
+  computeTradePoints,
   getAccountProductType,
   getIstDateKey,
   isClassicProduct,
@@ -3612,7 +3614,9 @@ async function route(request, path) {
     if (existing) return existing;
 
     const er = await getEvalRiskSettings();
-    const cap = int(order.plan_account_size) || 100000;
+    const fullCap = int(order.plan_account_size) || CHALLENGE_SIMULATED_CAPITAL;
+    const challengeCap = CHALLENGE_SIMULATED_CAPITAL;
+    const cap = fullCap;
     const pType = str(order.product_type || PRODUCT_TYPES.CLASSIC);
     const snap = order.product_config_snapshot || {};
     const ts = order.created_at || now();
@@ -3649,17 +3653,18 @@ async function route(request, path) {
             `Instant Funding ₹${cap.toLocaleString("en-IN")}`,
           account_type: "Funded",
           product_type: PRODUCT_TYPES.INSTANT,
+          plan_account_size: fullCap,
           drawdown_mode: ddMode,
           payout_cycle: cycle,
           payout_interval_days: int(
             snap.payout_interval_days,
             cycle === "monthly" ? 15 : 8,
           ),
-          starting_capital: cap,
-          balance: cap,
-          current_equity: cap,
+          starting_capital: fullCap,
+          balance: fullCap,
+          current_equity: fullCap,
           open_pnl: 0,
-          available_margin: cap,
+          available_margin: fullCap,
           used_margin: 0,
           realized_pnl: 0,
           daily_starting_balance: cap,
@@ -3717,22 +3722,26 @@ async function route(request, path) {
             `1-Step Challenge ₹${cap.toLocaleString("en-IN")}`,
           account_type: "Challenge",
           product_type: PRODUCT_TYPES.ONE_STEP,
-          starting_capital: cap,
-          balance: cap,
-          current_equity: cap,
+          plan_account_size: fullCap,
+          starting_capital: challengeCap,
+          balance: challengeCap,
+          current_equity: challengeCap,
           open_pnl: 0,
-          available_margin: cap,
+          available_margin: challengeCap,
           used_margin: 0,
           realized_pnl: 0,
-          daily_starting_balance: cap,
+          daily_starting_balance: challengeCap,
           current_trading_day: istDay,
           daily_loss: 0,
-          daily_loss_floor: +(cap * (1 - dailyPct / 100)).toFixed(2),
+          daily_loss_floor: +(challengeCap * (1 - dailyPct / 100)).toFixed(2),
           overall_drawdown: 0,
-          highest_recorded_equity: cap,
-          eod_high_watermark: cap,
-          intraday_peak_equity: cap,
-          trailing_drawdown_floor: +(cap * (1 - overallPct / 100)).toFixed(2),
+          highest_recorded_equity: challengeCap,
+          eod_high_watermark: challengeCap,
+          intraday_peak_equity: challengeCap,
+          trailing_drawdown_floor: +(
+            challengeCap *
+            (1 - overallPct / 100)
+          ).toFixed(2),
           profit_target_pct: targetPct,
           daily_loss_limit_pct: dailyPct,
           overall_loss_limit_pct: overallPct,
@@ -3785,23 +3794,27 @@ async function route(request, path) {
             `2-Step Challenge ₹${cap.toLocaleString("en-IN")}`,
           account_type: "Challenge",
           product_type: PRODUCT_TYPES.TWO_STEP,
+          plan_account_size: fullCap,
           phase: 1,
-          starting_capital: cap,
-          balance: cap,
-          current_equity: cap,
+          starting_capital: challengeCap,
+          balance: challengeCap,
+          current_equity: challengeCap,
           open_pnl: 0,
-          available_margin: cap,
+          available_margin: challengeCap,
           used_margin: 0,
           realized_pnl: 0,
-          daily_starting_balance: cap,
+          daily_starting_balance: challengeCap,
           current_trading_day: istDay,
           daily_loss: 0,
-          daily_loss_floor: +(cap * (1 - dailyPct / 100)).toFixed(2),
+          daily_loss_floor: +(challengeCap * (1 - dailyPct / 100)).toFixed(2),
           overall_drawdown: 0,
-          highest_recorded_equity: cap,
-          eod_high_watermark: cap,
-          intraday_peak_equity: cap,
-          trailing_drawdown_floor: +(cap * (1 - overallPct / 100)).toFixed(2),
+          highest_recorded_equity: challengeCap,
+          eod_high_watermark: challengeCap,
+          intraday_peak_equity: challengeCap,
+          trailing_drawdown_floor: +(
+            challengeCap *
+            (1 - overallPct / 100)
+          ).toFixed(2),
           profit_target_pct: targetPct,
           phase1_profit_target_pct: targetPct,
           phase2_profit_target_pct: phase2TargetPct,
@@ -3859,6 +3872,7 @@ async function route(request, path) {
           plan_name: order.plan_name || "Standard",
           account_type: "Challenge",
           product_type: PRODUCT_TYPES.CLASSIC,
+          plan_account_size: fullCap,
           ...(targetPoints > 0
             ? {
                 profit_target_points: targetPoints,
@@ -3868,14 +3882,14 @@ async function route(request, path) {
                 is_classic_points_mode: true,
               }
             : {}),
-          starting_capital: cap,
-          balance: cap,
-          current_equity: cap,
+          starting_capital: challengeCap,
+          balance: challengeCap,
+          current_equity: challengeCap,
           open_pnl: 0,
-          available_margin: cap,
+          available_margin: challengeCap,
           used_margin: 0,
           realized_pnl: 0,
-          daily_starting_balance: cap,
+          daily_starting_balance: challengeCap,
           current_trading_day: istDay,
           automation_enabled: true,
           automation_started_at: now(),
@@ -3900,8 +3914,8 @@ async function route(request, path) {
       account_id: created.id,
       account_number: created.account_number,
       kind: created.status === "Funded" ? "funded_allocation" : "credit",
-      amount: cap,
-      balance_after: cap,
+      amount: created.starting_capital,
+      balance_after: created.balance,
       note: `${created.plan_name} provisioned (${created.status})`,
       created_at: now(),
     });
@@ -3913,7 +3927,7 @@ async function route(request, path) {
         created.status === "Funded"
           ? `Funded Account Active: ${created.account_number}`
           : `Challenge Account Active: ${created.account_number}`,
-      body: `${created.plan_name} (${created.account_number}) is live with ₹${cap.toLocaleString("en-IN")} capital.`,
+      body: `${created.plan_name} (${created.account_number}) is now live.`,
       time: now().slice(0, 10),
       read: false,
       created_at: now(),
@@ -6204,6 +6218,7 @@ async function route(request, path) {
           plan_name: planName,
           account_type: "Funded",
           product_type: PRODUCT_TYPES.INSTANT,
+          plan_account_size: cap,
           drawdown_mode: ddMode,
           payout_cycle: cycle,
           payout_interval_days: cycle === "monthly" ? 15 : 8,
@@ -6299,6 +6314,8 @@ async function route(request, path) {
         (resolved.ok
           ? resolved.plan_name
           : `1-Step Challenge ₹${cap.toLocaleString("en-IN")}`);
+      const effectiveCap =
+        accountType === "Funded" ? cap : CHALLENGE_SIMULATED_CAPITAL;
       account = mergeAccountWithRules(
         {
           id: `acct-${uuid().slice(0, 8)}`,
@@ -6310,27 +6327,31 @@ async function route(request, path) {
             ? resolved.plan_id
             : str(b.plan_id || order?.plan_id || ""),
           plan_name: planName,
+          plan_account_size: cap,
           account_type: accountType,
           product_type:
             accountType === "Funded"
               ? PRODUCT_TYPES.ONE_STEP_FUNDED
               : PRODUCT_TYPES.ONE_STEP,
-          starting_capital: cap,
-          balance: cap,
-          current_equity: cap,
+          starting_capital: effectiveCap,
+          balance: effectiveCap,
+          current_equity: effectiveCap,
           open_pnl: 0,
-          available_margin: cap,
+          available_margin: effectiveCap,
           used_margin: 0,
           realized_pnl: 0,
-          daily_starting_balance: cap,
+          daily_starting_balance: effectiveCap,
           current_trading_day: istDay,
           daily_loss: 0,
-          daily_loss_floor: +(cap * (1 - dailyPct / 100)).toFixed(2),
+          daily_loss_floor: +(effectiveCap * (1 - dailyPct / 100)).toFixed(2),
           overall_drawdown: 0,
-          highest_recorded_equity: cap,
-          eod_high_watermark: cap,
-          intraday_peak_equity: cap,
-          trailing_drawdown_floor: +(cap * (1 - overallPct / 100)).toFixed(2),
+          highest_recorded_equity: effectiveCap,
+          eod_high_watermark: effectiveCap,
+          intraday_peak_equity: effectiveCap,
+          trailing_drawdown_floor: +(
+            effectiveCap *
+            (1 - overallPct / 100)
+          ).toFixed(2),
           profit_target_pct: accountType === "Funded" ? 0 : targetPct,
           daily_loss_limit_pct: dailyPct,
           overall_loss_limit_pct: overallPct,
@@ -6419,6 +6440,8 @@ async function route(request, path) {
       const optionSellingEnabled = Boolean(
         b.option_selling_enabled ?? order?.option_selling_enabled,
       );
+      const effectiveCap =
+        accountType === "Funded" ? cap : CHALLENGE_SIMULATED_CAPITAL;
       account = mergeAccountWithRules(
         {
           id: `acct-${uuid().slice(0, 8)}`,
@@ -6430,28 +6453,32 @@ async function route(request, path) {
             ? resolved.plan_id
             : str(b.plan_id || order?.plan_id || ""),
           plan_name: planName,
+          plan_account_size: cap,
           account_type: accountType,
           product_type:
             accountType === "Funded"
               ? PRODUCT_TYPES.TWO_STEP_FUNDED
               : PRODUCT_TYPES.TWO_STEP,
           phase: accountType === "Funded" ? undefined : 1,
-          starting_capital: cap,
-          balance: cap,
-          current_equity: cap,
+          starting_capital: effectiveCap,
+          balance: effectiveCap,
+          current_equity: effectiveCap,
           open_pnl: 0,
-          available_margin: cap,
+          available_margin: effectiveCap,
           used_margin: 0,
           realized_pnl: 0,
-          daily_starting_balance: cap,
+          daily_starting_balance: effectiveCap,
           current_trading_day: istDay,
           daily_loss: 0,
-          daily_loss_floor: +(cap * (1 - dailyPct / 100)).toFixed(2),
+          daily_loss_floor: +(effectiveCap * (1 - dailyPct / 100)).toFixed(2),
           overall_drawdown: 0,
-          highest_recorded_equity: cap,
-          eod_high_watermark: cap,
-          intraday_peak_equity: cap,
-          trailing_drawdown_floor: +(cap * (1 - overallPct / 100)).toFixed(2),
+          highest_recorded_equity: effectiveCap,
+          eod_high_watermark: effectiveCap,
+          intraday_peak_equity: effectiveCap,
+          trailing_drawdown_floor: +(
+            effectiveCap *
+            (1 - overallPct / 100)
+          ).toFixed(2),
           profit_target_pct: accountType === "Funded" ? 0 : targetPct,
           phase1_profit_target_pct: targetPct,
           phase2_profit_target_pct: phase2TargetPct,
@@ -6555,6 +6582,8 @@ async function route(request, path) {
         }
       }
       const prefix = accountType === "Funded" ? "IF-FD" : "IF-CH";
+      const effectiveCap =
+        accountType === "Funded" ? cap : CHALLENGE_SIMULATED_CAPITAL;
       account = mergeAccountWithRules(
         {
           id: `acct-${uuid().slice(0, 8)}`,
@@ -6564,6 +6593,7 @@ async function route(request, path) {
           user_email: email,
           plan_id: selectedPlan?.id || str(b.plan_id || order?.plan_id || ""),
           plan_name: planName,
+          plan_account_size: cap,
           account_type: accountType,
           product_type: PRODUCT_TYPES.CLASSIC,
           ...(targetPoints > 0
@@ -6577,19 +6607,22 @@ async function route(request, path) {
             : explicitAdminPct && accountType !== "Funded"
               ? { profit_target_points: 0, is_classic_points_mode: false }
               : {}),
-          starting_capital: cap,
-          balance: cap,
-          current_equity: cap,
+          starting_capital: effectiveCap,
+          balance: effectiveCap,
+          current_equity: effectiveCap,
           open_pnl: 0,
-          available_margin: cap,
+          available_margin: effectiveCap,
           used_margin: 0,
           realized_pnl: 0,
-          daily_starting_balance: cap,
+          daily_starting_balance: effectiveCap,
           current_trading_day: istDay,
           daily_loss: 0,
-          daily_loss_floor: +(cap * (1 - dailyLoss / 100)).toFixed(2),
+          daily_loss_floor: +(effectiveCap * (1 - dailyLoss / 100)).toFixed(2),
           overall_drawdown: 0,
-          trailing_drawdown_floor: +(cap * (1 - maxLoss / 100)).toFixed(2),
+          trailing_drawdown_floor: +(
+            effectiveCap *
+            (1 - maxLoss / 100)
+          ).toFixed(2),
           profit_target_pct: profitTargetPct,
           profit_split: profitSplit,
           max_loss_limit: maxLoss,
@@ -6662,7 +6695,7 @@ async function route(request, path) {
       user_id: trader.id,
       type: "progress",
       title: `Challenge Assigned: ${savedAccount.account_number}`,
-      body: `${savedAccount.plan_name} is now live with ₹${num(savedAccount.starting_capital).toLocaleString("en-IN")} capital. Automated risk rules and tracking are active.`,
+      body: `${savedAccount.plan_name} is now live. Automated risk rules and tracking are active.`,
       time: tsNow.slice(0, 10),
       read: false,
       created_at: tsNow,
@@ -6745,11 +6778,20 @@ async function route(request, path) {
       const nextAccount = {
         ...existingAcct,
         ...(b.starting_capital
-          ? {
-              starting_capital: num(b.starting_capital),
-              balance: num(b.starting_capital),
-              available_margin: num(b.starting_capital),
-            }
+          ? existingAcct.account_type === "Funded" ||
+            getAccountProductType(existingAcct) === PRODUCT_TYPES.INSTANT
+            ? {
+                plan_account_size: num(b.starting_capital),
+                starting_capital: num(b.starting_capital),
+                balance: num(b.starting_capital),
+                available_margin: num(b.starting_capital),
+              }
+            : {
+                plan_account_size: num(b.starting_capital),
+                starting_capital: CHALLENGE_SIMULATED_CAPITAL,
+                balance: CHALLENGE_SIMULATED_CAPITAL,
+                available_margin: CHALLENGE_SIMULATED_CAPITAL,
+              }
           : {}),
         ...(b.plan_name ? { plan_name: str(b.plan_name).trim() } : {}),
         ...(b.profit_target_pct != null
@@ -7002,7 +7044,14 @@ async function route(request, path) {
         updated_at: now(),
       });
     }
-    const cap = num(acct.starting_capital) || 100000;
+    const isChallengeReset =
+      String(acct.account_type || "Challenge") !== "Funded" &&
+      getAccountProductType(acct) !== PRODUCT_TYPES.INSTANT;
+    const planCap =
+      num(acct.plan_account_size) ||
+      num(acct.starting_capital) ||
+      CHALLENGE_SIMULATED_CAPITAL;
+    const cap = isChallengeReset ? CHALLENGE_SIMULATED_CAPITAL : planCap;
     const resetFloorPct = num(
       acct.trailing_drawdown_pct,
       num(acct.max_loss_limit, 5),
@@ -7089,9 +7138,13 @@ async function route(request, path) {
       entry: pos.avg,
       exit: exitPrice,
       pnl,
-      pts: +(
-        isLong ? exitPrice - num(pos.avg) : num(pos.avg) - exitPrice
-      ).toFixed(2),
+      pts: computeTradePoints({
+        side: isLong ? "BUY" : "SELL",
+        entry: pos.avg,
+        exit: exitPrice,
+        qty: absQty,
+        pnl,
+      }),
       note: `Squared off by admin (${admin.email})`,
       in: str(pos.created_at || now()).slice(11, 16) || "09:15",
       out: now().slice(11, 16) || "15:30",

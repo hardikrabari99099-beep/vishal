@@ -2,7 +2,7 @@
 // Pure & deterministic — no network, no backend. Every screen that uses it shows a "Sample data" label.
 
 export const INSTRUMENTS = [
-  { symbol: "NIFTY", name: "NIFTY 50", price: 24350, lot: 75 },
+  { symbol: "NIFTY", name: "NIFTY 50", price: 24350, lot: 65 },
   { symbol: "BANKNIFTY", name: "BANK NIFTY", price: 52180, lot: 30 },
   { symbol: "SENSEX", name: "SENSEX", price: 80120, lot: 20 },
 ];
@@ -141,7 +141,7 @@ export const TRADES = [
     side: "BUY",
     entry: 24302.5,
     exit: 24341.0,
-    qty: 75,
+    qty: 65,
     in: "2026-11-04 09:32",
     out: "2026-11-04 10:05",
   },
@@ -161,7 +161,7 @@ export const TRADES = [
     side: "BUY",
     entry: 24255.0,
     exit: 24231.0,
-    qty: 75,
+    qty: 65,
     in: "2026-11-03 13:02",
     out: "2026-11-03 13:20",
   },
@@ -191,7 +191,7 @@ export const TRADES = [
     side: "SELL",
     entry: 24410.0,
     exit: 24432.5,
-    qty: 75,
+    qty: 65,
     in: "2026-10-30 14:05",
     out: "2026-10-30 14:40",
   },
@@ -203,7 +203,7 @@ export const TRADES = [
 }));
 
 export const POSITIONS = [
-  { symbol: "NIFTY", qty: 75, avg: 24318.0, ltp: 24350.0, status: "Open" },
+  { symbol: "NIFTY", qty: 65, avg: 24318.0, ltp: 24350.0, status: "Open" },
   { symbol: "BANKNIFTY", qty: -30, avg: 52240.0, ltp: 52180.0, status: "Open" },
 ].map((p) => ({ ...p, pnl: +((p.ltp - p.avg) * p.qty).toFixed(2) }));
 
@@ -211,7 +211,7 @@ export const ORDERS = [
   {
     id: "O-55021",
     symbol: "NIFTY",
-    qty: 75,
+    qty: 65,
     type: "LIMIT",
     side: "BUY",
     price: 24300,
@@ -231,7 +231,7 @@ export const ORDERS = [
   {
     id: "O-55030",
     symbol: "NIFTY",
-    qty: 75,
+    qty: 65,
     type: "SL",
     side: "SELL",
     price: 24250,
@@ -274,7 +274,7 @@ export const NOTIFICATIONS = [
   {
     id: 2,
     t: "Order executed",
-    d: "BUY 75 NIFTY @ 24,300 filled.",
+    d: "BUY 65 NIFTY @ 24,300 filled.",
     kind: "trade",
     time: "09:31",
   },

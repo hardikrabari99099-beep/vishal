@@ -5,7 +5,7 @@ export const OPTION_UNDERLYINGS = [
     symbol: "NIFTY",
     label: "NIFTY 50",
     exchange: "NSE",
-    lot: 75,
+    lot: 65,
     step: 50,
     expiryDay: 4,
     fallbackSpot: 25450,

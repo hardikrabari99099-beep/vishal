@@ -313,7 +313,7 @@ export default function UserDashboard() {
               const cap = Number(o.starting_capital ?? o.balance ?? 0);
               const pnl = Number(o.realized_pnl ?? bal - cap);
               const ruleSummary = isClassicPoints
-                ? `Target ${formatPoints(snap.profit_target_points)} pts · Buy 1200 → Sell 1250 = +50 pts`
+                ? `Target ${formatPoints(snap.profit_target_points)} pts`
                 : pType === PRODUCT_TYPES.INSTANT
                   ? `Trailing DD ${o.trailing_drawdown_pct ?? 5}% (${String(o.drawdown_mode || "intraday").toUpperCase()}) · Buffer ${o.buffer_satisfied ? "Cleared" : `${o.buffer_pct ?? 3}%`} · Split ${o.profit_split ?? 80}%`
                   : pType === PRODUCT_TYPES.ONE_STEP

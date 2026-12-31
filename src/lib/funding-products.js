@@ -10,6 +10,9 @@ export const PRODUCT_TYPES = {
   TWO_STEP_FUNDED: "two_step_funded",
 };
 
+export const CHALLENGE_SIMULATED_CAPITAL = 100000;
+export const POINTS_DIVISOR = 100;
+
 export const INSTANT_ACCOUNT_SIZES = [
   50000, 100000, 200000, 300000, 500000, 1000000,
 ];
@@ -963,27 +966,33 @@ export function productBadgeLabel(acct) {
 }
 
 /**
- * Computes raw price-difference points for a closed trade (NOT multiplied by quantity).
- * - BUY (long):  exit - entry  (e.g. buy 1200, sell 1250 => +50)
- * - SELL (short): entry - exit (e.g. sell 1250, buy 1200 => +50)
+ * Computes points for a closed trade.
  * @param {any} trade
  */
 export function computeTradePoints(trade) {
   if (!trade || typeof trade !== "object") return 0;
-  const entry = Number(trade.entry);
-  const exit = Number(trade.exit);
-  if (
-    !Number.isFinite(entry) ||
-    !Number.isFinite(exit) ||
-    entry <= 0 ||
-    exit <= 0
-  ) {
-    return 0;
+  let pnl = Number(trade.pnl);
+  if (!Number.isFinite(pnl)) {
+    const entry = Number(trade.entry);
+    const exit = Number(trade.exit);
+    const qty = Math.abs(Number(trade.qty ?? 0));
+    if (
+      !Number.isFinite(entry) ||
+      !Number.isFinite(exit) ||
+      entry <= 0 ||
+      exit <= 0 ||
+      !Number.isFinite(qty) ||
+      qty <= 0
+    ) {
+      return 0;
+    }
+    const side = String(trade.side || "BUY").toUpperCase();
+    const diff =
+      side === "SELL" || side === "SHORT" ? entry - exit : exit - entry;
+    pnl = diff * qty;
   }
-  const side = String(trade.side || "BUY").toUpperCase();
-  const diff =
-    side === "SELL" || side === "SHORT" ? entry - exit : exit - entry;
-  return +diff.toFixed(2);
+  const pts = +(pnl / POINTS_DIVISOR).toFixed(2);
+  return pts === 0 ? 0 : pts;
 }
 
 /**

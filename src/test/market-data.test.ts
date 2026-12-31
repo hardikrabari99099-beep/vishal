@@ -118,7 +118,7 @@ describe("market data symbol resolver", () => {
     const niftyCe = parseOptionSymbol("NIFTY 25500 CE");
     expect(niftyCe?.symbol).toBe("NIFTY25500CE");
     expect(niftyCe?.kind).toBe("OPTION");
-    expect(niftyCe?.lot).toBe(75);
+    expect(niftyCe?.lot).toBe(65);
     expect(niftyCe?.optionType).toBe("CE");
 
     const sensexPe = resolveInstrument("SENSEX82600PE");

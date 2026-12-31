@@ -9,23 +9,36 @@ import {
 } from "@/lib/funding-products";
 
 describe("Classic Challenge point-target calculation", () => {
-  it("counts raw price difference per closed trade independent of quantity", () => {
+  it("computes points from trade P&L divided by 100", () => {
     expect(
-      computeTradePoints({ side: "BUY", entry: 1200, exit: 1250, qty: 1 }),
-    ).toBe(50);
+      computeTradePoints({
+        side: "BUY",
+        entry: 1200,
+        exit: 1250,
+        qty: 16,
+        pnl: 800,
+      }),
+    ).toBe(8);
     expect(
       computeTradePoints({ side: "BUY", entry: 1200, exit: 1250, qty: 100 }),
     ).toBe(50);
     expect(
-      computeTradePoints({ side: "BUY", entry: 1200, exit: 1180, qty: 50 }),
-    ).toBe(-20);
+      computeTradePoints({
+        side: "BUY",
+        entry: 1200,
+        exit: 1180,
+        qty: 50,
+        pnl: -1000,
+      }),
+    ).toBe(-10);
     expect(
       computeTradePoints({ side: "SELL", entry: 1250, exit: 1200, qty: 25 }),
-    ).toBe(50);
+    ).toBe(12.5);
     expect(
       computeTradePoints({ side: "SELL", entry: 1200, exit: 1230.25, qty: 10 }),
-    ).toBe(-30.25);
+    ).toBe(-3.02);
     expect(computeTradePoints({ side: "BUY", entry: 0, exit: 1250 })).toBe(0);
+    expect(computeTradePoints({ side: "BUY", pnl: 0 })).toBe(0);
   });
 
   it("formats signed and unsigned point values cleanly", () => {
@@ -97,22 +110,22 @@ describe("Classic Challenge point-target calculation", () => {
     };
 
     const stats = computeAccountPointsStats(starter, [
-      { side: "BUY", entry: 1200, exit: 1250, qty: 10 }, // +50
-      { side: "SELL", entry: 1500, exit: 1400, qty: 5 }, // +100
-      { side: "BUY", entry: 900, exit: 880, qty: 20 }, // -20
+      { side: "BUY", entry: 1200, exit: 1250, qty: 10, pnl: 500 }, // +5
+      { side: "SELL", entry: 1500, exit: 1400, qty: 5, pnl: 500 }, // +5
+      { side: "BUY", entry: 900, exit: 880, qty: 10, pnl: -200 }, // -2
     ]);
     expect(stats.isPointsMode).toBe(true);
     expect(stats.targetPoints).toBe(550);
-    expect(stats.earnedPoints).toBe(130);
-    expect(stats.remainingPoints).toBe(420);
-    expect(stats.progressPct).toBeCloseTo((130 / 550) * 100, 1);
+    expect(stats.earnedPoints).toBe(8);
+    expect(stats.remainingPoints).toBe(542);
+    expect(stats.progressPct).toBeCloseTo((8 / 550) * 100, 1);
     expect(stats.targetReached).toBe(false);
 
     const passedSnap = computeAccountRiskSnapshot({
       account: starter,
       trades: [
-        { side: "BUY", entry: 1000, exit: 1300, qty: 1 }, // +300
-        { side: "SELL", entry: 2000, exit: 1750, qty: 1 }, // +250
+        { side: "BUY", entry: 1000, exit: 1300, qty: 100, pnl: 30000 }, // +300
+        { side: "SELL", entry: 2000, exit: 1750, qty: 100, pnl: 25000 }, // +250
       ],
     });
     expect(passedSnap.is_classic_points_mode).toBe(true);
@@ -227,7 +240,7 @@ describe("Classic Challenge points E2E", () => {
     else process.env["ADMIN_PASSWORD"] = origAdminPw;
   });
 
-  it("assigns 550 pt target for Starter, counts Buy 1200 -> Sell 1250 as +50 pts, and auto-passes at 550 pts", async () => {
+  it("assigns 650 pt target for Standard (₹2L), starts challenge at ₹1L simulated capital, counts ₹800 profit as 8 pts, and promotes to ₹2L after passing", async () => {
     const email = `classic_pts_${Math.random().toString(36).slice(2, 7)}@example.com`;
     await apiCall("POST", "/auth/signup", {
       body: {
@@ -248,11 +261,11 @@ describe("Classic Challenge points E2E", () => {
         customer_email: email,
         customer_phone: "9876543210",
         utr: `UTR${Math.floor(100000000 + Math.random() * 900000000)}`,
-        plan_id: "plan-starter",
+        plan_id: "plan-standard",
       },
     });
     expect(order.status).toBe(200);
-    expect(order.data.product_config_snapshot?.profit_target_points).toBe(550);
+    expect(order.data.product_config_snapshot?.profit_target_points).toBe(650);
 
     const complete = await apiCall("PATCH", `/orders/${order.data.id}/status`, {
       token: adminToken,
@@ -264,12 +277,14 @@ describe("Classic Challenge points E2E", () => {
       token: traderToken,
     });
     const acct = initial.data.accounts[0];
-    expect(acct.profit_target_points).toBe(550);
+    expect(acct.profit_target_points).toBe(650);
     expect(acct.is_classic_points_mode).toBe(true);
+    expect(acct.starting_capital).toBe(100000);
+    expect(acct.plan_account_size).toBe(200000);
     expect(acct.points_earned).toBe(0);
-    expect(acct.points_remaining).toBe(550);
+    expect(acct.points_remaining).toBe(650);
 
-    // Buy 10 qty @ 1200, Sell 10 qty @ 1250 => +50 pts (NOT +500!)
+    // Buy 16 qty @ 1200, Sell 16 qty @ 1250 => ₹800 profit => +8 pts
     e2ePrices.RELIANCE = 1200;
     expect(
       (
@@ -279,7 +294,7 @@ describe("Classic Challenge points E2E", () => {
             account_id: acct.id,
             symbol: "RELIANCE",
             side: "BUY",
-            qty: 10,
+            qty: 16,
             type: "MARKET",
           },
         })
@@ -294,7 +309,7 @@ describe("Classic Challenge points E2E", () => {
             account_id: acct.id,
             symbol: "RELIANCE",
             side: "SELL",
-            qty: 10,
+            qty: 16,
             type: "MARKET",
           },
         })
@@ -307,11 +322,11 @@ describe("Classic Challenge points E2E", () => {
     const dashAcct = afterTrade1.data.accounts.find(
       (a: { id: string }) => a.id === acct.id,
     );
-    expect(dashAcct.points_earned).toBe(50);
-    expect(dashAcct.points_remaining).toBe(500);
+    expect(dashAcct.points_earned).toBe(8);
+    expect(dashAcct.points_remaining).toBe(642);
     expect(dashAcct.status).toBe("Active");
 
-    // Buy 1 qty @ 1000, Sell 1 qty @ 1500 => +500 pts (total 550 pts -> auto-pass!)
+    // Buy 100 qty @ 1000, Sell 100 qty @ 1642 => ₹64,200 profit => +642 pts (total 650 pts -> auto-pass!)
     e2ePrices.RELIANCE = 1000;
     expect(
       (
@@ -321,13 +336,13 @@ describe("Classic Challenge points E2E", () => {
             account_id: acct.id,
             symbol: "RELIANCE",
             side: "BUY",
-            qty: 1,
+            qty: 100,
             type: "MARKET",
           },
         })
       ).status,
     ).toBe(200);
-    e2ePrices.RELIANCE = 1500;
+    e2ePrices.RELIANCE = 1642;
     expect(
       (
         await apiCall("POST", "/me/orders", {
@@ -336,7 +351,7 @@ describe("Classic Challenge points E2E", () => {
             account_id: acct.id,
             symbol: "RELIANCE",
             side: "SELL",
-            qty: 1,
+            qty: 100,
             type: "MARKET",
           },
         })
@@ -349,10 +364,17 @@ describe("Classic Challenge points E2E", () => {
     const passed = afterPass.data.accounts.find(
       (a: { id: string }) => a.id === acct.id,
     );
+    const funded = afterPass.data.accounts.find(
+      (a: { parent_account_id?: string }) => a.parent_account_id === acct.id,
+    );
     expect(passed.status).toBe("Passed");
-    expect(passed.points_earned).toBe(550);
+    expect(passed.points_earned).toBe(650);
     expect(passed.points_remaining).toBe(0);
     expect(passed.points_progress_pct).toBe(100);
     expect(passed.points_target_reached).toBe(true);
+    expect(funded).toBeTruthy();
+    expect(funded.status).toBe("Funded");
+    expect(funded.starting_capital).toBe(200000);
+    expect(funded.balance).toBe(200000);
   });
 });

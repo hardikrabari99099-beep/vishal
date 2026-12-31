@@ -957,34 +957,11 @@ export function EvaluationProgress() {
             </div>
           </div>
 
-          <h2 className="font-display text-xl mt-8 mb-4">How points are counted</h2>
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="card-panel p-5 space-y-1.5">
-              <div className="text-[10px] uppercase tracking-widest font-mono text-[var(--muted-2)]">
-                BUY trade example
-              </div>
-              <div className="font-display text-lg">
-                1200 → 1250 = <span className="text-[var(--emerald)]">+50 pts</span>
-              </div>
-              <div className="text-xs text-[var(--muted)]">
-                Exit price − Entry price per closed trade
-              </div>
-            </div>
-            <div className="card-panel p-5 space-y-1.5">
-              <div className="text-[10px] uppercase tracking-widest font-mono text-[var(--muted-2)]">
-                SELL trade example
-              </div>
-              <div className="font-display text-lg">
-                1250 → 1200 = <span className="text-[var(--emerald)]">+50 pts</span>
-              </div>
-              <div className="text-xs text-[var(--muted)]">
-                Entry price − Exit price per closed trade
-              </div>
-            </div>
+          <div className="grid md:grid-cols-3 gap-4 mt-4">
             <Kpi
               label="Closed trades"
               value={trades.length}
-              sub="Quantity is not multiplied into points"
+              sub={`${formatPoints(snap.points_remaining)} pts remaining`}
               icon={BadgeCheck}
             />
           </div>
@@ -1298,18 +1275,6 @@ export function RiskManagement() {
                   Target points: {formatPoints(snap.profit_target_points)} pts (matched to your
                   purchased Classic plan)
                 </span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
-                <span>BUY example: Buy at 1200 and Sell at 1250 = +50 pts</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
-                <span>SELL example: Sell at 1250 and Buy back at 1200 = +50 pts</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
-                <span>Points count only price difference per trade (quantity is not multiplied)</span>
               </li>
             </ul>
           </div>
@@ -2188,7 +2153,7 @@ export function TradingOverview() {
           <Kpi
             label="Target mode"
             value="Points"
-            sub={`Buy 1200 → Sell 1250 = +50 pts`}
+            sub={`${formatPoints(snap.profit_target_points)} pts target`}
           />
         ) : (
           <Kpi
