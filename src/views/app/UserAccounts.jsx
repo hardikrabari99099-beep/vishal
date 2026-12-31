@@ -5,6 +5,8 @@ import { api, formatINR } from "../../lib/api";
 import {
   PRODUCT_TYPES,
   computeAccountRiskSnapshot,
+  computeTradePoints,
+  formatPoints,
   getAccountProductType,
   isClassicProduct,
   productBadgeLabel,
@@ -193,6 +195,7 @@ export default function UserAccounts() {
       .filter((t) => String(t.created_at || t.out || "").startsWith(todayStr))
       .reduce((s, t) => s + Number(t.pnl || 0), 0);
 
+    const isClassicPoints = snap.is_classic_points_mode;
     const targetPct = snap.profit_target_pct;
     const dailyLossPct = snap.daily_loss_limit_pct;
     const maxLossPct = snap.max_loss_limit_pct;
@@ -250,7 +253,23 @@ export default function UserAccounts() {
     const monthEntries = Object.entries(dailyMap).filter(([d]) => d.startsWith(monthPrefix));
     const monthPnl = monthEntries.reduce((s, [, v]) => s + v, 0);
 
-    const ruleRows = isInstant
+    const ruleRows = isClassicPoints
+      ? [
+          ["Program", "Classic Challenge (Points)"],
+          ["Point target", `${formatPoints(snap.profit_target_points)} pts`],
+          ["Points earned", `${formatPoints(snap.points_earned, { signed: true })} pts`],
+          ["Points remaining", `${formatPoints(snap.points_remaining)} pts`],
+          ["Point formula", "Exit − Entry (BUY) / Entry − Exit (SELL)"],
+          ["Example", "Buy 1200 → Sell 1250 = +50 pts"],
+          ["Quantity rule", "Raw price difference per trade (qty not multiplied)"],
+          [
+            "Started",
+            selectedAcct.created_at
+              ? new Date(selectedAcct.created_at).toLocaleDateString("en-IN")
+              : "Active",
+          ],
+        ]
+      : isInstant
       ? [
           ["Program", "Instant Funding (Immediate Funded)"],
           [
@@ -405,11 +424,14 @@ export default function UserAccounts() {
               <CheckCircle2 size={18} className="text-[var(--emerald)] shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <div className="font-semibold text-[var(--emerald)]">
-                  1-Step Challenge Passed — Eligible for Funded Account
+                  {isClassicPoints
+                    ? "Classic Challenge Passed — Eligible for Funded Account"
+                    : "1-Step Challenge Passed — Eligible for Funded Account"}
                 </div>
                 <div className="text-[var(--text)]">
-                  You achieved the {targetPct}% profit target with {daysDone} trading days and zero
-                  rule breaches.
+                  {isClassicPoints
+                    ? `You reached the ${formatPoints(snap.profit_target_points)} pts target (${formatPoints(snap.points_earned, { signed: true })} pts earned).`
+                    : `You achieved the ${targetPct}% profit target with ${daysDone} trading days and zero rule breaches.`}
                 </div>
               </div>
             </div>
@@ -457,14 +479,22 @@ export default function UserAccounts() {
           </div>
           <div className="card-panel p-4">
             <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-              Today&apos;s P&amp;L
+              {isClassicPoints ? "Points Earned" : "Today\u0027s P&L"}
             </div>
             <div
               className={`font-display text-2xl font-semibold mt-1.5 ${
-                todayPnl >= 0 ? "text-[var(--emerald)]" : "text-[var(--rose)]"
+                isClassicPoints
+                  ? snap.points_earned >= 0
+                    ? "text-[var(--emerald)]"
+                    : "text-[var(--rose)]"
+                  : todayPnl >= 0
+                    ? "text-[var(--emerald)]"
+                    : "text-[var(--rose)]"
               }`}
             >
-              {signedINR(todayPnl)}
+              {isClassicPoints
+                ? `${formatPoints(snap.points_earned, { signed: true })} / ${formatPoints(snap.profit_target_points)} pts`
+                : signedINR(todayPnl)}
             </div>
           </div>
         </div>
@@ -492,88 +522,137 @@ export default function UserAccounts() {
             <div className="grid lg:grid-cols-2 gap-5 tabular-nums">
               <div className="card-panel p-5 space-y-4">
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-                  {isInstant ? "Funded Risk & Buffer Guardrails" : "Trading Objectives"}
+                  {isClassicPoints
+                    ? "Point Target"
+                    : isInstant
+                      ? "Funded Risk & Buffer Guardrails"
+                      : "Trading Objectives"}
                 </div>
 
-                {!isInstant && targetPct > 0 && (
-                  <div>
-                    <div className="flex justify-between text-xs mb-1.5">
-                      <span className="text-[var(--muted)]">Profit target ({targetPct}%)</span>
-                      <span className="font-mono text-[var(--text)]">
-                        {signedINR(snap.net_profit)} / {formatINR(targetAmt)}
-                      </span>
+                {isClassicPoints ? (
+                  <>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1.5">
+                        <span className="text-[var(--muted)]">
+                          Target ({formatPoints(snap.profit_target_points)} pts)
+                        </span>
+                        <span className="font-mono text-[var(--text)]">
+                          {formatPoints(snap.points_earned, { signed: true })} /{" "}
+                          {formatPoints(snap.profit_target_points)} pts (
+                          {Math.round(snap.points_progress_pct)}%)
+                        </span>
+                      </div>
+                      <div className="meter is-ok !mt-0">
+                        <i style={{ width: `${snap.points_progress_pct}%` }} />
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--muted-2)] mt-1.5">
+                        {formatPoints(snap.points_remaining)} pts remaining
+                      </div>
                     </div>
-                    <div className="meter is-ok !mt-0">
-                      <i style={{ width: `${targetPctDone}%` }} />
-                    </div>
-                  </div>
-                )}
 
-                {!isClassic && (
-                  <div>
-                    <div className="flex justify-between text-xs mb-1.5">
-                      <span className="text-[var(--muted)]">
-                        Daily loss floor ({dailyLossPct}% · {formatINR(snap.daily_loss_floor)})
-                      </span>
-                      <span className="font-mono text-[var(--emerald)]">
-                        {formatINR(snap.daily_loss_room)} room left
-                      </span>
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-2)] p-3.5 space-y-1.5 text-xs">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+                        How points are counted
+                      </div>
+                      <div className="text-[var(--text)]">
+                        Buy <span className="font-mono font-semibold">1200</span> → Sell{" "}
+                        <span className="font-mono font-semibold">1250</span> ={" "}
+                        <span className="font-mono font-semibold text-[var(--emerald)]">+50 pts</span>
+                      </div>
+                      <div className="text-[var(--muted)]">
+                        Sell <span className="font-mono text-[var(--text)]">1250</span> → Buy{" "}
+                        <span className="font-mono text-[var(--text)]">1200</span> ={" "}
+                        <span className="font-mono font-semibold text-[var(--emerald)]">+50 pts</span>
+                      </div>
+                      <div className="text-[11px] text-[var(--muted-2)] pt-1">
+                        Only raw price difference per closed trade is counted (quantity is not
+                        multiplied).
+                      </div>
                     </div>
-                    <div className="meter is-ok !mt-0">
-                      <i
-                        style={{
-                          width: `${snap.daily_loss_limit_amt > 0 ? Math.min(100, (snap.daily_loss_room / snap.daily_loss_limit_amt) * 100) : 100}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
+                  </>
+                ) : (
+                  <>
+                    {!isInstant && targetPct > 0 && (
+                      <div>
+                        <div className="flex justify-between text-xs mb-1.5">
+                          <span className="text-[var(--muted)]">Profit target ({targetPct}%)</span>
+                          <span className="font-mono text-[var(--text)]">
+                            {signedINR(snap.net_profit)} / {formatINR(targetAmt)}
+                          </span>
+                        </div>
+                        <div className="meter is-ok !mt-0">
+                          <i style={{ width: `${targetPctDone}%` }} />
+                        </div>
+                      </div>
+                    )}
 
-                <div>
-                  <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-[var(--muted)]">
-                      {isInstant
-                        ? `Trailing DD floor (${snap.trailing_drawdown_pct}% ${snap.drawdown_mode.toUpperCase()} · ${formatINR(maxLossFloor)})`
-                        : `Max overall loss floor (${maxLossPct}% · ${formatINR(maxLossFloor)})`}
-                    </span>
-                    <span className="font-mono text-[var(--emerald)]">
-                      {formatINR(maxLossRoom)} room left
-                    </span>
-                  </div>
-                  <div className="meter is-ok !mt-0">
-                    <i
-                      style={{
-                        width: `${cap > 0 ? Math.min(100, (maxLossRoom / ((cap * maxLossPct) / 100)) * 100) : 100}%`,
-                      }}
-                    />
-                  </div>
-                </div>
+                    {!isClassic && (
+                      <div>
+                        <div className="flex justify-between text-xs mb-1.5">
+                          <span className="text-[var(--muted)]">
+                            Daily loss floor ({dailyLossPct}% · {formatINR(snap.daily_loss_floor)})
+                          </span>
+                          <span className="font-mono text-[var(--emerald)]">
+                            {formatINR(snap.daily_loss_room)} room left
+                          </span>
+                        </div>
+                        <div className="meter is-ok !mt-0">
+                          <i
+                            style={{
+                              width: `${snap.daily_loss_limit_amt > 0 ? Math.min(100, (snap.daily_loss_room / snap.daily_loss_limit_amt) * 100) : 100}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
 
-                {isInstant && (
-                  <div>
-                    <div className="flex justify-between text-xs mb-1.5">
-                      <span className="text-[var(--muted)]">
-                        Reserved 3% Profit Buffer ({formatINR(snap.buffer_amount)})
-                      </span>
-                      <span className="font-mono text-[var(--text)]">
-                        {snap.buffer_satisfied
-                          ? `Cleared · Withdrawable ${formatINR(snap.withdrawable_profit)}`
-                          : `${Math.round(snap.buffer_progress_pct)}%`}
-                      </span>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1.5">
+                        <span className="text-[var(--muted)]">
+                          {isInstant
+                            ? `Trailing DD floor (${snap.trailing_drawdown_pct}% ${snap.drawdown_mode.toUpperCase()} · ${formatINR(maxLossFloor)})`
+                            : `Max overall loss floor (${maxLossPct}% · ${formatINR(maxLossFloor)})`}
+                        </span>
+                        <span className="font-mono text-[var(--emerald)]">
+                          {formatINR(maxLossRoom)} room left
+                        </span>
+                      </div>
+                      <div className="meter is-ok !mt-0">
+                        <i
+                          style={{
+                            width: `${cap > 0 ? Math.min(100, (maxLossRoom / ((cap * maxLossPct) / 100)) * 100) : 100}%`,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="meter is-ok !mt-0">
-                      <i style={{ width: `${snap.buffer_progress_pct}%` }} />
-                    </div>
-                  </div>
-                )}
 
-                {minDays > 0 && (
-                  <div className="flex justify-between text-xs pt-2 border-t border-[var(--border)]">
-                    <span className="text-[var(--muted)]">Minimum trading days</span>
-                    <span className="font-mono text-[var(--text)]">
-                      {daysDone} / {minDays} days {isOneStep ? "· No time limit (∞)" : ""}
-                    </span>
-                  </div>
+                    {isInstant && (
+                      <div>
+                        <div className="flex justify-between text-xs mb-1.5">
+                          <span className="text-[var(--muted)]">
+                            Reserved 3% Profit Buffer ({formatINR(snap.buffer_amount)})
+                          </span>
+                          <span className="font-mono text-[var(--text)]">
+                            {snap.buffer_satisfied
+                              ? `Cleared · Withdrawable ${formatINR(snap.withdrawable_profit)}`
+                              : `${Math.round(snap.buffer_progress_pct)}%`}
+                          </span>
+                        </div>
+                        <div className="meter is-ok !mt-0">
+                          <i style={{ width: `${snap.buffer_progress_pct}%` }} />
+                        </div>
+                      </div>
+                    )}
+
+                    {minDays > 0 && (
+                      <div className="flex justify-between text-xs pt-2 border-t border-[var(--border)]">
+                        <span className="text-[var(--muted)]">Minimum trading days</span>
+                        <span className="font-mono text-[var(--text)]">
+                          {daysDone} / {minDays} days {isOneStep ? "· No time limit (∞)" : ""}
+                        </span>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -707,41 +786,57 @@ export default function UserAccounts() {
                   <th className="text-right">Qty</th>
                   <th className="text-right">Entry</th>
                   <th className="text-right">Exit</th>
+                  {isClassicPoints && <th className="text-right">Points</th>}
                   <th className="text-right">P&amp;L</th>
                 </tr>
               </thead>
               <tbody>
                 {trades.length ? (
-                  trades.map((t) => (
-                    <tr key={t.id}>
-                      <td className="font-mono text-[var(--muted-2)]">
-                        {String(t.out || t.created_at || "")
-                          .slice(0, 16)
-                          .replace("T", " ")}
-                      </td>
-                      <td className="font-medium text-[var(--text)]">{t.symbol}</td>
-                      <td
-                        className={
-                          t.side === "BUY" ? "text-[var(--emerald)]" : "text-[var(--rose)]"
-                        }
-                      >
-                        {t.side}
-                      </td>
-                      <td className="text-right">{t.qty}</td>
-                      <td className="text-right">{t.entry}</td>
-                      <td className="text-right">{t.exit}</td>
-                      <td
-                        className={`text-right font-mono font-semibold ${
-                          Number(t.pnl || 0) >= 0 ? "text-[var(--emerald)]" : "text-[var(--rose)]"
-                        }`}
-                      >
-                        {signedINR(t.pnl)}
-                      </td>
-                    </tr>
-                  ))
+                  trades.map((t) => {
+                    const tradePts = computeTradePoints(t);
+                    return (
+                      <tr key={t.id}>
+                        <td className="font-mono text-[var(--muted-2)]">
+                          {String(t.out || t.created_at || "")
+                            .slice(0, 16)
+                            .replace("T", " ")}
+                        </td>
+                        <td className="font-medium text-[var(--text)]">{t.symbol}</td>
+                        <td
+                          className={
+                            t.side === "BUY" ? "text-[var(--emerald)]" : "text-[var(--rose)]"
+                          }
+                        >
+                          {t.side}
+                        </td>
+                        <td className="text-right">{t.qty}</td>
+                        <td className="text-right">{t.entry}</td>
+                        <td className="text-right">{t.exit}</td>
+                        {isClassicPoints && (
+                          <td
+                            className={`text-right font-mono font-semibold ${
+                              tradePts >= 0 ? "text-[var(--emerald)]" : "text-[var(--rose)]"
+                            }`}
+                          >
+                            {formatPoints(tradePts, { signed: true })} pts
+                          </td>
+                        )}
+                        <td
+                          className={`text-right font-mono font-semibold ${
+                            Number(t.pnl || 0) >= 0 ? "text-[var(--emerald)]" : "text-[var(--rose)]"
+                          }`}
+                        >
+                          {signedINR(t.pnl)}
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan={7} className="text-center py-8 text-[var(--muted)]">
+                    <td
+                      colSpan={isClassicPoints ? 8 : 7}
+                      className="text-center py-8 text-[var(--muted)]"
+                    >
                       No closed trades yet on this account.
                     </td>
                   </tr>
@@ -832,6 +927,7 @@ export default function UserAccounts() {
               String(a.status || "").toLowerCase() === "failed" || a.trading_enabled === false;
             const isPassed = String(a.status || "").toLowerCase() === "passed";
             const snap = computeAccountRiskSnapshot({ account: a });
+            const isClassicPoints = snap.is_classic_points_mode;
 
             const cap = snap.starting_capital;
             const bal = Number(a.current_equity ?? a.balance ?? cap);
@@ -863,7 +959,9 @@ export default function UserAccounts() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <StatusPill status={a.status || "Active"} />
                       <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--bg-2)] text-[var(--muted)] border border-[var(--border)]">
-                        {productBadgeLabel(a)} · {snap.profit_split}% split
+                        {isClassicPoints
+                          ? `${productBadgeLabel(a)} · ${formatPoints(snap.profit_target_points)} pts target`
+                          : `${productBadgeLabel(a)} · ${snap.profit_split}% split`}
                       </span>
                     </div>
                     <h2 className="font-display text-xl font-semibold text-[var(--text)] mt-2">
@@ -972,54 +1070,92 @@ export default function UserAccounts() {
                 <div className="grid lg:grid-cols-2 gap-5 pt-2 border-t border-[var(--border)]">
                   <div className="space-y-3.5">
                     <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
-                      {isInstant ? "Funded Guardrails & Buffer" : "Trading Objectives"}
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="text-[var(--muted)]">
-                          {isInstant
-                            ? `Trailing DD floor (${formatINR(maxLossFloor)})`
-                            : `Loss floor (${formatINR(maxLossFloor)})`}
-                        </span>
-                        <span className="font-mono text-[var(--emerald)]">
-                          {formatINR(roomLeft)} room
-                        </span>
-                      </div>
-                      <div className="meter is-ok !mt-0">
-                        <i style={{ width: `${roomPct}%` }} />
-                      </div>
+                      {isClassicPoints
+                        ? "Point Target"
+                        : isInstant
+                          ? "Funded Guardrails & Buffer"
+                          : "Trading Objectives"}
                     </div>
 
-                    {isInstant ? (
-                      <div>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span className="text-[var(--muted)]">
-                            3% Buffer reserve ({formatINR(snap.buffer_amount)})
-                          </span>
-                          <span className="font-mono text-[var(--text)]">
-                            {snap.buffer_satisfied
-                              ? `Cleared · Withdrawable ${formatINR(snap.withdrawable_profit)}`
-                              : `${Math.round(snap.buffer_progress_pct)}%`}
-                          </span>
+                    {isClassicPoints ? (
+                      <>
+                        <div>
+                          <div className="flex justify-between text-xs mb-1">
+                            <span className="text-[var(--muted)]">
+                              Point target ({formatPoints(snap.profit_target_points)} pts)
+                            </span>
+                            <span className="font-mono text-[var(--text)]">
+                              {formatPoints(snap.points_earned, { signed: true })} /{" "}
+                              {formatPoints(snap.profit_target_points)} pts (
+                              {Math.round(snap.points_progress_pct)}%)
+                            </span>
+                          </div>
+                          <div className="meter is-ok !mt-0">
+                            <i style={{ width: `${snap.points_progress_pct}%` }} />
+                          </div>
+                          <div className="text-[11px] font-mono text-[var(--muted-2)] mt-1">
+                            {formatPoints(snap.points_remaining)} pts remaining
+                          </div>
                         </div>
-                        <div className="meter is-ok !mt-0">
-                          <i style={{ width: `${snap.buffer_progress_pct}%` }} />
+                        <div className="text-xs text-[var(--muted)] bg-[var(--bg-2)] border border-[var(--border)] rounded-lg px-3 py-2">
+                          <span className="text-[var(--text)] font-medium">Point count rule:</span>{" "}
+                          Buy 1200 → Sell 1250 ={" "}
+                          <span className="font-mono text-[var(--emerald)]">+50 pts</span> (raw price
+                          difference per closed trade, qty not multiplied).
                         </div>
-                      </div>
-                    ) : targetPct > 0 ? (
-                      <div>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span className="text-[var(--muted)]">Profit target ({targetPct}%)</span>
-                          <span className="font-mono text-[var(--text)]">{targetProgress}%</span>
-                        </div>
-                        <div className="meter is-ok !mt-0">
-                          <i style={{ width: `${targetProgress}%` }} />
-                        </div>
-                      </div>
+                      </>
                     ) : (
-                      <div className="text-xs text-[var(--emerald)] bg-[var(--bg-2)] border border-[var(--border)] rounded-lg px-3 py-2">
-                        Live Funded Account · Withdraw profits under Payouts
-                      </div>
+                      <>
+                        <div>
+                          <div className="flex justify-between text-xs mb-1">
+                            <span className="text-[var(--muted)]">
+                              {isInstant
+                                ? `Trailing DD floor (${formatINR(maxLossFloor)})`
+                                : `Loss floor (${formatINR(maxLossFloor)})`}
+                            </span>
+                            <span className="font-mono text-[var(--emerald)]">
+                              {formatINR(roomLeft)} room
+                            </span>
+                          </div>
+                          <div className="meter is-ok !mt-0">
+                            <i style={{ width: `${roomPct}%` }} />
+                          </div>
+                        </div>
+
+                        {isInstant ? (
+                          <div>
+                            <div className="flex justify-between text-xs mb-1">
+                              <span className="text-[var(--muted)]">
+                                3% Buffer reserve ({formatINR(snap.buffer_amount)})
+                              </span>
+                              <span className="font-mono text-[var(--text)]">
+                                {snap.buffer_satisfied
+                                  ? `Cleared · Withdrawable ${formatINR(snap.withdrawable_profit)}`
+                                  : `${Math.round(snap.buffer_progress_pct)}%`}
+                              </span>
+                            </div>
+                            <div className="meter is-ok !mt-0">
+                              <i style={{ width: `${snap.buffer_progress_pct}%` }} />
+                            </div>
+                          </div>
+                        ) : targetPct > 0 ? (
+                          <div>
+                            <div className="flex justify-between text-xs mb-1">
+                              <span className="text-[var(--muted)]">
+                                Profit target ({targetPct}%)
+                              </span>
+                              <span className="font-mono text-[var(--text)]">{targetProgress}%</span>
+                            </div>
+                            <div className="meter is-ok !mt-0">
+                              <i style={{ width: `${targetProgress}%` }} />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-[var(--emerald)] bg-[var(--bg-2)] border border-[var(--border)] rounded-lg px-3 py-2">
+                            Live Funded Account · Withdraw profits under Payouts
+                          </div>
+                        )}
+                      </>
                     )}
 
                     {a.note && (
@@ -1034,7 +1170,34 @@ export default function UserAccounts() {
                       Account Rules
                     </div>
                     <div className="divide-y divide-[var(--border)] text-xs">
-                      {isInstant ? (
+                      {isClassicPoints ? (
+                        <>
+                          <div className="py-1.5 flex justify-between">
+                            <span className="text-[var(--muted)]">Target points</span>
+                            <span className="font-mono text-[var(--text)]">
+                              {formatPoints(snap.profit_target_points)} pts
+                            </span>
+                          </div>
+                          <div className="py-1.5 flex justify-between">
+                            <span className="text-[var(--muted)]">Points earned</span>
+                            <span className="font-mono text-[var(--text)]">
+                              {formatPoints(snap.points_earned, { signed: true })} pts
+                            </span>
+                          </div>
+                          <div className="py-1.5 flex justify-between">
+                            <span className="text-[var(--muted)]">Points remaining</span>
+                            <span className="font-mono text-[var(--text)]">
+                              {formatPoints(snap.points_remaining)} pts
+                            </span>
+                          </div>
+                          <div className="py-1.5 flex justify-between gap-3">
+                            <span className="text-[var(--muted)]">How points count</span>
+                            <span className="font-mono text-[var(--text)] text-right">
+                              Exit − Entry (BUY) · Entry − Exit (SELL)
+                            </span>
+                          </div>
+                        </>
+                      ) : isInstant ? (
                         <>
                           <div className="py-1.5 flex justify-between">
                             <span className="text-[var(--muted)]">Drawdown mode</span>

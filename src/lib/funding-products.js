@@ -1,3 +1,5 @@
+import { DEFAULT_PLANS } from "./default-plans";
+
 export const PRODUCT_TYPES = {
   CLASSIC: "classic",
   INSTANT: "instant_funding",
@@ -961,13 +963,144 @@ export function productBadgeLabel(acct) {
 }
 
 /**
+ * Computes raw price-difference points for a closed trade (NOT multiplied by quantity).
+ * - BUY (long):  exit - entry  (e.g. buy 1200, sell 1250 => +50)
+ * - SELL (short): entry - exit (e.g. sell 1250, buy 1200 => +50)
+ * @param {any} trade
+ */
+export function computeTradePoints(trade) {
+  if (!trade || typeof trade !== "object") return 0;
+  const entry = Number(trade.entry);
+  const exit = Number(trade.exit);
+  if (
+    !Number.isFinite(entry) ||
+    !Number.isFinite(exit) ||
+    entry <= 0 ||
+    exit <= 0
+  ) {
+    return 0;
+  }
+  const side = String(trade.side || "BUY").toUpperCase();
+  const diff =
+    side === "SELL" || side === "SHORT" ? entry - exit : exit - entry;
+  return +diff.toFixed(2);
+}
+
+/**
+ * Formats a numeric points value cleanly (strips unnecessary trailing .00).
+ * @param {any} value
+ * @param {{ signed?: boolean }} [opts]
+ */
+export function formatPoints(value, opts = {}) {
+  const v = Number(value);
+  const safe = Number.isFinite(v) ? +v.toFixed(2) : 0;
+  const abs = Math.abs(safe);
+  const formatted = Number.isInteger(abs)
+    ? abs.toLocaleString("en-IN")
+    : abs.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+  if (opts.signed) {
+    return safe > 0 ? `+${formatted}` : safe < 0 ? `−${formatted}` : "0";
+  }
+  return safe < 0 ? `−${formatted}` : formatted;
+}
+
+/**
+ * Resolves the point target (e.g. 550, 650, 750, 900, 1000) for a Classic Challenge account.
+ * Returns 0 for Instant, 1-Step, 2-Step, Funded accounts, or explicit %-override Classic accounts.
+ * @param {any} acct
+ */
+export function resolveClassicTargetPoints(acct) {
+  if (!acct || typeof acct !== "object") return 0;
+  if (!isClassicProduct(acct)) return 0;
+  if (String(acct.account_type || "Challenge").toLowerCase() === "funded") {
+    return 0;
+  }
+  const explicit = Number(acct.profit_target_points);
+  if (Number.isFinite(explicit) && explicit > 0) {
+    return Math.round(explicit);
+  }
+  if (acct.profit_target_points === 0) return 0;
+  if (acct.custom_rules_override && Number(acct.profit_target_pct || 0) > 0) {
+    return 0;
+  }
+  const planId = String(acct.plan_id || "")
+    .trim()
+    .toLowerCase();
+  if (planId) {
+    const byId = DEFAULT_PLANS.find(
+      (p) => String(p.id || "").toLowerCase() === planId,
+    );
+    if (byId && Number(byId.profit_target_points) > 0) {
+      return Math.round(Number(byId.profit_target_points));
+    }
+  }
+  const planName = String(acct.plan_name || "")
+    .trim()
+    .toLowerCase();
+  if (planName) {
+    const byName = DEFAULT_PLANS.find((p) => {
+      const nLower = String(p.name || "").toLowerCase();
+      return (
+        planName === nLower ||
+        planName === `indifunded ${nLower}` ||
+        new RegExp(`\\b${nLower}\\b`).test(planName)
+      );
+    });
+    if (byName && Number(byName.profit_target_points) > 0) {
+      return Math.round(Number(byName.profit_target_points));
+    }
+  }
+  return 0;
+}
+
+/**
+ * Computes Classic Challenge point-target progress from closed trades (or persisted points_earned).
+ * @param {any} acct
+ * @param {Array<Record<string, any>> | undefined} [trades]
+ */
+export function computeAccountPointsStats(acct, trades) {
+  const targetPoints = resolveClassicTargetPoints(acct);
+  const isPointsMode = targetPoints > 0;
+  const hasTradesArray = Array.isArray(trades);
+  const earnedPoints = hasTradesArray
+    ? +trades.reduce((sum, t) => sum + computeTradePoints(t), 0).toFixed(2)
+    : Number.isFinite(Number(acct?.points_earned))
+      ? +Number(acct.points_earned).toFixed(2)
+      : 0;
+  const remainingPoints =
+    targetPoints > 0
+      ? Math.max(0, +(targetPoints - earnedPoints).toFixed(2))
+      : 0;
+  const progressPct =
+    targetPoints > 0
+      ? Math.max(
+          0,
+          Math.min(100, +((earnedPoints / targetPoints) * 100).toFixed(2)),
+        )
+      : 0;
+  const targetReached = isPointsMode && earnedPoints >= targetPoints - 0.001;
+
+  return {
+    isPointsMode,
+    targetPoints,
+    earnedPoints,
+    remainingPoints,
+    progressPct,
+    targetReached,
+  };
+}
+
+/**
  * Pure risk & metrics snapshot for any account (Classic, Instant Funding, 1-Step, 1-Step Funded).
  * Works identically on server (with live quote map) and frontend UI.
  * @param {RiskSnapshotInput} [input]
  */
 export function computeAccountRiskSnapshot({
   account,
-  trades = [],
+  trades,
   positions = [],
   orders = [],
   quoteMap = {},
@@ -975,6 +1108,8 @@ export function computeAccountRiskSnapshot({
   nowIso,
 } = {}) {
   const acct = account || {};
+  const tradeList = Array.isArray(trades) ? trades : [];
+  const pointsStats = computeAccountPointsStats(acct, trades);
   const productType = getAccountProductType(acct);
   const currentIso = nowIso || new Date().toISOString();
   const todayKey = getIstDateKey(currentIso);
@@ -1018,7 +1153,7 @@ export function computeAccountRiskSnapshot({
     const dk = getIstDateKey(o.created_at || o.date);
     if (dk) tradedDateSet.add(dk);
   }
-  for (const t of trades || []) {
+  for (const t of tradeList) {
     const dk = getIstDateKey(t.out || t.created_at || t.in);
     if (dk) {
       tradedDateSet.add(dk);
@@ -1282,6 +1417,12 @@ export function computeAccountRiskSnapshot({
     profit_target_pct: profitTargetPct,
     profit_target_amt: profitTargetAmt,
     profit_target_progress_pct: profitTargetProgressPct,
+    is_classic_points_mode: pointsStats.isPointsMode,
+    profit_target_points: pointsStats.targetPoints,
+    points_earned: pointsStats.earnedPoints,
+    points_remaining: pointsStats.remainingPoints,
+    points_progress_pct: pointsStats.progressPct,
+    points_target_reached: pointsStats.targetReached,
     min_trading_days: minTradingDays,
     trading_days: tradingDaysDone,
     profitable_days: profitableDaysDone,

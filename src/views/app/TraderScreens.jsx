@@ -9,6 +9,8 @@ import { useTraderState } from "../../lib/useTraderState";
 import {
   PRODUCT_TYPES,
   computeAccountRiskSnapshot,
+  computeTradePoints,
+  formatPoints,
   getAccountProductType,
   isClassicProduct,
   productBadgeLabel,
@@ -209,7 +211,7 @@ function NoteCell({ note, onEdit }) {
   );
 }
 
-function TradesTable({ rows, onEditNote }) {
+function TradesTable({ rows, onEditNote, showPoints = false }) {
   return (
     <Table
       rows={rows}
@@ -233,6 +235,23 @@ function TradesTable({ rows, onEditNote }) {
         { k: "entry", label: "Entry", right: true, render: (r) => formatPrice(r.entry) },
         { k: "exit", label: "Exit", right: true, render: (r) => formatPrice(r.exit) },
         { k: "qty", label: "Qty", right: true },
+        ...(showPoints
+          ? [
+              {
+                k: "points",
+                label: "Points",
+                right: true,
+                render: (r) => {
+                  const pts = computeTradePoints(r);
+                  return (
+                    <span className={`font-mono font-semibold ${pnlCls(pts)}`}>
+                      {formatPoints(pts, { signed: true })} pts
+                    </span>
+                  );
+                },
+              },
+            ]
+          : []),
         {
           k: "note",
           label: "Note",
@@ -508,6 +527,11 @@ export function TradeBook() {
       ) : (
         <TradesTable
           rows={filteredTrades}
+          showPoints={
+            activeAccount
+              ? computeAccountRiskSnapshot({ account: activeAccount }).is_classic_points_mode
+              : false
+          }
           onEditNote={(r) => setNoteModal({ kind: "trade", id: r.id, note: r.note || "" })}
         />
       )}
@@ -781,6 +805,7 @@ export function EvaluationProgress() {
   });
   const pType = snap.product_type;
   const isClassic = isClassicProduct(activeAccount);
+  const isClassicPoints = snap.is_classic_points_mode;
   const isInstant = pType === PRODUCT_TYPES.INSTANT;
   const isOneStep = pType === PRODUCT_TYPES.ONE_STEP;
   const isOneStepFunded = pType === PRODUCT_TYPES.ONE_STEP_FUNDED;
@@ -876,12 +901,18 @@ export function EvaluationProgress() {
             <CheckCircle2 size={18} className="text-[var(--emerald)] shrink-0 mt-0.5" />
             <div>
               <div className="font-semibold text-[var(--emerald)]">
-                1-Step Challenge Passed — Eligible for Funded Account
+                {isClassicPoints
+                  ? "Classic Challenge Passed — Eligible for Funded Account"
+                  : "1-Step Challenge Passed — Eligible for Funded Account"}
               </div>
               <div className="text-[var(--text)] mt-0.5">
                 {activeAccount.linked_funded_account_id
-                  ? "Your live 1-Step Funded account has been automatically provisioned."
-                  : "All profit target & minimum trading day conditions completed."}
+                  ? isClassicPoints
+                    ? `You completed ${formatPoints(snap.profit_target_points)} pts. Your funded account has been automatically provisioned.`
+                    : "Your live 1-Step Funded account has been automatically provisioned."
+                  : isClassicPoints
+                    ? `All ${formatPoints(snap.profit_target_points)} target points completed.`
+                    : "All profit target & minimum trading day conditions completed."}
               </div>
             </div>
           </div>
@@ -897,7 +928,68 @@ export function EvaluationProgress() {
         </div>
       )}
 
-      {isInstant || isOneStepFunded ? (
+      {isClassicPoints ? (
+        <>
+          <div className="card-panel p-6 md:p-8 eval-hero">
+            <div className="ring" style={{ "--p": Math.round(snap.points_progress_pct) }}>
+              <span className="font-display tabular-nums">
+                {Math.round(snap.points_progress_pct)}%
+              </span>
+              <small>of points</small>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-4 flex-1">
+              <Kpi
+                label="Point target"
+                value={`${formatPoints(snap.profit_target_points)} pts`}
+                icon={Target}
+              />
+              <Kpi
+                label="Points earned"
+                value={`${formatPoints(snap.points_earned, { signed: true })} pts`}
+                tone={pnlCls(snap.points_earned)}
+                icon={TrendingUp}
+              />
+              <Kpi
+                label="Points remaining"
+                value={`${formatPoints(snap.points_remaining)} pts`}
+                icon={Target}
+              />
+            </div>
+          </div>
+
+          <h2 className="font-display text-xl mt-8 mb-4">How points are counted</h2>
+          <div className="grid md:grid-cols-3 gap-4">
+            <div className="card-panel p-5 space-y-1.5">
+              <div className="text-[10px] uppercase tracking-widest font-mono text-[var(--muted-2)]">
+                BUY trade example
+              </div>
+              <div className="font-display text-lg">
+                1200 → 1250 = <span className="text-[var(--emerald)]">+50 pts</span>
+              </div>
+              <div className="text-xs text-[var(--muted)]">
+                Exit price − Entry price per closed trade
+              </div>
+            </div>
+            <div className="card-panel p-5 space-y-1.5">
+              <div className="text-[10px] uppercase tracking-widest font-mono text-[var(--muted-2)]">
+                SELL trade example
+              </div>
+              <div className="font-display text-lg">
+                1250 → 1200 = <span className="text-[var(--emerald)]">+50 pts</span>
+              </div>
+              <div className="text-xs text-[var(--muted)]">
+                Entry price − Exit price per closed trade
+              </div>
+            </div>
+            <Kpi
+              label="Closed trades"
+              value={trades.length}
+              sub="Quantity is not multiplied into points"
+              icon={BadgeCheck}
+            />
+          </div>
+        </>
+      ) : isInstant || isOneStepFunded ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Kpi
             label="Current equity"
@@ -993,43 +1085,47 @@ export function EvaluationProgress() {
         </>
       )}
 
-      <h2 className="font-display text-xl mt-8 mb-4">
-        {isInstant ? "Instant Funded guardrails & buffer" : "Challenge limits & rules"}
-      </h2>
-      <div className="grid md:grid-cols-3 gap-4">
-        <Meter
-          label={`Daily loss used (${dailyLossPct}%)`}
-          value={dailyLossUsed}
-          max={Math.max(1, dailyLimit)}
-          sub={`${inr(snap.daily_loss_room)} allowance left · Floor ${inr(snap.daily_loss_floor)}`}
-        />
-        <Meter
-          label={
-            isInstant
-              ? `Trailing drawdown (${snap.trailing_drawdown_pct}% ${snap.drawdown_mode.toUpperCase()})`
-              : `Overall drawdown (${maxLossPct}%)`
-          }
-          value={ddUsed}
-          max={Math.max(1, overallLimit)}
-          sub={`${inr(snap.overall_loss_room)} buffer remaining · Floor ${inr(snap.trailing_drawdown_floor)}`}
-        />
-        {maxTrades > 0 ? (
-          <Meter
-            label="Trades today"
-            value={tradesToday}
-            max={maxTrades}
-            money={false}
-            sub={`${Math.max(0, maxTrades - tradesToday)} executions left today`}
-          />
-        ) : (
-          <Kpi
-            label="Trades today"
-            value={tradesToday}
-            sub="Unlimited daily executions allowed"
-            icon={Activity}
-          />
-        )}
-      </div>
+      {!isClassicPoints && (
+        <>
+          <h2 className="font-display text-xl mt-8 mb-4">
+            {isInstant ? "Instant Funded guardrails & buffer" : "Challenge limits & rules"}
+          </h2>
+          <div className="grid md:grid-cols-3 gap-4">
+            <Meter
+              label={`Daily loss used (${dailyLossPct}%)`}
+              value={dailyLossUsed}
+              max={Math.max(1, dailyLimit)}
+              sub={`${inr(snap.daily_loss_room)} allowance left · Floor ${inr(snap.daily_loss_floor)}`}
+            />
+            <Meter
+              label={
+                isInstant
+                  ? `Trailing drawdown (${snap.trailing_drawdown_pct}% ${snap.drawdown_mode.toUpperCase()})`
+                  : `Overall drawdown (${maxLossPct}%)`
+              }
+              value={ddUsed}
+              max={Math.max(1, overallLimit)}
+              sub={`${inr(snap.overall_loss_room)} buffer remaining · Floor ${inr(snap.trailing_drawdown_floor)}`}
+            />
+            {maxTrades > 0 ? (
+              <Meter
+                label="Trades today"
+                value={tradesToday}
+                max={maxTrades}
+                money={false}
+                sub={`${Math.max(0, maxTrades - tradesToday)} executions left today`}
+              />
+            ) : (
+              <Kpi
+                label="Trades today"
+                value={tradesToday}
+                sub="Unlimited daily executions allowed"
+                icon={Activity}
+              />
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -1077,6 +1173,7 @@ export function RiskManagement() {
   });
   const pType = snap.product_type;
   const isClassic = isClassicProduct(activeAccount);
+  const isClassicPoints = snap.is_classic_points_mode;
   const isInstant = pType === PRODUCT_TYPES.INSTANT;
   const isFailed =
     String(activeAccount.status || "").toLowerCase() === "failed" ||
@@ -1174,57 +1271,102 @@ export function RiskManagement() {
         </div>
       )}
 
-      <div className="grid md:grid-cols-2 gap-4">
-        <Meter
-          label={`Daily loss used (${dailyLossPct}%)`}
-          value={dailyLossUsed}
-          max={Math.max(1, dailyLimit)}
-          sub={`${inr(snap.daily_loss_room)} left today · Floor ${inr(snap.daily_loss_floor)}`}
-        />
-        <Meter
-          label={
-            isInstant
-              ? `Trailing drawdown (${snap.trailing_drawdown_pct}% ${snap.drawdown_mode.toUpperCase()})`
-              : `Overall drawdown (${maxLossPct}%)`
-          }
-          value={ddUsed}
-          max={Math.max(1, overallLimit)}
-          sub={`${inr(snap.overall_loss_room)} remaining · ${drawdownPct}% DD · Peak ${inr(snap.highest_recorded_equity)}`}
-        />
-        {maxTrades > 0 ? (
+      {isClassicPoints ? (
+        <div className="grid md:grid-cols-2 gap-4">
           <Meter
-            label="Trades today"
-            value={tradesToday}
-            max={maxTrades}
+            label="Point target progress"
+            value={Math.max(0, Math.round(snap.points_earned * 100) / 100)}
+            max={Math.max(1, snap.profit_target_points)}
             money={false}
-            sub={`${Math.max(0, maxTrades - tradesToday)} trades left today`}
+            warnAt={2}
+            sub={`${formatPoints(snap.points_earned, { signed: true })} / ${formatPoints(snap.profit_target_points)} pts · ${formatPoints(snap.points_remaining)} pts left`}
           />
-        ) : (
           <Kpi
-            label="Daily trade limit"
-            value="Unlimited"
-            sub={`${tradesToday} order(s) placed today`}
+            label="Closed trades"
+            value={trades.length}
+            sub={`${formatPoints(snap.points_remaining)} pts remaining to pass`}
             icon={Activity}
           />
-        )}
-        <div className="card-panel p-5">
-          <div className="text-xs text-[var(--muted-2)] uppercase tracking-wider font-mono mb-3">
-            Rule compliance
-          </div>
-          <ul className="space-y-2 text-sm">
-            {rules.map((r) => (
-              <li key={r.t} className="flex items-center gap-2">
-                {r.ok ? (
-                  <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
-                ) : (
-                  <AlertTriangle size={16} className="text-[var(--rose)] shrink-0" />
-                )}
-                <span>{r.t}</span>
+          <div className="card-panel p-5 md:col-span-2">
+            <div className="text-xs text-[var(--muted-2)] uppercase tracking-wider font-mono mb-3">
+              Classic Challenge point rules
+            </div>
+            <ul className="space-y-2 text-sm">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
+                <span>
+                  Target points: {formatPoints(snap.profit_target_points)} pts (matched to your
+                  purchased Classic plan)
+                </span>
               </li>
-            ))}
-          </ul>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
+                <span>BUY example: Buy at 1200 and Sell at 1250 = +50 pts</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
+                <span>SELL example: Sell at 1250 and Buy back at 1200 = +50 pts</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
+                <span>Points count only price difference per trade (quantity is not multiplied)</span>
+              </li>
+            </ul>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="grid md:grid-cols-2 gap-4">
+          <Meter
+            label={`Daily loss used (${dailyLossPct}%)`}
+            value={dailyLossUsed}
+            max={Math.max(1, dailyLimit)}
+            sub={`${inr(snap.daily_loss_room)} left today · Floor ${inr(snap.daily_loss_floor)}`}
+          />
+          <Meter
+            label={
+              isInstant
+                ? `Trailing drawdown (${snap.trailing_drawdown_pct}% ${snap.drawdown_mode.toUpperCase()})`
+                : `Overall drawdown (${maxLossPct}%)`
+            }
+            value={ddUsed}
+            max={Math.max(1, overallLimit)}
+            sub={`${inr(snap.overall_loss_room)} remaining · ${drawdownPct}% DD · Peak ${inr(snap.highest_recorded_equity)}`}
+          />
+          {maxTrades > 0 ? (
+            <Meter
+              label="Trades today"
+              value={tradesToday}
+              max={maxTrades}
+              money={false}
+              sub={`${Math.max(0, maxTrades - tradesToday)} trades left today`}
+            />
+          ) : (
+            <Kpi
+              label="Daily trade limit"
+              value="Unlimited"
+              sub={`${tradesToday} order(s) placed today`}
+              icon={Activity}
+            />
+          )}
+          <div className="card-panel p-5">
+            <div className="text-xs text-[var(--muted-2)] uppercase tracking-wider font-mono mb-3">
+              Rule compliance
+            </div>
+            <ul className="space-y-2 text-sm">
+              {rules.map((r) => (
+                <li key={r.t} className="flex items-center gap-2">
+                  {r.ok ? (
+                    <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
+                  ) : (
+                    <AlertTriangle size={16} className="text-[var(--rose)] shrink-0" />
+                  )}
+                  <span>{r.t}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2005,6 +2147,7 @@ export function TradingOverview() {
   if (!activeAccount) return null;
 
   const snap = computeAccountRiskSnapshot({ account: activeAccount, trades, evaluationRisk });
+  const isClassicPoints = snap.is_classic_points_mode;
   const isInstant = snap.product_type === PRODUCT_TYPES.INSTANT;
   const isOneStepFunded = snap.product_type === PRODUCT_TYPES.ONE_STEP_FUNDED;
   const pnl = snap.net_profit;
@@ -2041,17 +2184,33 @@ export function TradingOverview() {
           value={signed(activeAccount.realized_pnl || 0)}
           tone={pnlCls(activeAccount.realized_pnl || 0)}
         />
-        <Kpi
-          label={isInstant ? "Trailing drawdown" : "Drawdown"}
-          value={`${drawdownPct}%`}
-          sub={`Floor ${inr(snap.trailing_drawdown_floor)}`}
-        />
+        {isClassicPoints ? (
+          <Kpi
+            label="Target mode"
+            value="Points"
+            sub={`Buy 1200 → Sell 1250 = +50 pts`}
+          />
+        ) : (
+          <Kpi
+            label={isInstant ? "Trailing drawdown" : "Drawdown"}
+            value={`${drawdownPct}%`}
+            sub={`Floor ${inr(snap.trailing_drawdown_floor)}`}
+          />
+        )}
         <Kpi
           label="Trading days"
           value={minDays > 0 ? `${daysDone} / ${minDays}` : `${daysDone}`}
           icon={CalendarDays}
         />
-        {isInstant ? (
+        {isClassicPoints ? (
+          <Kpi
+            label="Points target"
+            value={`${formatPoints(snap.points_earned, { signed: true })} / ${formatPoints(snap.profit_target_points)}`}
+            tone={pnlCls(snap.points_earned)}
+            sub={`${formatPoints(snap.points_remaining)} pts remaining`}
+            icon={Target}
+          />
+        ) : isInstant ? (
           <Kpi
             label="Withdrawable share"
             value={inr(snap.withdrawable_profit)}

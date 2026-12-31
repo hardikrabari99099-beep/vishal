@@ -352,6 +352,8 @@ export function PlatformPreview() {
                   loading={loading}
                   refreshing={refreshing}
                   showEma
+                  showDrawingTools={false}
+                  showIndicatorMenu={false}
                   symbol={sym}
                   onRetry={refreshPreviewCandles}
                 />

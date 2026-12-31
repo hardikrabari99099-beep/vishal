@@ -3551,9 +3551,17 @@ async function route(request, path) {
             : !["Failed", "Passed"].includes(str(acct.status)),
       };
     }
+    const explicitPoints =
+      acct.profit_target_points != null &&
+      Number.isFinite(Number(acct.profit_target_points))
+        ? int(acct.profit_target_points, 0)
+        : undefined;
     return {
       ...acct,
       product_type: PRODUCT_TYPES.CLASSIC,
+      ...(explicitPoints !== undefined
+        ? { profit_target_points: explicitPoints }
+        : {}),
       profit_target_pct: num(
         acct.profit_target_pct,
         num(er.profit_target_pct, 8),
@@ -3821,6 +3829,25 @@ async function route(request, path) {
         er,
       );
     } else {
+      let targetPoints = int(
+        snap.profit_target_points ?? order.profit_target_points,
+        0,
+      );
+      if (targetPoints <= 0 && order.plan_id) {
+        const planDoc = await db
+          .get("plans", str(order.plan_id))
+          .catch(() => null);
+        targetPoints = int(planDoc?.profit_target_points, 0);
+      }
+      if (targetPoints <= 0) {
+        const defaultPlan = DEFAULT_PLANS.find(
+          (p) =>
+            p.id === str(order.plan_id) ||
+            String(p.name || "").toLowerCase() ===
+              str(order.plan_name).trim().toLowerCase(),
+        );
+        targetPoints = int(defaultPlan?.profit_target_points, 0);
+      }
       created = mergeAccountWithRules(
         {
           id: `acct-${order.id}`,
@@ -3832,6 +3859,15 @@ async function route(request, path) {
           plan_name: order.plan_name || "Standard",
           account_type: "Challenge",
           product_type: PRODUCT_TYPES.CLASSIC,
+          ...(targetPoints > 0
+            ? {
+                profit_target_points: targetPoints,
+                points_earned: 0,
+                points_remaining: targetPoints,
+                points_progress_pct: 0,
+                is_classic_points_mode: true,
+              }
+            : {}),
           starting_capital: cap,
           balance: cap,
           current_equity: cap,
@@ -3845,7 +3881,10 @@ async function route(request, path) {
           automation_started_at: now(),
           status: "Active",
           trading_enabled: true,
-          note: "Challenge purchase",
+          note:
+            targetPoints > 0
+              ? `Classic Challenge (${targetPoints} pts target)`
+              : "Challenge purchase",
           created_at: ts,
           updated_at: now(),
         },
@@ -6495,6 +6534,26 @@ async function route(request, path) {
         0,
         int(b.trades_per_day, int(er.trades_per_day, 5)),
       );
+      const explicitAdminPoints =
+        b.profit_target_points != null &&
+        Number.isFinite(Number(b.profit_target_points))
+          ? Math.max(0, int(b.profit_target_points, 0))
+          : null;
+      const explicitAdminPct = b.profit_target_pct != null;
+      let targetPoints = 0;
+      if (accountType !== "Funded") {
+        if (explicitAdminPoints !== null) {
+          targetPoints = explicitAdminPoints;
+        } else if (!explicitAdminPct) {
+          const orderSnapPts = int(
+            order?.product_config_snapshot?.profit_target_points ??
+              order?.profit_target_points,
+            0,
+          );
+          targetPoints =
+            int(selectedPlan?.profit_target_points, 0) || orderSnapPts;
+        }
+      }
       const prefix = accountType === "Funded" ? "IF-FD" : "IF-CH";
       account = mergeAccountWithRules(
         {
@@ -6507,6 +6566,17 @@ async function route(request, path) {
           plan_name: planName,
           account_type: accountType,
           product_type: PRODUCT_TYPES.CLASSIC,
+          ...(targetPoints > 0
+            ? {
+                profit_target_points: targetPoints,
+                points_earned: 0,
+                points_remaining: targetPoints,
+                points_progress_pct: 0,
+                is_classic_points_mode: true,
+              }
+            : explicitAdminPct && accountType !== "Funded"
+              ? { profit_target_points: 0, is_classic_points_mode: false }
+              : {}),
           starting_capital: cap,
           balance: cap,
           current_equity: cap,
@@ -6816,6 +6886,14 @@ async function route(request, path) {
     }
     if (b.realized_pnl != null && Number.isFinite(Number(b.realized_pnl))) {
       upd.realized_pnl = +Number(b.realized_pnl).toFixed(2);
+    }
+    if (
+      b.profit_target_points != null &&
+      Number.isFinite(Number(b.profit_target_points))
+    ) {
+      upd.profit_target_points = Math.max(0, int(b.profit_target_points, 0));
+      upd.is_classic_points_mode =
+        isClassicProduct(upd) && upd.profit_target_points > 0;
     }
     if (b.profit_target_pct != null)
       upd.profit_target_pct = Math.max(
@@ -9058,12 +9136,14 @@ async function route(request, path) {
       }
     }
     if (!plan) fail(404, "Plan not found");
+    const targetPoints = int(plan.profit_target_points, 0);
     return {
       ...plan,
       product_type: PRODUCT_TYPES.CLASSIC,
       drawdown_mode: null,
       payout_cycle: null,
-      product_config_snapshot: null,
+      product_config_snapshot:
+        targetPoints > 0 ? { profit_target_points: targetPoints } : null,
     };
   };
 

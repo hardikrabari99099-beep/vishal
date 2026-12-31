@@ -9,6 +9,7 @@ import {
   parseOptionSymbol,
   parseStockMarketIndiaQuote,
   resolveInstrument,
+  sanitizeIntradaySpikes,
   searchSymbols,
 } from "@/server/market-data";
 
@@ -449,5 +450,76 @@ describe("intraday flat settlement bar cleanup and symbol aliases", () => {
     expect(res.candles.length).toBeGreaterThanOrEqual(20);
     expect(res.isBaseline).toBe(false);
     expect(res.candles[res.candles.length - 1]?.close).toBe(71750);
+  });
+
+  it("repairs corrupted BSE 15:15–15:25 flat-ceiling spike candles without touching real moves", () => {
+    const base = 1798104000;
+    const normal = Array.from({ length: 12 }, (_, idx) => ({
+      i: idx,
+      time: base + idx * 300,
+      label: `24 Dec 14:${String(idx * 5).padStart(2, "0")}`,
+      open: 82180,
+      high: 82215,
+      low: 82135,
+      close: 82196,
+      volume: 0,
+    }));
+    const spikes = [
+      {
+        i: 12,
+        time: base + 12 * 300,
+        label: "24 Dec 15:15",
+        open: 82194.17,
+        high: 82965.33,
+        low: 82137.26,
+        close: 82137.95,
+        volume: 0,
+      },
+      {
+        i: 13,
+        time: base + 13 * 300,
+        label: "24 Dec 15:20",
+        open: 82965.33,
+        high: 82965.33,
+        low: 82136.54,
+        close: 82142.19,
+        volume: 0,
+      },
+      {
+        i: 14,
+        time: base + 14 * 300,
+        label: "24 Dec 15:25",
+        open: 82965.33,
+        high: 82965.33,
+        low: 82141.06,
+        close: 82141.19,
+        volume: 0,
+      },
+    ];
+    // Genuine next-day gap open where open and close stay together must be preserved
+    const realGapOpen = {
+      i: 15,
+      time: base + 15 * 300 + 64200,
+      label: "28 Dec 09:15",
+      open: 82750,
+      high: 82780,
+      low: 82720,
+      close: 82765,
+      volume: 0,
+    };
+
+    const repaired = sanitizeIntradaySpikes(
+      [...normal, ...spikes, realGapOpen],
+      "5m",
+    );
+    expect(repaired[12]!.high).toBeLessThan(82250);
+    expect(repaired[13]!.open).toBeCloseTo(82137.95, 1);
+    expect(repaired[13]!.high).toBeLessThan(82250);
+    expect(repaired[14]!.open).toBeCloseTo(82142.19, 1);
+    expect(repaired[14]!.high).toBeLessThan(82250);
+    // Real gap open preserved verbatim
+    expect(repaired[15]!.open).toBe(82750);
+    expect(repaired[15]!.high).toBe(82780);
+    expect(repaired[15]!.close).toBe(82765);
   });
 });

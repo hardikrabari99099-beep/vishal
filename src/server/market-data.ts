@@ -2674,6 +2674,20 @@ async function fetchYahooChartWithQuery(
               m["previousClose"] ??
               m["regularMarketPrice"],
           ) || 0;
+        const bucketSec =
+          tfLabel === "1D"
+            ? 0
+            : tfLabel === "1m"
+              ? 60
+              : tfLabel === "3m"
+                ? 180
+                : tfLabel === "15m"
+                  ? 900
+                  : tfLabel === "30m"
+                    ? 1800
+                    : tfLabel === "1h"
+                      ? 3600
+                      : 300;
         for (let idx = 0; idx < ts.length; idx++) {
           const o = Number(q.open?.[idx]);
           const h = Number(q.high?.[idx]);
@@ -2691,20 +2705,39 @@ async function fetchYahooChartWithQuery(
           ) {
             continue;
           }
+          const rawT = Math.floor(ts[idx] ?? 0);
+          const barT =
+            bucketSec > 0 && idx === ts.length - 1
+              ? Math.floor(rawT / bucketSec) * bucketSec
+              : rawT;
           const normOpen = +o.toFixed(2);
           const normClose = +c.toFixed(2);
           const normHigh = +Math.max(normOpen, h, l, normClose).toFixed(2);
           const normLow = +Math.min(normOpen, h, l, normClose).toFixed(2);
+          const normVol = Number(q.volume?.[idx] ?? 0);
           lastClose = normClose;
+          const prevBar = candles[candles.length - 1];
+          if (
+            prevBar &&
+            bucketSec > 0 &&
+            barT >= prevBar.time &&
+            barT < prevBar.time + bucketSec
+          ) {
+            prevBar.high = +Math.max(prevBar.high, normHigh).toFixed(2);
+            prevBar.low = +Math.min(prevBar.low, normLow).toFixed(2);
+            prevBar.close = normClose;
+            if (normVol > prevBar.volume) prevBar.volume = normVol;
+            continue;
+          }
           candles.push({
             i: candles.length,
-            time: ts[idx] ?? 0,
-            label: formatCandleLabel(ts[idx] ?? 0, tfLabel),
+            time: barT,
+            label: formatCandleLabel(barT, tfLabel),
             open: normOpen,
             high: normHigh,
             low: normLow,
             close: normClose,
-            volume: Number(q.volume?.[idx] ?? 0),
+            volume: normVol,
           });
         }
         if (!candles.length) continue;
@@ -2717,7 +2750,15 @@ async function fetchYahooChartWithQuery(
             m["fulldayChangePercent"] ??
             (prevClose ? (change / prevClose) * 100 : 0),
         );
-        const firstBar = candles[0];
+        const lastDayKey = getIstDateKey(
+          new Date(candles[candles.length - 1]!.time * 1000),
+        );
+        const todayFirstBar =
+          tfLabel === "1D"
+            ? candles[candles.length - 1]
+            : candles.find(
+                (b) => getIstDateKey(new Date(b.time * 1000)) === lastDayKey,
+              ) || candles[candles.length - 1];
         const quote: MarketQuote = {
           symbol: inst.symbol,
           providerSymbol: inst.providerSymbol,
@@ -2727,7 +2768,7 @@ async function fetchYahooChartWithQuery(
           lot: inst.lot,
           ltp: +ltp.toFixed(2),
           prevClose: +prevClose.toFixed(2),
-          open: +Number(firstBar?.open ?? ltp).toFixed(2),
+          open: +Number(todayFirstBar?.open ?? ltp).toFixed(2),
           high: +Number(
             m["regularMarketDayHigh"] ??
               (candles.length ? Math.max(...candles.map((b) => b.high)) : ltp),
@@ -2914,7 +2955,110 @@ export function cleanIntradayFlatBars(
   if (out.length < minKeep) {
     return candles;
   }
-  return out.map((b, idx) => ({ ...b, i: idx }));
+  const repaired = sanitizeIntradaySpikes(out, tf);
+  return repaired.map((b, idx) => ({ ...b, i: idx }));
+}
+
+export function sanitizeIntradaySpikes(
+  candles: MarketCandle[],
+  tf = "5m",
+): MarketCandle[] {
+  if (tf === "1D" || !Array.isArray(candles) || candles.length < 5) {
+    return candles;
+  }
+
+  const bars = candles.map((b) => ({ ...b }));
+  const allRanges = bars
+    .map((b) => b.high - b.low)
+    .filter((r) => Number.isFinite(r) && r > 0)
+    .sort((a, b) => a - b);
+  const globalMedianRange = allRanges.length
+    ? allRanges[Math.floor(allRanges.length / 2)]!
+    : bars[0]!.close * 0.001;
+
+  const isClosingWindow = (timeSec: number): boolean => {
+    const dIst = new Date(timeSec * 1000 + 5.5 * 3600 * 1000);
+    const mins = dIst.getUTCHours() * 60 + dIst.getUTCMinutes();
+    return mins >= 15 * 60 + 15 && mins <= 15 * 60 + 35;
+  };
+
+  const getLocalMedianRange = (index: number): number => {
+    const start = Math.max(0, index - 24);
+    const end = Math.min(bars.length - 1, index + 24);
+    const ranges: number[] = [];
+    for (let j = start; j <= end; j++) {
+      if (j === index) continue;
+      const r = bars[j]!.high - bars[j]!.low;
+      if (Number.isFinite(r) && r > 0 && r <= globalMedianRange * 4) {
+        ranges.push(r);
+      }
+    }
+    if (!ranges.length) {
+      return Math.max(globalMedianRange, bars[index]!.close * 0.0005);
+    }
+    ranges.sort((a, b) => a - b);
+    return Math.max(
+      Math.min(ranges[Math.floor(ranges.length / 2)]!, globalMedianRange * 1.5),
+      bars[index]!.close * 0.0005,
+    );
+  };
+
+  // Pass 1: Repair corrupted open prints (e.g. Yahoo BSE 15:15–15:25 IST substituting
+  // the prior session's high/close as open while close remains anchored near prev.close).
+  for (let i = 1; i < bars.length; i++) {
+    const prev = bars[i - 1]!;
+    const cur = bars[i]!;
+    if (cur.time - prev.time > 3600) continue;
+    const typRange = getLocalMedianRange(i);
+    const closing = isClosingWindow(cur.time);
+    const openJump = Math.abs(cur.open - prev.close);
+    const closeDiff = Math.abs(cur.close - prev.close);
+    const jumpThresh = closing
+      ? Math.max(typRange * 2.5, prev.close * 0.0025)
+      : Math.max(typRange * 3.5, prev.close * 0.004);
+    const closeStayThresh = Math.max(typRange * 2.5, prev.close * 0.003);
+    if (openJump > jumpThresh && closeDiff <= closeStayThresh) {
+      cur.open = +prev.close.toFixed(2);
+    }
+  }
+
+  // Pass 2: Repair isolated bogus high/low wicks (including multi-bar flat ceilings/floors
+  // left behind by Pass 1) while preserving real session gap-opens and genuine moves.
+  for (let i = 0; i < bars.length; i++) {
+    const cur = bars[i]!;
+    const prevRaw = i > 0 ? bars[i - 1]! : null;
+    const nextRaw = i < bars.length - 1 ? bars[i + 1]! : null;
+    const prev = prevRaw && cur.time - prevRaw.time <= 3600 ? prevRaw : cur;
+    const next = nextRaw && nextRaw.time - cur.time <= 3600 ? nextRaw : cur;
+    const typRange = getLocalMedianRange(i);
+    const closing = isClosingWindow(cur.time);
+    const bodyTop = Math.max(cur.open, cur.close);
+    const bodyBot = Math.min(cur.open, cur.close);
+    const prevTop = Math.max(prev.open, prev.close);
+    const nextTop = Math.max(next.open, next.close);
+    const prevBot = Math.min(prev.open, prev.close);
+    const nextBot = Math.min(next.open, next.close);
+    const wickThresh = closing
+      ? Math.max(typRange * 3.2, cur.close * 0.003)
+      : Math.max(typRange * 4.5, cur.close * 0.005);
+
+    if (
+      cur.high - bodyTop > wickThresh &&
+      cur.high > Math.max(prevTop, nextTop) + wickThresh * 0.65
+    ) {
+      cur.high = +bodyTop.toFixed(2);
+    }
+    if (
+      bodyBot - cur.low > wickThresh &&
+      cur.low < Math.min(prevBot, nextBot) - wickThresh * 0.65
+    ) {
+      cur.low = +bodyBot.toFixed(2);
+    }
+    cur.high = +Math.max(cur.high, cur.open, cur.close).toFixed(2);
+    cur.low = +Math.min(cur.low, cur.open, cur.close).toFixed(2);
+  }
+
+  return bars;
 }
 
 export async function firstAvailableChart<T>(

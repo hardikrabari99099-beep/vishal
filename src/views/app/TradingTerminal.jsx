@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "@/lib/router-compat";
 import { toast } from "sonner";
 import { api, formatINR, formatApiError } from "../../lib/api";
@@ -42,6 +42,7 @@ import { useKeyboardShortcuts } from "../../lib/useKeyboardShortcuts";
 import {
   PRODUCT_TYPES,
   computeAccountRiskSnapshot,
+  formatPoints,
   isClassicProduct,
   productBadgeLabel,
 } from "../../lib/funding-products";
@@ -57,6 +58,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Columns2,
+  Columns3,
   Compass,
   HelpCircle,
   Layers,
@@ -74,6 +77,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Square,
   Star,
   StickyNote,
   Sun,
@@ -85,6 +89,7 @@ import {
 
 const TIMEFRAMES = ["1m", "3m", "5m", "15m", "30m", "1h", "1D"];
 const WATCHLIST_STORAGE_KEY = "if_terminal_starred_v1";
+const CHART_LAYOUT_STORAGE_KEY = "indifunded.chart_layout.v1";
 const GUIDE_STEPS = [
   {
     title: "Live NSE & BSE Index Strip",
@@ -123,6 +128,143 @@ const GUIDE_STEPS = [
 const inr = (n) => formatINR(Math.round(Number(n) || 0));
 const signed = (n) => `${n >= 0 ? "+" : "−"}${inr(Math.abs(n))}`;
 const pnlCls = (n) => (n >= 0 ? "text-[var(--emerald)]" : "text-[var(--rose)]");
+
+// Defined at module scope so live quote ticks never change component identity and remount CandleChart.
+const SplitChartPane = memo(function SplitChartPane({
+  roleLabel,
+  roleTone = "ce",
+  paneSym,
+  onChangeSym,
+  paneTf,
+  onChangeTf,
+  paneCandles,
+  paneQuote,
+  paneLoading,
+  paneRefreshing,
+  onRetry,
+  heightVal = 400,
+  isFull = false,
+  symbolOptions = [],
+  flashDir = "",
+  embedded = false,
+  onTrade,
+  chartMode = "candle",
+  showEma = true,
+}) {
+  const ltpVal =
+    paneQuote?.ltp ||
+    (paneCandles?.length ? paneCandles[paneCandles.length - 1]?.close : 0) ||
+    0;
+  const chg = Number(paneQuote?.changePct ?? 0);
+  const badgeCls =
+    roleTone === "pe"
+      ? "bg-[var(--rose)]/15 text-[var(--rose)] border-[var(--rose)]/40"
+      : roleTone === "ce"
+        ? "bg-[var(--emerald)]/15 text-[var(--emerald)] border-[var(--emerald)]/40"
+        : "bg-sky-500/15 text-sky-400 border-sky-500/40";
+  return (
+    <div
+      className={`term-panel p-3 min-w-0 flex flex-col ${
+        isFull ? "h-full min-h-0" : "justify-between"
+      }`}
+      data-testid={`split-pane-${roleTone}`}
+    >
+      <div className={isFull ? "flex flex-col flex-1 min-h-0" : ""}>
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <span
+              className={`px-1.5 py-0.5 rounded border text-[9px] font-mono font-bold uppercase shrink-0 ${badgeCls}`}
+            >
+              {roleLabel}
+            </span>
+            <select
+              value={paneSym}
+              onChange={(e) => onChangeSym(e.target.value)}
+              aria-label={`${roleLabel} symbol`}
+              className="input-dark !w-auto max-w-[148px] !py-0.5 !px-1.5 text-[11px] font-mono font-semibold"
+            >
+              {symbolOptions.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <span
+              className={`font-mono text-xs font-semibold tabular-nums text-[var(--text)] ${
+                flashDir ? `tick-text-${flashDir}` : ""
+              }`}
+            >
+              {ltpVal ? formatPrice(ltpVal) : "—"}
+            </span>
+            {paneQuote && (
+              <span
+                className={`text-[10px] font-mono font-semibold tabular-nums ${pnlCls(chg)}`}
+              >
+                {chg >= 0 ? "+" : ""}
+                {chg.toFixed(2)}%
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 flex-wrap">
+            {!embedded && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onTrade(paneSym, "BUY", ltpVal)}
+                  title={`Buy ${paneSym}`}
+                  className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[var(--emerald)] text-white hover:brightness-110 cursor-pointer"
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTrade(paneSym, "SELL", ltpVal)}
+                  title={`Sell ${paneSym}`}
+                  className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[var(--rose)] text-white hover:brightness-110 cursor-pointer"
+                >
+                  S
+                </button>
+              </>
+            )}
+            <div className="seg !p-0.5">
+              {["1m", "3m", "5m", "15m", "1h"].map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => onChangeTf(t)}
+                  className={`!px-1.5 !py-0.5 !text-[10px] font-mono ${
+                    paneTf === t ? "is-on" : ""
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className={isFull ? "flex-1 min-h-0 flex flex-col" : ""}>
+          <CandleChart
+            candles={paneCandles}
+            timeframe={paneTf}
+            quote={paneQuote}
+            symbol={paneSym}
+            height={heightVal}
+            fillContainer={isFull}
+            compact
+            prevClose={paneQuote?.prevClose ?? null}
+            loading={paneLoading}
+            refreshing={paneRefreshing}
+            mode={chartMode}
+            showEma={showEma}
+            onRetry={onRetry}
+          />
+        </div>
+      </div>
+    </div>
+  );
+});
 
 function useIsDesktopLg() {
   const [isDesktop, setIsDesktop] = useState(true);
@@ -236,15 +378,29 @@ export function TradingTerminal({ embedded = false } = {}) {
 
   // Selected symbol + chart settings
   const [sym, setSym] = useState(paramSym || "NIFTY");
-  const [secondarySym, setSecondarySym] = useState("BANKNIFTY");
+  const [secondarySym, setSecondarySym] = useState("NIFTY25450CE");
+  const [tertiarySym, setTertiarySym] = useState("NIFTY25450PE");
   const [optionUnderlying, setOptionUnderlying] = useState(() =>
     paramSym ? extractUnderlyingFromSymbol(paramSym) : "NIFTY",
   );
   const [expiryIdx, setExpiryIdx] = useState(0);
   const [tf, setTf] = useState("5m");
   const [secondaryTf, setSecondaryTf] = useState("5m");
+  const [tertiaryTf, setTertiaryTf] = useState("5m");
   const [chartMode, setChartMode] = useState("candle");
   const [showEma, setShowEma] = useState(true);
+  const [chartLayout, setChartLayout] = useState("1"); // "1" | "2" | "3"
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
+      if (saved === "1" || saved === "2" || saved === "3") {
+        setChartLayout(saved);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   // Order ticket state
   const [ticketOpen, setTicketOpen] = useState(false);
@@ -264,7 +420,7 @@ export function TradingTerminal({ embedded = false } = {}) {
   const [oneClick, setOneClick] = useState(false);
   const [lightningSubTab, setLightningSubTab] = useState("Positions");
   const [lightningMobileTab, setLightningMobileTab] = useState("Trade"); // Trade | Positions | Orders
-  const [lightningChartsCount, setLightningChartsCount] = useState(2); // 1 | 2
+  const [lightningChartsCount, setLightningChartsCount] = useState(2); // 1 | 2 | 3
   const [lightningFocusedChart, setLightningFocusedChart] = useState("primary");
   const [lightningBannerVisible, setLightningBannerVisible] = useState(true);
   const [ordersSubTab, setOrdersSubTab] = useState("All"); // Open | Closed | All
@@ -370,8 +526,9 @@ export function TradingTerminal({ embedded = false } = {}) {
     return Array.from(
       new Set([
         sym,
-        ticketSym,
         secondarySym,
+        tertiarySym,
+        ticketSym,
         ...extra,
         ...watchlistSymbols,
         ...starredSymbols,
@@ -383,6 +540,7 @@ export function TradingTerminal({ embedded = false } = {}) {
     sym,
     ticketSym,
     secondarySym,
+    tertiarySym,
     livePositions,
   ]);
 
@@ -403,6 +561,15 @@ export function TradingTerminal({ embedded = false } = {}) {
     refresh: refreshCandles,
   } = useLiveCandles(sym, tf, { pollMs: 5000 });
 
+  const wantSecondary =
+    !embedded &&
+    (chartLayout === "2" ||
+      chartLayout === "3" ||
+      (lightningMode && (isDesktop || lightningChartsCount >= 2)));
+  const wantTertiary =
+    !embedded &&
+    (chartLayout === "3" || (lightningMode && lightningChartsCount === 3));
+
   const {
     candles: secCandles,
     quote: secQuote,
@@ -411,8 +578,18 @@ export function TradingTerminal({ embedded = false } = {}) {
     refresh: refreshSecCandles,
   } = useLiveCandles(secondarySym, secondaryTf, {
     pollMs: 5000,
-    enabled:
-      !embedded && lightningMode && (isDesktop || lightningChartsCount === 2),
+    enabled: wantSecondary,
+  });
+
+  const {
+    candles: tertCandles,
+    quote: tertQuote,
+    loading: tertLoading,
+    refreshing: tertRefreshing,
+    refresh: refreshTertCandles,
+  } = useLiveCandles(tertiarySym, tertiaryTf, {
+    pollMs: 5000,
+    enabled: wantTertiary,
   });
 
   useEffect(() => {
@@ -489,6 +666,16 @@ export function TradingTerminal({ embedded = false } = {}) {
       ? rawSecondaryQuote
       : secQuote?.symbol === secondarySym
         ? secQuote
+        : null;
+  const rawTertiaryQuote =
+    quoteMap[tertiarySym]?.source === "Cache"
+      ? tertQuote || quoteMap[tertiarySym]
+      : quoteMap[tertiarySym] || tertQuote;
+  const tertiaryQuote =
+    rawTertiaryQuote?.symbol === tertiarySym
+      ? rawTertiaryQuote
+      : tertQuote?.symbol === tertiarySym
+        ? tertQuote
         : null;
   const syncedCandles = candles || [];
   const ticketQuote =
@@ -593,6 +780,7 @@ export function TradingTerminal({ embedded = false } = {}) {
       evaluationRisk,
     ],
   );
+  const isClassicPoints = riskSnap.is_classic_points_mode;
   const isInstant = riskSnap.product_type === PRODUCT_TYPES.INSTANT;
   const isOneStep = riskSnap.product_type === PRODUCT_TYPES.ONE_STEP;
   const isOneStepFunded =
@@ -655,6 +843,94 @@ export function TradingTerminal({ embedded = false } = {}) {
       );
     }
   };
+
+  const resolveAtmPair = useCallback(
+    (baseSym) => {
+      const candidate = String(baseSym || sym || optionUnderlying || "NIFTY")
+        .trim()
+        .toUpperCase();
+      const underlying = extractUnderlyingFromSymbol(candidate) || "NIFTY";
+      const spec = getOptionSpec(underlying);
+      const spot =
+        Number(quoteMap[spec.symbol]?.ltp) ||
+        Number(quoteMap[underlying]?.ltp) ||
+        spec.fallbackSpot;
+      const step = spec.step || 50;
+      const atm = Math.round(spot / step) * step;
+      return {
+        indexSym: spec.symbol,
+        ceSym: `${spec.symbol}${atm}CE`,
+        peSym: `${spec.symbol}${atm}PE`,
+        atm,
+      };
+    },
+    [sym, optionUnderlying, quoteMap],
+  );
+
+  const syncTripleToAtm = useCallback(
+    (baseSym) => {
+      const pair = resolveAtmPair(baseSym);
+      setSym(pair.indexSym);
+      setSecondarySym(pair.ceSym);
+      setTertiarySym(pair.peSym);
+      setOptionUnderlying(pair.indexSym);
+      toast.success(
+        `3-Screen synced: ${pair.indexSym} · ${pair.atm} CE · ${pair.atm} PE`,
+      );
+    },
+    [resolveAtmPair],
+  );
+
+  const applyChartLayout = useCallback(
+    (nextLayout) => {
+      const val =
+        nextLayout === "3" ? "3" : nextLayout === "2" ? "2" : "1";
+      setChartLayout(val);
+      if (val === "3") {
+        setLightningChartsCount(3);
+        const secUp = String(secondarySym || "").toUpperCase();
+        const terUp = String(tertiarySym || "").toUpperCase();
+        if (!secUp.endsWith("CE") || !terUp.endsWith("PE")) {
+          const pair = resolveAtmPair(sym);
+          setSym(pair.indexSym);
+          setSecondarySym(pair.ceSym);
+          setTertiarySym(pair.peSym);
+          setOptionUnderlying(pair.indexSym);
+        }
+      } else if (val === "2") {
+        setLightningChartsCount(2);
+      } else {
+        setLightningChartsCount(1);
+      }
+      try {
+        window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, val);
+      } catch {
+        /* ignore */
+      }
+    },
+    [secondarySym, tertiarySym, sym, resolveAtmPair],
+  );
+
+  const splitSymbolOptions = useMemo(() => {
+    const set = new Set([
+      sym,
+      secondarySym,
+      tertiarySym,
+      ...OPTION_UNDERLYINGS.map((u) => u.symbol),
+      ...starredSymbols,
+    ]);
+    const spec = getOptionSpec(optionUnderlying || "NIFTY");
+    const spot =
+      Number(quoteMap[spec.symbol]?.ltp) || spec.fallbackSpot || 25450;
+    const step = spec.step || 50;
+    const atm = Math.round(spot / step) * step;
+    for (let off = -4; off <= 4; off++) {
+      const strike = atm + off * step;
+      set.add(`${spec.symbol}${strike}CE`);
+      set.add(`${spec.symbol}${strike}PE`);
+    }
+    return Array.from(set).filter(Boolean);
+  }, [sym, secondarySym, tertiarySym, optionUnderlying, quoteMap, starredSymbols]);
 
   const pickSearchInstrument = (item) => {
     if (!watchlistSymbols.includes(item.symbol)) {
@@ -1720,6 +1996,51 @@ export function TradingTerminal({ embedded = false } = {}) {
               EMA20
             </button>
             {!embedded && (
+              <>
+                <div
+                  className="seg !p-0.5"
+                  role="group"
+                  aria-label="Chart split layout"
+                  data-testid="chart-layout-switcher"
+                >
+                  {[
+                    ["1", "Single chart", Square],
+                    ["2", "Dual split", Columns2],
+                    ["3", "3-Screen: Index · CE · PE", Columns3],
+                  ].map(([val, title, Icon]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      title={title}
+                      aria-label={title}
+                      aria-pressed={chartLayout === val}
+                      data-testid={`chart-layout-${val}`}
+                      onClick={() => applyChartLayout(val)}
+                      className={`!px-2 !py-1 !text-[10px] font-mono inline-flex items-center gap-1 ${
+                        chartLayout === val ? "is-on" : ""
+                      }`}
+                    >
+                      <Icon size={12} />
+                      <span className="hidden sm:inline">
+                        {val === "3" ? "3·CE/PE" : val}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {chartLayout === "3" && (
+                  <button
+                    type="button"
+                    onClick={() => syncTripleToAtm(sym)}
+                    title="Auto-select Index + ATM CE + ATM PE"
+                    data-testid="sync-atm-ce-pe-btn"
+                    className="px-2 py-1 rounded-lg text-[10px] font-mono border border-[var(--emerald)]/50 bg-[var(--emerald)]/12 text-[var(--emerald)] hover:bg-[var(--emerald)]/20 transition cursor-pointer"
+                  >
+                    ATM CE/PE
+                  </button>
+                )}
+              </>
+            )}
+            {!embedded && (
               <button
                 type="button"
                 onClick={() => setFullscreenChart((v) => !v)}
@@ -1748,6 +2069,7 @@ export function TradingTerminal({ embedded = false } = {}) {
             symbol={sym}
             height={heightVal}
             fillContainer={isFull}
+            compact={chartLayout === "3"}
             prevClose={activeQuote?.prevClose ?? null}
             loading={candlesLoading}
             refreshing={candlesRefreshing}
@@ -1772,6 +2094,19 @@ export function TradingTerminal({ embedded = false } = {}) {
         </div>
       )}
     </div>
+  );
+
+  // Render helper delegating to the module-level memoized SplitChartPane to prevent remount flickering
+  const renderSplitPane = (props) => (
+    <SplitChartPane
+      {...props}
+      symbolOptions={splitSymbolOptions}
+      flashDir={flashMap[props.paneSym] || ""}
+      embedded={embedded}
+      onTrade={openOptionOrSpotTicket}
+      chartMode={chartMode}
+      showEma={showEma}
+    />
   );
 
   // Reusable Order Ticket Body (used inline in Embedded mode AND inside Slide-Over Modal in Standalone)
@@ -2586,11 +2921,11 @@ export function TradingTerminal({ embedded = false } = {}) {
                 role="group"
                 aria-label="Charts count"
               >
-                {[1, 2].map((cnt) => (
+                {[1, 2, 3].map((cnt) => (
                   <button
                     key={cnt}
                     type="button"
-                    onClick={() => setLightningChartsCount(cnt)}
+                    onClick={() => applyChartLayout(String(cnt))}
                     className={`!px-2 !py-1 !text-[11px] font-mono ${
                       lightningChartsCount === cnt ? "is-on" : ""
                     }`}
@@ -2965,98 +3300,155 @@ export function TradingTerminal({ embedded = false } = {}) {
             {/* 3 Live Evaluation / Funded Guardrails */}
             {!(lightningMode && activeTab === "Trade") && (
               <div className="term-panel p-3 grid grid-cols-3 gap-3 sm:gap-3.5 items-center tabular-nums xl:divide-x xl:divide-[var(--border)]/60 [&>*:not(:first-child)]:xl:pl-3.5">
-                {isInstant ? (
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
-                      <span>3% Buffer ({riskSnap.profit_split}% Split)</span>
-                      <span className="text-[var(--text)]">
-                        {riskSnap.buffer_satisfied
-                          ? "Cleared"
-                          : `${Math.round(riskSnap.buffer_progress_pct)}%`}
-                      </span>
+                {isClassicPoints ? (
+                  <>
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                        <span>
+                          Point Target (
+                          {formatPoints(riskSnap.profit_target_points)} pts)
+                        </span>
+                        <span className="text-[var(--text)]">
+                          {Math.round(riskSnap.points_progress_pct)}%
+                        </span>
+                      </div>
+                      <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
+                        {formatPoints(riskSnap.points_earned, { signed: true })}{" "}
+                        / {formatPoints(riskSnap.profit_target_points)} pts
+                      </div>
+                      <div className="meter is-ok !mt-1 !h-1.5">
+                        <i
+                          style={{ width: `${riskSnap.points_progress_pct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
-                      {riskSnap.buffer_satisfied
-                        ? `Withdrawable ${inr(riskSnap.withdrawable_profit)}`
-                        : `${inr(Math.max(0, riskSnap.closed_pnl))} / ${inr(riskSnap.buffer_amount)}`}
+
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                        <span>Points Left</span>
+                        <span>{tradesToShow.length} closed</span>
+                      </div>
+                      <div className="font-mono text-xs font-semibold text-[var(--emerald)] mt-0.5 truncate">
+                        {formatPoints(riskSnap.points_remaining)} pts
+                      </div>
+                      <div className="meter is-ok !mt-1 !h-1.5">
+                        <i
+                          style={{
+                            width: `${Math.max(0, 100 - riskSnap.points_progress_pct)}%`,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="meter is-ok !mt-1 !h-1.5">
-                      <i
-                        style={{ width: `${riskSnap.buffer_progress_pct}%` }}
-                      />
+
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                        <span>Point Rule</span>
+                        <span>No qty ×</span>
+                      </div>
+                      <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
+                        Buy 1200 → Sell 1250 = +50
+                      </div>
+                      <div className="text-[10px] text-[var(--muted-2)] mt-1 truncate">
+                        Raw price diff per closed trade
+                      </div>
                     </div>
-                  </div>
-                ) : isOneStepFunded ? (
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
-                      <span>Funded ({riskSnap.profit_split}% Split)</span>
-                      <span className="text-[var(--emerald)]">LIVE</span>
-                    </div>
-                    <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
-                      Net P&amp;L: {signed(netProfit)}
-                    </div>
-                    <div className="meter is-ok !mt-1 !h-1.5">
-                      <i style={{ width: "100%" }} />
-                    </div>
-                  </div>
+                  </>
                 ) : (
-                  <div>
-                    <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
-                      <span>
-                        Target ({targetPct}%)
-                        {isOneStep
-                          ? ` · ${riskSnap.trading_days}/${riskSnap.min_trading_days}d`
+                  <>
+                    {isInstant ? (
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                          <span>3% Buffer ({riskSnap.profit_split}% Split)</span>
+                          <span className="text-[var(--text)]">
+                            {riskSnap.buffer_satisfied
+                              ? "Cleared"
+                              : `${Math.round(riskSnap.buffer_progress_pct)}%`}
+                          </span>
+                        </div>
+                        <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
+                          {riskSnap.buffer_satisfied
+                            ? `Withdrawable ${inr(riskSnap.withdrawable_profit)}`
+                            : `${inr(Math.max(0, riskSnap.closed_pnl))} / ${inr(riskSnap.buffer_amount)}`}
+                        </div>
+                        <div className="meter is-ok !mt-1 !h-1.5">
+                          <i
+                            style={{ width: `${riskSnap.buffer_progress_pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    ) : isOneStepFunded ? (
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                          <span>Funded ({riskSnap.profit_split}% Split)</span>
+                          <span className="text-[var(--emerald)]">LIVE</span>
+                        </div>
+                        <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
+                          Net P&amp;L: {signed(netProfit)}
+                        </div>
+                        <div className="meter is-ok !mt-1 !h-1.5">
+                          <i style={{ width: "100%" }} />
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                          <span>
+                            Target ({targetPct}%)
+                            {isOneStep
+                              ? ` · ${riskSnap.trading_days}/${riskSnap.min_trading_days}d`
+                              : ""}
+                          </span>
+                          <span className="text-[var(--text)]">
+                            {Math.round(targetProgressPct)}%
+                          </span>
+                        </div>
+                        <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
+                          {signed(netProfit)} / {inr(targetAmt)}
+                        </div>
+                        <div className="meter is-ok !mt-1 !h-1.5">
+                          <i style={{ width: `${targetProgressPct}%` }} />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                        <span>Day Loss Room ({dailyLossPct}%)</span>
+                        <span>
+                          {maxTradesPerDay > 0
+                            ? `${todayTradesCount}/${maxTradesPerDay}`
+                            : `${todayTradesCount}/∞`}
+                        </span>
+                      </div>
+                      <div className="font-mono text-xs font-semibold text-[var(--emerald)] mt-0.5 truncate">
+                        {inr(dayLossRoom)}
+                      </div>
+                      <div className="meter is-ok !mt-1 !h-1.5">
+                        <i style={{ width: `${dayRoomPct}%` }} />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
+                        <span>
+                          {isInstant
+                            ? `Trailing DD (${riskSnap.drawdown_mode.toUpperCase()})`
+                            : "Max Loss Room"}
+                        </span>
+                        <span>{maxLossPct}%</span>
+                      </div>
+                      <div className="font-mono text-xs font-semibold text-[var(--emerald)] mt-0.5 truncate">
+                        {inr(maxLossRoom)}
+                        {isInstant
+                          ? ` · Flr ${inr(riskSnap.trailing_drawdown_floor)}`
                           : ""}
-                      </span>
-                      <span className="text-[var(--text)]">
-                        {Math.round(targetProgressPct)}%
-                      </span>
+                      </div>
+                      <div className="meter is-ok !mt-1 !h-1.5">
+                        <i style={{ width: `${maxRoomPct}%` }} />
+                      </div>
                     </div>
-                    <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
-                      {signed(netProfit)} / {inr(targetAmt)}
-                    </div>
-                    <div className="meter is-ok !mt-1 !h-1.5">
-                      <i style={{ width: `${targetProgressPct}%` }} />
-                    </div>
-                  </div>
+                  </>
                 )}
-
-                <div>
-                  <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
-                    <span>Day Loss Room ({dailyLossPct}%)</span>
-                    <span>
-                      {maxTradesPerDay > 0
-                        ? `${todayTradesCount}/${maxTradesPerDay}`
-                        : `${todayTradesCount}/∞`}
-                    </span>
-                  </div>
-                  <div className="font-mono text-xs font-semibold text-[var(--emerald)] mt-0.5 truncate">
-                    {inr(dayLossRoom)}
-                  </div>
-                  <div className="meter is-ok !mt-1 !h-1.5">
-                    <i style={{ width: `${dayRoomPct}%` }} />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
-                    <span>
-                      {isInstant
-                        ? `Trailing DD (${riskSnap.drawdown_mode.toUpperCase()})`
-                        : "Max Loss Room"}
-                    </span>
-                    <span>{maxLossPct}%</span>
-                  </div>
-                  <div className="font-mono text-xs font-semibold text-[var(--emerald)] mt-0.5 truncate">
-                    {inr(maxLossRoom)}
-                    {isInstant
-                      ? ` · Flr ${inr(riskSnap.trailing_drawdown_floor)}`
-                      : ""}
-                  </div>
-                  <div className="meter is-ok !mt-1 !h-1.5">
-                    <i style={{ width: `${maxRoomPct}%` }} />
-                  </div>
-                </div>
               </div>
             )}
           </div>
@@ -3067,24 +3459,57 @@ export function TradingTerminal({ embedded = false } = {}) {
           <>
             {fullscreenChart ? (
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <div className="seg">
-                    {["BANKNIFTY", "FINNIFTY", "NIFTY"].map((ix) => (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="seg">
+                      {["BANKNIFTY", "FINNIFTY", "NIFTY", "SENSEX"].map(
+                        (ix) => (
+                          <button
+                            key={ix}
+                            type="button"
+                            onClick={() =>
+                              chartLayout === "3"
+                                ? syncTripleToAtm(ix)
+                                : selectIndexOrInstrument(ix)
+                            }
+                            className={`!px-2.5 !py-1 !text-[11px] font-mono ${
+                              extractUnderlyingFromSymbol(sym) === ix
+                                ? "is-on"
+                                : ""
+                            }`}
+                          >
+                            {ix === "BANKNIFTY"
+                              ? "BANK"
+                              : ix === "FINNIFTY"
+                                ? "FIN"
+                                : ix}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                    <div className="seg !p-0.5">
+                      {["1", "2", "3"].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => applyChartLayout(val)}
+                          className={`!px-2 !py-1 !text-[10px] font-mono ${
+                            chartLayout === val ? "is-on" : ""
+                          }`}
+                        >
+                          {val === "3" ? "3·CE/PE" : `${val}x`}
+                        </button>
+                      ))}
+                    </div>
+                    {chartLayout === "3" && (
                       <button
-                        key={ix}
                         type="button"
-                        onClick={() => selectIndexOrInstrument(ix)}
-                        className={`!px-2.5 !py-1 !text-[11px] font-mono ${
-                          sym === ix ? "is-on" : ""
-                        }`}
+                        onClick={() => syncTripleToAtm(sym)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-mono border border-[var(--emerald)]/50 bg-[var(--emerald)]/12 text-[var(--emerald)] hover:bg-[var(--emerald)]/20 cursor-pointer"
                       >
-                        {ix === "BANKNIFTY"
-                          ? "BANK"
-                          : ix === "FINNIFTY"
-                            ? "FIN"
-                            : "NIFTY"}
+                        Sync ATM CE/PE
                       </button>
-                    ))}
+                    )}
                   </div>
                   <button
                     type="button"
@@ -3094,9 +3519,86 @@ export function TradingTerminal({ embedded = false } = {}) {
                     <Minimize2 size={12} /> Exit
                   </button>
                 </div>
-                <div className="h-[calc(100vh-110px)] flex flex-col">
-                  {MainChartPanel(540, true)}
-                </div>
+                {chartLayout === "3" ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 lg:h-[calc(100vh-110px)]">
+                    {renderSplitPane({
+                      roleLabel: "INDEX",
+                      roleTone: "idx",
+                      paneSym: sym,
+                      onChangeSym: selectIndexOrInstrument,
+                      paneTf: tf,
+                      onChangeTf: setTf,
+                      paneCandles: syncedCandles,
+                      paneQuote: activeQuote,
+                      paneLoading: candlesLoading,
+                      paneRefreshing: candlesRefreshing,
+                      onRetry: refreshCandles,
+                      heightVal: 420,
+                      isFull: isDesktop,
+                    })}
+                    {renderSplitPane({
+                      roleLabel: "CE",
+                      roleTone: "ce",
+                      paneSym: secondarySym,
+                      onChangeSym: setSecondarySym,
+                      paneTf: secondaryTf,
+                      onChangeTf: setSecondaryTf,
+                      paneCandles: secCandles,
+                      paneQuote: secondaryQuote,
+                      paneLoading: secLoading,
+                      paneRefreshing: secRefreshing,
+                      onRetry: refreshSecCandles,
+                      heightVal: 420,
+                      isFull: isDesktop,
+                    })}
+                    {renderSplitPane({
+                      roleLabel: "PE",
+                      roleTone: "pe",
+                      paneSym: tertiarySym,
+                      onChangeSym: setTertiarySym,
+                      paneTf: tertiaryTf,
+                      onChangeTf: setTertiaryTf,
+                      paneCandles: tertCandles,
+                      paneQuote: tertiaryQuote,
+                      paneLoading: tertLoading,
+                      paneRefreshing: tertRefreshing,
+                      onRetry: refreshTertCandles,
+                      heightVal: 420,
+                      isFull: isDesktop,
+                    })}
+                  </div>
+                ) : chartLayout === "2" ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 lg:h-[calc(100vh-110px)]">
+                    {MainChartPanel(460, isDesktop)}
+                    {renderSplitPane({
+                      roleLabel: secondarySym.endsWith("CE")
+                        ? "CE"
+                        : secondarySym.endsWith("PE")
+                          ? "PE"
+                          : "2ND",
+                      roleTone: secondarySym.endsWith("PE")
+                        ? "pe"
+                        : secondarySym.endsWith("CE")
+                          ? "ce"
+                          : "idx",
+                      paneSym: secondarySym,
+                      onChangeSym: setSecondarySym,
+                      paneTf: secondaryTf,
+                      onChangeTf: setSecondaryTf,
+                      paneCandles: secCandles,
+                      paneQuote: secondaryQuote,
+                      paneLoading: secLoading,
+                      paneRefreshing: secRefreshing,
+                      onRetry: refreshSecCandles,
+                      heightVal: 460,
+                      isFull: isDesktop,
+                    })}
+                  </div>
+                ) : (
+                  <div className="h-[calc(100vh-110px)] flex flex-col">
+                    {MainChartPanel(540, true)}
+                  </div>
+                )}
               </div>
             ) : lightningMode ? (
               !isDesktop ? (
@@ -3116,81 +3618,55 @@ export function TradingTerminal({ embedded = false } = {}) {
                     {MainChartPanel(185, false)}
                   </div>
 
-                  {lightningChartsCount === 2 && (
-                    <div
-                      onClick={() => {
-                        setLightningFocusedChart("secondary");
-                        setOptionUnderlying(
-                          extractUnderlyingFromSymbol(secondarySym),
-                        );
-                      }}
-                      className={`term-panel p-3 transition ${
-                        lightningFocusedChart === "secondary"
-                          ? "ring-1 ring-[var(--accent)]"
-                          : ""
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={secondarySym}
-                            onChange={(e) => {
-                              setSecondarySym(e.target.value);
-                              setOptionUnderlying(
-                                extractUnderlyingFromSymbol(e.target.value),
-                              );
-                            }}
-                            className="input-dark !w-auto !py-1 !px-2 text-xs font-mono font-semibold"
-                          >
-                            {[
-                              "BANKNIFTY",
-                              "NIFTY",
-                              "FINNIFTY",
-                              "SENSEX",
-                              "RELIANCE",
-                              "HDFCBANK",
-                            ].map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-                          <span className="font-mono text-xs font-semibold text-[var(--text)]">
-                            {secondaryQuote?.ltp
-                              ? formatPrice(secondaryQuote.ltp)
-                              : "—"}
-                          </span>
-                        </div>
-                        <div className="seg">
-                          {["1m", "5m", "15m", "1h"].map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              onClick={() => setSecondaryTf(t)}
-                              className={`!px-1.5 !py-0.5 !text-[10px] font-mono ${
-                                secondaryTf === t ? "is-on" : ""
-                              }`}
-                            >
-                              {t}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <CandleChart
-                        candles={secCandles}
-                        timeframe={secondaryTf}
-                        quote={secondaryQuote}
-                        symbol={secondarySym}
-                        height={185}
-                        prevClose={secondaryQuote?.prevClose ?? null}
-                        loading={secLoading}
-                        refreshing={secRefreshing}
-                        mode={chartMode}
-                        showEma={showEma}
-                        onRetry={refreshSecCandles}
-                      />
-                    </div>
-                  )}
+                  {lightningChartsCount >= 2 &&
+                    renderSplitPane({
+                      roleLabel: secondarySym.endsWith("CE")
+                        ? "CE"
+                        : secondarySym.endsWith("PE")
+                          ? "PE"
+                          : "2ND",
+                      roleTone: secondarySym.endsWith("PE")
+                        ? "pe"
+                        : secondarySym.endsWith("CE")
+                          ? "ce"
+                          : "idx",
+                      paneSym: secondarySym,
+                      onChangeSym: (v) => {
+                        setSecondarySym(v);
+                        setOptionUnderlying(extractUnderlyingFromSymbol(v));
+                      },
+                      paneTf: secondaryTf,
+                      onChangeTf: setSecondaryTf,
+                      paneCandles: secCandles,
+                      paneQuote: secondaryQuote,
+                      paneLoading: secLoading,
+                      paneRefreshing: secRefreshing,
+                      onRetry: refreshSecCandles,
+                      heightVal: 210,
+                    })}
+                  {lightningChartsCount === 3 &&
+                    renderSplitPane({
+                      roleLabel: tertiarySym.endsWith("PE")
+                        ? "PE"
+                        : tertiarySym.endsWith("CE")
+                          ? "CE"
+                          : "3RD",
+                      roleTone: tertiarySym.endsWith("PE")
+                        ? "pe"
+                        : tertiarySym.endsWith("CE")
+                          ? "ce"
+                          : "idx",
+                      paneSym: tertiarySym,
+                      onChangeSym: setTertiarySym,
+                      paneTf: tertiaryTf,
+                      onChangeTf: setTertiaryTf,
+                      paneCandles: tertCandles,
+                      paneQuote: tertiaryQuote,
+                      paneLoading: tertLoading,
+                      paneRefreshing: tertRefreshing,
+                      onRetry: refreshTertCandles,
+                      heightVal: 210,
+                    })}
 
                   {lightningBannerVisible && (
                     <div className="term-panel p-3.5 border-[var(--accent)]/45 bg-[var(--accent-soft)] space-y-2">
@@ -3362,73 +3838,118 @@ export function TradingTerminal({ embedded = false } = {}) {
                 <div className="hidden lg:grid term-grid-lightning">
                   {/* Left: Dual Charts + Bottom Blotter */}
                   <div className="space-y-3 min-w-0">
-                    <div className="grid lg:grid-cols-2 gap-3">
-                      {MainChartPanel(340, false)}
-                      <div className="term-panel p-4 min-w-0 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between gap-2 mb-2">
-                            <div className="flex items-center gap-2">
-                              <select
-                                value={secondarySym}
-                                onChange={(e) =>
-                                  setSecondarySym(e.target.value)
-                                }
-                                className="input-dark !w-auto !py-1 !px-2.5 text-xs font-mono font-semibold"
-                              >
-                                {[
-                                  "BANKNIFTY",
-                                  "NIFTY",
-                                  "FINNIFTY",
-                                  "SENSEX",
-                                  "RELIANCE",
-                                  "HDFCBANK",
-                                ].map((s) => (
-                                  <option key={s} value={s}>
-                                    {s}
-                                  </option>
-                                ))}
-                              </select>
-                              <span className="font-mono text-sm font-semibold text-[var(--text)]">
-                                {secondaryQuote?.ltp
-                                  ? formatPrice(secondaryQuote.ltp)
-                                  : "—"}
-                              </span>
-                            </div>
-                            <div className="seg">
-                              {["1m", "5m", "15m", "1h"].map((t) => (
-                                <button
-                                  key={t}
-                                  type="button"
-                                  onClick={() => setSecondaryTf(t)}
-                                  className={`!px-2 !py-0.5 !text-[10px] font-mono ${
-                                    secondaryTf === t ? "is-on" : ""
-                                  }`}
-                                >
-                                  {t}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                          <CandleChart
-                            candles={secCandles}
-                            timeframe={secondaryTf}
-                            quote={secondaryQuote}
-                            symbol={secondarySym}
-                            height={340}
-                            prevClose={secondaryQuote?.prevClose ?? null}
-                            loading={secLoading}
-                            refreshing={secRefreshing}
-                            mode={chartMode}
-                            showEma={showEma}
-                            onRetry={refreshSecCandles}
-                          />
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                      <div className="flex items-center gap-2">
+                        <div className="seg !p-0.5">
+                          {[
+                            ["1", "Single"],
+                            ["2", "Dual"],
+                            ["3", "3-Screen (IDX · CE · PE)"],
+                          ].map(([val, lbl]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => applyChartLayout(val)}
+                              className={`!px-2.5 !py-1 !text-[11px] font-mono ${
+                                chartLayout === val ? "is-on" : ""
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
                         </div>
-                        <div className="text-[10px] font-mono text-[var(--muted-2)] mt-2 pt-2 border-t border-[var(--border)] flex justify-between">
-                          <span>Secondary chart monitor</span>
-                          <span>Synced live</span>
-                        </div>
+                        {chartLayout === "3" && (
+                          <button
+                            type="button"
+                            onClick={() => syncTripleToAtm(sym)}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-mono border border-[var(--emerald)]/50 bg-[var(--emerald)]/12 text-[var(--emerald)] hover:bg-[var(--emerald)]/20 cursor-pointer"
+                          >
+                            Sync ATM CE/PE
+                          </button>
+                        )}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setFullscreenChart(true)}
+                        className="btn-ghost rounded-lg px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1"
+                      >
+                        <Maximize2 size={12} /> Fullscreen
+                      </button>
                     </div>
+                    {chartLayout === "3" ? (
+                      <div className="grid xl:grid-cols-3 lg:grid-cols-2 gap-3">
+                        {renderSplitPane({
+                          roleLabel: "INDEX",
+                          roleTone: "idx",
+                          paneSym: sym,
+                          onChangeSym: selectIndexOrInstrument,
+                          paneTf: tf,
+                          onChangeTf: setTf,
+                          paneCandles: syncedCandles,
+                          paneQuote: activeQuote,
+                          paneLoading: candlesLoading,
+                          paneRefreshing: candlesRefreshing,
+                          onRetry: refreshCandles,
+                          heightVal: 340,
+                        })}
+                        {renderSplitPane({
+                          roleLabel: "CE",
+                          roleTone: "ce",
+                          paneSym: secondarySym,
+                          onChangeSym: setSecondarySym,
+                          paneTf: secondaryTf,
+                          onChangeTf: setSecondaryTf,
+                          paneCandles: secCandles,
+                          paneQuote: secondaryQuote,
+                          paneLoading: secLoading,
+                          paneRefreshing: secRefreshing,
+                          onRetry: refreshSecCandles,
+                          heightVal: 340,
+                        })}
+                        {renderSplitPane({
+                          roleLabel: "PE",
+                          roleTone: "pe",
+                          paneSym: tertiarySym,
+                          onChangeSym: setTertiarySym,
+                          paneTf: tertiaryTf,
+                          onChangeTf: setTertiaryTf,
+                          paneCandles: tertCandles,
+                          paneQuote: tertiaryQuote,
+                          paneLoading: tertLoading,
+                          paneRefreshing: tertRefreshing,
+                          onRetry: refreshTertCandles,
+                          heightVal: 340,
+                        })}
+                      </div>
+                    ) : chartLayout === "1" ? (
+                      MainChartPanel(390, false)
+                    ) : (
+                      <div className="grid lg:grid-cols-2 gap-3">
+                        {MainChartPanel(340, false)}
+                        {renderSplitPane({
+                          roleLabel: secondarySym.endsWith("CE")
+                            ? "CE"
+                            : secondarySym.endsWith("PE")
+                              ? "PE"
+                              : "2ND",
+                          roleTone: secondarySym.endsWith("PE")
+                            ? "pe"
+                            : secondarySym.endsWith("CE")
+                              ? "ce"
+                              : "idx",
+                          paneSym: secondarySym,
+                          onChangeSym: setSecondarySym,
+                          paneTf: secondaryTf,
+                          onChangeTf: setSecondaryTf,
+                          paneCandles: secCandles,
+                          paneQuote: secondaryQuote,
+                          paneLoading: secLoading,
+                          paneRefreshing: secRefreshing,
+                          onRetry: refreshSecCandles,
+                          heightVal: 340,
+                        })}
+                      </div>
+                    )}
 
                     {/* Bottom Blotter Tabs */}
                     <div className="space-y-2">
@@ -3498,6 +4019,140 @@ export function TradingTerminal({ embedded = false } = {}) {
                   </div>
                 </div>
               )
+            ) : chartLayout === "3" ? (
+              /* 3-Screen Split View: Index + CE + PE (responsive across mobile & desktop) */
+              <div className="space-y-3" data-testid="triple-split-view">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="seg">
+                      {["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"].map(
+                        (ix) => (
+                          <button
+                            key={ix}
+                            type="button"
+                            onClick={() => syncTripleToAtm(ix)}
+                            className={`!px-2.5 !py-1 !text-[11px] font-mono ${
+                              extractUnderlyingFromSymbol(sym) === ix
+                                ? "is-on"
+                                : ""
+                            }`}
+                          >
+                            {ix === "BANKNIFTY"
+                              ? "BANK"
+                              : ix === "FINNIFTY"
+                                ? "FIN"
+                                : ix}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => syncTripleToAtm(sym)}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-mono border border-[var(--emerald)]/50 bg-[var(--emerald)]/12 text-[var(--emerald)] hover:bg-[var(--emerald)]/20 cursor-pointer"
+                    >
+                      Sync ATM CE/PE
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="seg !p-0.5">
+                      {["1", "2", "3"].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => applyChartLayout(val)}
+                          className={`!px-2 !py-1 !text-[10px] font-mono ${
+                            chartLayout === val ? "is-on" : ""
+                          }`}
+                        >
+                          {val === "3" ? "3·CE/PE" : val}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFullscreenChart(true)}
+                      className="btn-ghost rounded-lg px-2.5 py-1 text-[11px] font-mono inline-flex items-center gap-1"
+                    >
+                      <Maximize2 size={12} /> Fullscreen
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                  {renderSplitPane({
+                    roleLabel: "INDEX",
+                    roleTone: "idx",
+                    paneSym: sym,
+                    onChangeSym: selectIndexOrInstrument,
+                    paneTf: tf,
+                    onChangeTf: setTf,
+                    paneCandles: syncedCandles,
+                    paneQuote: activeQuote,
+                    paneLoading: candlesLoading,
+                    paneRefreshing: candlesRefreshing,
+                    onRetry: refreshCandles,
+                    heightVal: isDesktop ? 440 : 300,
+                  })}
+                  {renderSplitPane({
+                    roleLabel: "CE",
+                    roleTone: "ce",
+                    paneSym: secondarySym,
+                    onChangeSym: setSecondarySym,
+                    paneTf: secondaryTf,
+                    onChangeTf: setSecondaryTf,
+                    paneCandles: secCandles,
+                    paneQuote: secondaryQuote,
+                    paneLoading: secLoading,
+                    paneRefreshing: secRefreshing,
+                    onRetry: refreshSecCandles,
+                    heightVal: isDesktop ? 440 : 300,
+                  })}
+                  {renderSplitPane({
+                    roleLabel: "PE",
+                    roleTone: "pe",
+                    paneSym: tertiarySym,
+                    onChangeSym: setTertiarySym,
+                    paneTf: tertiaryTf,
+                    onChangeTf: setTertiaryTf,
+                    paneCandles: tertCandles,
+                    paneQuote: tertiaryQuote,
+                    paneLoading: tertLoading,
+                    paneRefreshing: tertRefreshing,
+                    onRetry: refreshTertCandles,
+                    heightVal: isDesktop ? 440 : 300,
+                  })}
+                </div>
+              </div>
+            ) : chartLayout === "2" ? (
+              /* Dual Split View */
+              <div className="space-y-3" data-testid="dual-split-view">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {MainChartPanel(isDesktop ? 440 : 290, false)}
+                  {renderSplitPane({
+                    roleLabel: secondarySym.endsWith("CE")
+                      ? "CE"
+                      : secondarySym.endsWith("PE")
+                        ? "PE"
+                        : "2ND",
+                    roleTone: secondarySym.endsWith("PE")
+                      ? "pe"
+                      : secondarySym.endsWith("CE")
+                        ? "ce"
+                        : "idx",
+                    paneSym: secondarySym,
+                    onChangeSym: setSecondarySym,
+                    paneTf: secondaryTf,
+                    onChangeTf: setSecondaryTf,
+                    paneCandles: secCandles,
+                    paneQuote: secondaryQuote,
+                    paneLoading: secLoading,
+                    paneRefreshing: secRefreshing,
+                    onRetry: refreshSecCandles,
+                    heightVal: isDesktop ? 440 : 290,
+                  })}
+                </div>
+              </div>
             ) : !isDesktop ? (
               /* Mobile Standard View (< lg) */
               <div className="lg:hidden space-y-3">

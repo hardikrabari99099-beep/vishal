@@ -4,6 +4,8 @@ import { useAuth } from "../../context/AuthContext";
 import { api, formatINR } from "../../lib/api";
 import {
   PRODUCT_TYPES,
+  computeAccountRiskSnapshot,
+  formatPoints,
   getAccountProductType,
   productBadgeLabel,
 } from "../../lib/funding-products";
@@ -301,6 +303,8 @@ export default function UserDashboard() {
           <div className="grid md:grid-cols-2 gap-4">
             {accounts.map((o, i) => {
               const pType = getAccountProductType(o);
+              const snap = computeAccountRiskSnapshot({ account: o });
+              const isClassicPoints = snap.is_classic_points_mode;
               const isFailed =
                 String(o.status || "").toLowerCase() === "failed" || o.trading_enabled === false;
               const isPassed = String(o.status || "").toLowerCase() === "passed";
@@ -308,8 +312,9 @@ export default function UserDashboard() {
               const eq = Number(o.current_equity ?? bal);
               const cap = Number(o.starting_capital ?? o.balance ?? 0);
               const pnl = Number(o.realized_pnl ?? bal - cap);
-              const ruleSummary =
-                pType === PRODUCT_TYPES.INSTANT
+              const ruleSummary = isClassicPoints
+                ? `Target ${formatPoints(snap.profit_target_points)} pts · Buy 1200 → Sell 1250 = +50 pts`
+                : pType === PRODUCT_TYPES.INSTANT
                   ? `Trailing DD ${o.trailing_drawdown_pct ?? 5}% (${String(o.drawdown_mode || "intraday").toUpperCase()}) · Buffer ${o.buffer_satisfied ? "Cleared" : `${o.buffer_pct ?? 3}%`} · Split ${o.profit_split ?? 80}%`
                   : pType === PRODUCT_TYPES.ONE_STEP
                     ? `Target ${o.profit_target_pct ?? 10}% · Max DD ${o.max_loss_limit ?? 6}% · ${o.trading_days_done ?? 0}/${o.min_trading_days ?? 3}d · ∞`
@@ -347,9 +352,13 @@ export default function UserDashboard() {
                   )}
                   {isPassed && (
                     <div className="text-xs text-[var(--emerald)] bg-[var(--emerald)]/10 border border-[var(--emerald)]/30 rounded-lg px-3 py-2">
-                      {o.linked_funded_account_id
-                        ? "Passed 1-Step Challenge · Funded account activated"
-                        : "Passed 1-Step Challenge · Eligible for funded account"}
+                      {isClassicPoints
+                        ? o.linked_funded_account_id
+                          ? `Passed Classic Challenge (${formatPoints(snap.profit_target_points)} pts) · Funded account activated`
+                          : `Passed Classic Challenge (${formatPoints(snap.profit_target_points)} pts) · Eligible for funded account`
+                        : o.linked_funded_account_id
+                          ? "Passed 1-Step Challenge · Funded account activated"
+                          : "Passed 1-Step Challenge · Eligible for funded account"}
                     </div>
                   )}
 
@@ -384,6 +393,22 @@ export default function UserDashboard() {
                       </div>
                     </div>
                   </div>
+
+                  {isClassicPoints && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[var(--muted)]">Point target</span>
+                        <span className="font-mono font-semibold text-[var(--text)]">
+                          {formatPoints(snap.points_earned, { signed: true })} /{" "}
+                          {formatPoints(snap.profit_target_points)} pts (
+                          {formatPoints(snap.points_remaining)} left)
+                        </span>
+                      </div>
+                      <div className="meter is-ok !mt-0 !h-1.5">
+                        <i style={{ width: `${snap.points_progress_pct}%` }} />
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-[11px] font-mono text-[var(--muted-2)]">

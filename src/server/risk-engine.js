@@ -489,6 +489,16 @@ export async function triggerChallengePass({
     trading_days_done: snapshot.trading_days,
     profitable_days_done: snapshot.profitable_days,
     profit_target_progress_pct: 100,
+    ...(snapshot.is_classic_points_mode
+      ? {
+          is_classic_points_mode: true,
+          profit_target_points: snapshot.profit_target_points,
+          points_earned: snapshot.points_earned,
+          points_remaining: 0,
+          points_progress_pct: 100,
+          points_target_reached: true,
+        }
+      : {}),
     updated_at: ts,
   };
   await db.put("trader_accounts", passedAccount);
@@ -496,6 +506,10 @@ export async function triggerChallengePass({
   const label = isClassic
     ? "IndiFunded Challenge Passed"
     : "1-Step Challenge Passed";
+  const targetLabel =
+    isClassic && snapshot.is_classic_points_mode
+      ? `${snapshot.profit_target_points} pts (${snapshot.points_earned} pts earned)`
+      : `${snapshot.profit_target_pct}% target across ${snapshot.trading_days} trading days`;
   await db.put("risk_events", {
     id: `re-${uuid().slice(0, 8)}`,
     account_id: passedAccount.id,
@@ -506,12 +520,18 @@ export async function triggerChallengePass({
     event_type: "CHALLENGE_PASSED",
     title: `${label} (${passedAccount.account_number})`,
     detail: fundedAccount
-      ? `Target ${snapshot.profit_target_pct}% achieved across ${snapshot.trading_days} trading days. Funded account ${fundedAccount.account_number} activated.`
-      : `Target ${snapshot.profit_target_pct}% achieved across ${snapshot.trading_days} trading days. Eligible for funded activation.`,
+      ? `Target ${targetLabel} achieved. Funded account ${fundedAccount.account_number} activated.`
+      : `Target ${targetLabel} achieved. Eligible for funded activation.`,
     metrics: {
       equity: snapshot.current_equity,
       trading_days: snapshot.trading_days,
       min_trading_days: snapshot.min_trading_days,
+      ...(snapshot.is_classic_points_mode
+        ? {
+            profit_target_points: snapshot.profit_target_points,
+            points_earned: snapshot.points_earned,
+          }
+        : {}),
       funded_account_id: fundedAccount?.id || null,
       funded_account_number: fundedAccount?.account_number || null,
     },
@@ -524,7 +544,7 @@ export async function triggerChallengePass({
     type: "progress",
     title: `${label}: ${passedAccount.account_number}`,
     body: fundedAccount
-      ? `Congratulations! You reached the ${snapshot.profit_target_pct}% target with ${snapshot.trading_days} trading days. Your funded account ${fundedAccount.account_number} is now live.`
+      ? `Congratulations! You reached the ${targetLabel}. Your funded account ${fundedAccount.account_number} is now live.`
       : `Congratulations! You passed the evaluation and are now eligible for a funded account.`,
     time: ts.slice(0, 10),
     read: false,
@@ -743,16 +763,16 @@ export async function evaluateAccountRisk({
       );
       if (startMs && nowMs > startMs) {
         const elapsedDays = Math.floor((nowMs - startMs) / 86400000);
-        if (
-          elapsedDays >= totalDaysAllowed &&
-          !(
-            snapshot.profit_target_amt > 0 &&
+        const metTarget = snapshot.is_classic_points_mode
+          ? snapshot.points_target_reached
+          : snapshot.profit_target_amt > 0 &&
             snapshot.net_profit >= snapshot.profit_target_amt - 0.01 &&
-            snapshot.trading_days >= snapshot.min_trading_days
-          )
-        ) {
+            snapshot.trading_days >= snapshot.min_trading_days;
+        if (elapsedDays >= totalDaysAllowed && !metTarget) {
           breachCode = "TRADING_PERIOD_EXPIRED";
-          breachReason = `Evaluation period (${totalDaysAllowed} days) expired before completing target ₹${snapshot.profit_target_amt.toLocaleString("en-IN")} and ${snapshot.min_trading_days} min trading days.`;
+          breachReason = snapshot.is_classic_points_mode
+            ? `Evaluation period (${totalDaysAllowed} days) expired before completing ${snapshot.profit_target_points} pts target (earned ${snapshot.points_earned} pts).`
+            : `Evaluation period (${totalDaysAllowed} days) expired before completing target ₹${snapshot.profit_target_amt.toLocaleString("en-IN")} and ${snapshot.min_trading_days} min trading days.`;
         }
       }
     }
@@ -805,13 +825,20 @@ export async function evaluateAccountRisk({
     productType === PRODUCT_TYPES.TWO_STEP_PHASE2 ||
     (productType === PRODUCT_TYPES.CLASSIC &&
       String(working.account_type || "") === "Challenge");
-  if (
+  const isClassicPointsChallenge =
+    productType === PRODUCT_TYPES.CLASSIC &&
+    String(working.account_type || "") === "Challenge" &&
+    snapshot.is_classic_points_mode;
+  const passedByPoints =
+    isClassicPointsChallenge && snapshot.points_target_reached;
+  const passedByAmount =
     isChallengeAccount &&
+    !isClassicPointsChallenge &&
     snapshot.profit_target_amt > 0 &&
     snapshot.net_profit >= snapshot.profit_target_amt - 0.01 &&
     snapshot.trading_days >= snapshot.min_trading_days &&
-    snapshot.consistency_ok !== false
-  ) {
+    snapshot.consistency_ok !== false;
+  if (passedByPoints || passedByAmount) {
     return triggerChallengePass({
       db,
       account: {
@@ -841,6 +868,16 @@ export async function evaluateAccountRisk({
     intraday_peak_equity: snapshot.intraday_peak_equity,
     trailing_drawdown_floor: snapshot.trailing_drawdown_floor,
     profit_target_progress_pct: snapshot.profit_target_progress_pct,
+    is_classic_points_mode: snapshot.is_classic_points_mode,
+    ...(snapshot.is_classic_points_mode
+      ? {
+          profit_target_points: snapshot.profit_target_points,
+          points_earned: snapshot.points_earned,
+          points_remaining: snapshot.points_remaining,
+          points_progress_pct: snapshot.points_progress_pct,
+          points_target_reached: snapshot.points_target_reached,
+        }
+      : {}),
     trading_days_done: snapshot.trading_days,
     profitable_days_done: snapshot.profitable_days,
     best_day_profit: snapshot.best_day_profit,
@@ -868,6 +905,13 @@ export async function evaluateAccountRisk({
     account.intraday_peak_equity !== updated.intraday_peak_equity ||
     account.trailing_drawdown_floor !== updated.trailing_drawdown_floor ||
     account.profit_target_progress_pct !== updated.profit_target_progress_pct ||
+    account.is_classic_points_mode !== updated.is_classic_points_mode ||
+    (snapshot.is_classic_points_mode &&
+      (account.profit_target_points !== updated.profit_target_points ||
+        account.points_earned !== updated.points_earned ||
+        account.points_remaining !== updated.points_remaining ||
+        account.points_progress_pct !== updated.points_progress_pct ||
+        account.points_target_reached !== updated.points_target_reached)) ||
     account.trading_days_done !== updated.trading_days_done ||
     account.profitable_days_done !== updated.profitable_days_done ||
     account.best_day_profit !== updated.best_day_profit ||
