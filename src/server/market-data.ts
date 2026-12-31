@@ -3,7 +3,14 @@
 // - BennyThadikaran/BseIndiaApi pattern (BSE Sensex / scrip feed)
 // - 0xramm/Indian-Stock-Market-API pattern (NSE .NS / BSE .BO / index chart & search feed)
 // - Mathieu2301/Tradingview-API pattern (TradingView scanner + wss://data.tradingview.com/socket.io/websocket historical OHLCV)
+// - zerodha/kiteconnectjs (official kiteconnect live quotes, historical candles, KiteTicker WebSocket ticks)
 // - upstox/upstox-nodejs (official upstox-js-sdk live quotes, HistoryV3Api candles, MarketDataStreamerV3 ticks)
+import {
+  getKiteCandles,
+  getKiteLiveTick,
+  getKiteQuotes,
+  isKiteConfigured,
+} from "./kite-feed";
 import {
   getUpstoxCandles,
   getUpstoxLiveTick,
@@ -43,6 +50,7 @@ export type MarketQuote = {
   changePct: number;
   volume: number;
   source:
+    | "Kite"
     | "Upstox"
     | "NSE"
     | "BSE"
@@ -1137,11 +1145,15 @@ function upsertQuoteCacheIfFresher(
     return;
   }
   const expired = Date.now() - existing.ts >= getQuoteTtlMs();
-  // Never replace an authoritative scanner/exchange/Yahoo quote with truncated TV WS session close
-  if (
-    incoming.source === "TradingView" &&
-    existing.data.source !== "TradingView"
-  ) {
+  // Never replace an authoritative real-time quote with delayed TradingView data
+  const incomingIsDelayed = incoming.source === "TradingView";
+  const existingIsRealtime =
+    existing.data.source === "Kite" ||
+    existing.data.source === "Upstox" ||
+    existing.data.source === "NSE" ||
+    existing.data.source === "BSE" ||
+    existing.data.source === "NSE/Yahoo";
+  if (incomingIsDelayed && existingIsRealtime) {
     return;
   }
   const incomingMs = Date.parse(incoming.updatedAt || "");
@@ -1784,11 +1796,57 @@ const MC_INDEX_CODES: Record<
   FINNIFTY: { code: "in%3Bcnxf", exchange: "NSE" },
 };
 
+const MC_APP_INDEX_IDS: Record<
+  string,
+  { id: string; exchange: "NSE" | "BSE" }
+> = {
+  MIDCPNIFTY: { id: "128", exchange: "NSE" },
+  NIFTYNEXT50: { id: "6", exchange: "NSE" },
+  BANKEX: { id: "18", exchange: "BSE" },
+};
+
+const MC_BSE_EQUITY_SC_IDS: Record<string, string> = {
+  RELIANCE: "RI",
+  TCS: "TCS",
+  HDFCBANK: "HDF01",
+  INFY: "IT",
+  SBIN: "SBI",
+  ICICIBANK: "ICI02",
+  LT: "LT",
+  ETERNAL: "Z01",
+  TATAMOTORS: "TEL",
+  BAJFINANCE: "BAF",
+};
+
+const mcScIdCache = new Map<string, { scId: string | null; ts: number }>();
+
+function parseMcNumber(v: unknown): number {
+  return Number(String(v ?? "").replace(/,/g, "")) || 0;
+}
+
+function parseMcTimestamp(
+  epochVal: unknown,
+  lastUpdStr: unknown,
+): string | undefined {
+  const epochNum = Number(epochVal);
+  if (Number.isFinite(epochNum) && epochNum > 1_000_000_000) {
+    return new Date(epochNum * 1000).toISOString();
+  }
+  const s = String(lastUpdStr ?? "").trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
+  if (m) {
+    const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+05:30`;
+    const parsed = Date.parse(iso);
+    if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+  }
+  return undefined;
+}
+
 async function tryFastIndianIndexQuote(
   sym: string,
 ): Promise<Partial<MarketQuote> | null> {
   const entry = MC_INDEX_CODES[sym];
-  if (!entry) return null;
+  if (!entry) return tryMoneycontrolAppIndex(sym);
   try {
     const resp = await fetch(
       `https://priceapi.moneycontrol.com/pricefeed/notapplicable/inidicesindia/${entry.code}`,
@@ -1797,35 +1855,291 @@ async function tryFastIndianIndexQuote(
           "User-Agent": BROWSER_UA,
           Accept: "application/json, text/plain, */*",
         },
-        signal: AbortSignal.timeout(1200),
+        signal: AbortSignal.timeout(2200),
       },
     );
     if (!resp.ok) return null;
     const payload = (await resp.json()) as { data?: Record<string, unknown> };
     const d = payload?.data;
     if (!d) return null;
-    const parseNum = (v: unknown) =>
-      Number(String(v ?? "").replace(/,/g, "")) || 0;
-    const ltp = parseNum(d["pricecurrent"]);
+    const ltp = parseMcNumber(d["pricecurrent"]);
     if (ltp <= 0) return null;
-    const prevClose = parseNum(d["priceprevclose"]) || ltp;
-    const change = parseNum(d["pricechange"]) || +(ltp - prevClose).toFixed(2);
+    const prevClose = parseMcNumber(d["priceprevclose"]) || ltp;
+    const change =
+      parseMcNumber(d["pricechange"]) || +(ltp - prevClose).toFixed(2);
     const changePct =
-      parseNum(d["pricepercentchange"]) ||
+      parseMcNumber(d["pricepercentchange"]) ||
       (prevClose ? +((change / prevClose) * 100).toFixed(2) : 0);
+    const updatedAt = parseMcTimestamp(d["lastupd_epoch"], d["lastupd"]);
     return {
       ltp,
       prevClose,
-      open: parseNum(d["OPEN"]) || ltp,
-      high: parseNum(d["HIGH"]) || ltp,
-      low: parseNum(d["LOW"]) || ltp,
+      open: parseMcNumber(d["OPEN"]) || ltp,
+      high: parseMcNumber(d["HIGH"]) || ltp,
+      low: parseMcNumber(d["LOW"]) || ltp,
       change,
       changePct,
+      volume: parseMcNumber(d["VOL"]),
       source: entry.exchange,
+      ...(updatedAt ? { updatedAt } : {}),
     };
   } catch {
     return null;
   }
+}
+
+async function tryMoneycontrolAppIndex(
+  sym: string,
+): Promise<Partial<MarketQuote> | null> {
+  const entry = MC_APP_INDEX_IDS[sym];
+  if (!entry || process.env["VITEST"]) return null;
+  try {
+    const resp = await fetch(
+      `https://appfeeds.moneycontrol.com/jsonapi/market/indices&ind_id=${entry.id}`,
+      {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Accept: "application/json, text/plain, */*",
+        },
+        signal: AbortSignal.timeout(2400),
+      },
+    );
+    if (!resp.ok) return null;
+    const payload = (await resp.json()) as {
+      indices?: Record<string, unknown>;
+    };
+    const d = payload?.indices;
+    if (!d) return null;
+    const ltp = parseMcNumber(d["lastprice"]);
+    if (ltp <= 0) return null;
+    const prevClose = parseMcNumber(d["prevclose"]) || ltp;
+    const change = parseMcNumber(d["change"]) || +(ltp - prevClose).toFixed(2);
+    const changePct =
+      parseMcNumber(d["percentchange"]) ||
+      (prevClose ? +((change / prevClose) * 100).toFixed(2) : 0);
+    return {
+      ltp,
+      prevClose,
+      open: parseMcNumber(d["open"]) || ltp,
+      high: parseMcNumber(d["high"]) || ltp,
+      low: parseMcNumber(d["low"]) || ltp,
+      change,
+      changePct,
+      source: entry.exchange,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveMoneycontrolScId(
+  cleanSym: string,
+): Promise<string | null> {
+  const preset = MC_BSE_EQUITY_SC_IDS[cleanSym];
+  if (preset) return preset;
+  const cached = mcScIdCache.get(cleanSym);
+  if (cached && Date.now() - cached.ts < 24 * 60 * 60 * 1000) {
+    return cached.scId;
+  }
+  if (process.env["VITEST"]) return null;
+  try {
+    const resp = await fetch(
+      `https://www.moneycontrol.com/mccode/common/autosuggestion_solr.php?classic=true&query=${encodeURIComponent(cleanSym)}&type=1&format=json`,
+      {
+        headers: { "User-Agent": BROWSER_UA, Accept: "application/json" },
+        signal: AbortSignal.timeout(2000),
+      },
+    );
+    if (!resp.ok) return null;
+    const list = (await resp.json()) as Array<{ sc_id?: string }>;
+    const scId = list?.[0]?.sc_id ? String(list[0].sc_id).trim() : null;
+    mcScIdCache.set(cleanSym, { scId, ts: Date.now() });
+    return scId;
+  } catch {
+    return null;
+  }
+}
+
+async function tryMoneycontrolBseEquity(
+  inst: MarketInstrument,
+): Promise<Partial<MarketQuote> | null> {
+  if (
+    inst.exchange !== "BSE" ||
+    inst.kind !== "EQUITY" ||
+    process.env["VITEST"]
+  ) {
+    return null;
+  }
+  const cleanSym = inst.symbol.replace(/\.BO$/i, "").toUpperCase();
+  const scId = await resolveMoneycontrolScId(cleanSym);
+  if (!scId) return null;
+  try {
+    const resp = await fetch(
+      `https://priceapi.moneycontrol.com/pricefeed/bse/equitycash/${encodeURIComponent(scId)}`,
+      {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Accept: "application/json, text/plain, */*",
+        },
+        signal: AbortSignal.timeout(2200),
+      },
+    );
+    if (!resp.ok) return null;
+    const payload = (await resp.json()) as { data?: Record<string, unknown> };
+    const d = payload?.data;
+    if (!d) return null;
+    const ltp = parseMcNumber(d["pricecurrent"]);
+    if (ltp <= 0) return null;
+    const prevClose = parseMcNumber(d["priceprevclose"]) || ltp;
+    const change =
+      parseMcNumber(d["pricechange"]) || +(ltp - prevClose).toFixed(2);
+    const changePct =
+      parseMcNumber(d["pricepercentchange"]) ||
+      (prevClose ? +((change / prevClose) * 100).toFixed(2) : 0);
+    const updatedAt = parseMcTimestamp(d["lastupd_epoch"], d["lastupd"]);
+    return {
+      ltp,
+      prevClose,
+      open: parseMcNumber(d["OPN"]) || parseMcNumber(d["OPEN"]) || ltp,
+      high: parseMcNumber(d["HP"]) || parseMcNumber(d["HIGH"]) || ltp,
+      low: parseMcNumber(d["LP"]) || parseMcNumber(d["LOW"]) || ltp,
+      change,
+      changePct,
+      volume: parseMcNumber(d["VOL"]),
+      source: "BSE",
+      ...(updatedAt ? { updatedAt } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getLiveYahooProviderSymbol(inst: MarketInstrument): string {
+  // NSE's MIDCPNIFTY F&O index is Nifty Midcap Select (NIFTY_MID_SELECT.NS), not Midcap 50 (^NSEMDCP50).
+  if (inst.symbol === "MIDCPNIFTY") return "NIFTY_MID_SELECT.NS";
+  return inst.providerSymbol;
+}
+
+async function tryYahooSparkQuotes(
+  insts: MarketInstrument[],
+): Promise<Map<string, Partial<MarketQuote>>> {
+  const out = new Map<string, Partial<MarketQuote>>();
+  const targets = insts.filter(
+    (i) => i.kind !== "OPTION" && i.kind !== "FUTURE",
+  );
+  if (!targets.length) return out;
+
+  const symToInsts = new Map<string, MarketInstrument[]>();
+  const uniqueSymbols: string[] = [];
+  for (const inst of targets) {
+    const ySym = getLiveYahooProviderSymbol(inst);
+    const existing = symToInsts.get(ySym);
+    if (existing) {
+      existing.push(inst);
+    } else {
+      symToInsts.set(ySym, [inst]);
+      uniqueSymbols.push(ySym);
+    }
+  }
+
+  // Yahoo v7/finance/spark enforces a 20-symbol limit per request.
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueSymbols.length; i += 20) {
+    chunks.push(uniqueSymbols.slice(i, i + 20));
+  }
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const hosts = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
+      const qs = encodeURIComponent(chunk.join(","));
+      for (const host of hosts) {
+        try {
+          const resp = await fetch(
+            `https://${host}/v7/finance/spark?symbols=${qs}&range=1d&interval=1m`,
+            {
+              headers: {
+                "User-Agent": BROWSER_UA,
+                Accept: "application/json",
+              },
+              signal: AbortSignal.timeout(3000),
+            },
+          );
+          if (!resp.ok) continue;
+          const payload = (await resp.json()) as {
+            spark?: {
+              result?: Array<{
+                symbol?: string;
+                response?: Array<{
+                  meta?: Record<string, unknown>;
+                  indicators?: {
+                    quote?: Array<{
+                      open?: Array<number | null>;
+                      close?: Array<number | null>;
+                    }>;
+                  };
+                }>;
+              }>;
+            };
+          };
+          const rows = payload?.spark?.result;
+          if (!Array.isArray(rows) || !rows.length) continue;
+          for (const row of rows) {
+            const symKey = String(row.symbol || "");
+            const matched = symToInsts.get(symKey);
+            const r0 = row.response?.[0];
+            const m = r0?.meta;
+            if (!matched?.length || !m) continue;
+            const ltp = Number(m["regularMarketPrice"]);
+            if (!Number.isFinite(ltp) || ltp <= 0) continue;
+            const prevClose =
+              Number(m["previousClose"] ?? m["chartPreviousClose"]) || ltp;
+            const change = Number(m["fulldayChange"] ?? ltp - prevClose);
+            const changePct = Number(
+              m["regularMarketChangePercent"] ??
+                m["fulldayChangePercent"] ??
+                (prevClose ? (change / prevClose) * 100 : 0),
+            );
+            const q0 = r0?.indicators?.quote?.[0];
+            const firstOpen =
+              q0?.open?.find((v) => typeof v === "number" && v > 0) ??
+              q0?.close?.find((v) => typeof v === "number" && v > 0) ??
+              ltp;
+            const high = Math.max(
+              Number(m["regularMarketDayHigh"]) || ltp,
+              ltp,
+            );
+            const low = Math.min(Number(m["regularMarketDayLow"]) || ltp, ltp);
+            const regTime = Number(m["regularMarketTime"] || 0);
+            const updatedAt =
+              Number.isFinite(regTime) && regTime > 0
+                ? new Date(regTime * 1000).toISOString()
+                : new Date().toISOString();
+            const vol = Number(m["regularMarketVolume"] ?? 0) || 0;
+            for (const inst of matched) {
+              out.set(inst.symbol, {
+                ltp: +ltp.toFixed(2),
+                prevClose: +prevClose.toFixed(2),
+                open: +Number(firstOpen).toFixed(2),
+                high: +high.toFixed(2),
+                low: +low.toFixed(2),
+                change: +change.toFixed(2),
+                changePct: +changePct.toFixed(2),
+                volume: vol,
+                source: inst.exchange === "BSE" ? "BSE/Yahoo" : "NSE/Yahoo",
+                updatedAt,
+              });
+            }
+          }
+          break;
+        } catch {
+          // try next Yahoo host
+        }
+      }
+    }),
+  );
+
+  return out;
 }
 
 const TV_SYMBOL_MAP: Record<string, string> = {
@@ -2285,10 +2599,11 @@ async function fetchYahooChartWithQuery(
   if (existing) return existing;
 
   const task = (async () => {
+    const liveSymbol = getLiveYahooProviderSymbol(inst);
     const hosts = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"];
     for (const host of hosts) {
       const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
-        inst.providerSymbol,
+        liveSymbol,
       )}?interval=${interval}&range=${range}`;
       try {
         const resp = await fetch(url, {
@@ -2622,7 +2937,15 @@ async function fetchUnifiedChart(
   inst: MarketInstrument,
   tf = "5m",
 ): Promise<{ quote: MarketQuote; candles: MarketCandle[] } | null> {
-  // Primary: official Upstox HistoryV3Api when UPSTOX_ACCESS_TOKEN is configured.
+  // Primary: official Zerodha Kite Connect historical API when KITE_API_KEY + KITE_ACCESS_TOKEN are configured.
+  if (isKiteConfigured() && inst.kind !== "OPTION" && inst.kind !== "FUTURE") {
+    const kiteChart = await getKiteCandles(inst, tf, getIndianMarketStatus());
+    if (kiteChart && kiteChart.candles.length >= 15) {
+      return kiteChart;
+    }
+  }
+
+  // Secondary: official Upstox HistoryV3Api when UPSTOX_ACCESS_TOKEN is configured.
   if (
     isUpstoxConfigured() &&
     inst.kind !== "OPTION" &&
@@ -3115,39 +3438,95 @@ async function refreshBaseInstruments(
     (i) => i.exchange === "NSE" && i.kind === "INDEX",
   );
   const wantsSensex = stale.some((i) => i.symbol === "SENSEX");
-
-  const fastMcIndexes = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY"].filter(
-    (s) => stale.some((i) => i.symbol === s),
+  const mcIndexSymbols = [
+    ...Object.keys(MC_INDEX_CODES),
+    ...Object.keys(MC_APP_INDEX_IDS),
+  ].filter((s) => stale.some((i) => i.symbol === s));
+  const bseEquities = stale.filter(
+    (i) => i.exchange === "BSE" && i.kind === "EQUITY",
   );
-  const [upstoxMap, tvMap, nseMap, legacyIndexMap, bseSensex, mcEntries] =
-    await Promise.all([
-      isUpstoxConfigured()
-        ? getUpstoxQuotes(stale)
-        : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
-      tryTradingViewScannerQuotes(stale),
-      wantsNseIdx
-        ? tryNseIndices()
-        : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
-      wantsNseIdx
-        ? tryStockMarketIndiaIndices()
-        : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
-      wantsSensex ? tryBseSensex() : Promise.resolve(null),
-      Promise.all(
-        fastMcIndexes.map(
-          async (s) => [s, await tryFastIndianIndexQuote(s)] as const,
-        ),
+
+  // Primary real-time sources in parallel: Kite Connect (if configured), Upstox (if configured),
+  // Moneycontrol (1s live for NSE/BSE indices & BSE stocks), Yahoo Spark batch (1s live for NSE; delayed fallback for BSE),
+  // plus direct exchange feeds.
+  const [
+    kiteMap,
+    upstoxMap,
+    sparkMap,
+    mcEntries,
+    mcBseEqEntries,
+    nseMap,
+    legacyIndexMap,
+    bseSensex,
+  ] = await Promise.all([
+    isKiteConfigured()
+      ? getKiteQuotes(stale)
+      : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
+    isUpstoxConfigured()
+      ? getUpstoxQuotes(stale)
+      : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
+    tryYahooSparkQuotes(stale),
+    Promise.all(
+      mcIndexSymbols.map(
+        async (s) => [s, await tryFastIndianIndexQuote(s)] as const,
       ),
-    ]);
+    ),
+    Promise.all(
+      bseEquities.map(
+        async (inst) =>
+          [inst.symbol, await tryMoneycontrolBseEquity(inst)] as const,
+      ),
+    ),
+    wantsNseIdx
+      ? tryNseIndices()
+      : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
+    wantsNseIdx
+      ? tryStockMarketIndiaIndices()
+      : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
+    wantsSensex ? tryBseSensex() : Promise.resolve(null),
+  ]);
   const mcMap = new Map(mcEntries.filter(([, v]) => v !== null));
+  const mcBseEqMap = new Map(mcBseEqEntries.filter(([, v]) => v !== null));
+
+  // Only invoke TradingView scanner (which returns 15-minute delayed_streaming_900 for India)
+  // for instruments that received NO real-time quote from Kite, Upstox, Moneycontrol, Yahoo Spark, or direct NSE/BSE.
+  const missingForTv = stale.filter(
+    (inst) =>
+      !kiteMap.get(inst.symbol)?.ltp &&
+      !upstoxMap.get(inst.symbol)?.ltp &&
+      !mcMap.get(inst.symbol)?.ltp &&
+      !mcBseEqMap.get(inst.symbol)?.ltp &&
+      !(inst.symbol === "SENSEX"
+        ? bseSensex?.ltp
+        : nseMap.get(inst.symbol)?.ltp) &&
+      !sparkMap.get(inst.symbol)?.ltp &&
+      !legacyIndexMap.get(inst.symbol)?.ltp,
+  );
+  const tvMap = missingForTv.length
+    ? await tryTradingViewScannerQuotes(missingForTv)
+    : new Map<string, Partial<MarketQuote>>();
 
   await Promise.all(
     stale.map(async (inst) => {
+      // Real-time priority:
+      // - For BSE: Kite -> Upstox -> Moneycontrol (1s live) -> BSE direct -> Yahoo Spark (15m fallback) -> TradingView (15m fallback)
+      // - For NSE: Kite -> Upstox -> Moneycontrol (1s live) -> Yahoo Spark (1s live) -> NSE direct -> legacy -> TradingView (15m fallback)
       let direct =
-        upstoxMap.get(inst.symbol) ||
-        tvMap.get(inst.symbol) ||
-        mcMap.get(inst.symbol) ||
-        (inst.symbol === "SENSEX" ? bseSensex : nseMap.get(inst.symbol)) ||
-        legacyIndexMap.get(inst.symbol);
+        inst.exchange === "BSE"
+          ? kiteMap.get(inst.symbol) ||
+            upstoxMap.get(inst.symbol) ||
+            mcMap.get(inst.symbol) ||
+            mcBseEqMap.get(inst.symbol) ||
+            (inst.symbol === "SENSEX" ? bseSensex : undefined) ||
+            sparkMap.get(inst.symbol) ||
+            tvMap.get(inst.symbol)
+          : kiteMap.get(inst.symbol) ||
+            upstoxMap.get(inst.symbol) ||
+            mcMap.get(inst.symbol) ||
+            sparkMap.get(inst.symbol) ||
+            nseMap.get(inst.symbol) ||
+            legacyIndexMap.get(inst.symbol) ||
+            tvMap.get(inst.symbol);
       if (!direct) {
         direct = (await tryStockMarketIndiaEquity(inst)) || undefined;
       }
@@ -3167,12 +3546,13 @@ async function refreshBaseInstruments(
               source: direct.source || chart.quote.source,
               marketStatus: statusNow,
               updatedAt:
-                statusNow === "CLOSED" &&
+                direct.updatedAt ||
+                (statusNow === "CLOSED" &&
                 prevCached &&
                 prevCached.source !== "Cache" &&
                 prevCached.ltp === +Number(direct.ltp).toFixed(2)
                   ? prevCached.updatedAt
-                  : new Date().toISOString(),
+                  : new Date().toISOString()),
             }
           : { ...chart.quote, marketStatus: statusNow };
         quoteCache.set(inst.symbol, { data: merged, ts: Date.now() });
@@ -3198,12 +3578,13 @@ async function refreshBaseInstruments(
           source: direct.source || inst.exchange,
           marketStatus: statusNow,
           updatedAt:
-            statusNow === "CLOSED" &&
+            direct.updatedAt ||
+            (statusNow === "CLOSED" &&
             prevCached &&
             prevCached.source !== "Cache" &&
             prevCached.ltp === nextLtp
               ? prevCached.updatedAt
-              : new Date().toISOString(),
+              : new Date().toISOString()),
         };
         quoteCache.set(inst.symbol, { data: q, ts: Date.now() });
       }
@@ -3247,6 +3628,31 @@ export async function getQuotes(rawSymbols?: string[]): Promise<{
   const results = new Map<string, MarketQuote>();
 
   for (const inst of baseList) {
+    const kiteTick = isKiteConfigured() ? getKiteLiveTick(inst.symbol) : null;
+    if (kiteTick && now - kiteTick.ts < 5_000) {
+      const liveQuote: MarketQuote = {
+        symbol: inst.symbol,
+        providerSymbol: inst.providerSymbol,
+        name: inst.name,
+        exchange: inst.exchange,
+        kind: inst.kind,
+        lot: inst.lot,
+        ltp: kiteTick.ltp,
+        prevClose: kiteTick.prevClose,
+        open: kiteTick.open,
+        high: kiteTick.high,
+        low: kiteTick.low,
+        change: kiteTick.change,
+        changePct: kiteTick.changePct,
+        volume: kiteTick.volume,
+        source: "Kite",
+        marketStatus: getIndianMarketStatus(),
+        updatedAt: new Date(kiteTick.ts).toISOString(),
+      };
+      results.set(inst.symbol, liveQuote);
+      quoteCache.set(inst.symbol, { data: liveQuote, ts: kiteTick.ts });
+      continue;
+    }
     const wsTick = isUpstoxConfigured() ? getUpstoxLiveTick(inst.symbol) : null;
     if (wsTick && now - wsTick.ts < 5_000) {
       const liveQuote: MarketQuote = {
@@ -3479,7 +3885,13 @@ export async function getCandles(
     }
     const freshQ = quoteCache.get(inst.symbol)?.data;
     const rawResolvedQuote =
-      freshQ && freshQ.source !== "Cache" ? freshQ : cached.data.quote;
+      freshQ &&
+      freshQ.source !== "Cache" &&
+      (freshQ.source !== "TradingView" ||
+        cached.data.quote?.source === "TradingView" ||
+        cached.data.quote?.source === "Cache")
+        ? freshQ
+        : cached.data.quote;
     const curStatus = getIndianMarketStatus();
     const resolvedQuote =
       rawResolvedQuote && rawResolvedQuote.marketStatus !== curStatus

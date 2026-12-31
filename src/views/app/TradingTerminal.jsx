@@ -369,12 +369,12 @@ export function TradingTerminal({ embedded = false } = {}) {
     const extra = livePositions.map((p) => p.symbol);
     return Array.from(
       new Set([
-        ...watchlistSymbols,
-        ...starredSymbols,
         sym,
         ticketSym,
         secondarySym,
         ...extra,
+        ...watchlistSymbols,
+        ...starredSymbols,
       ]),
     );
   }, [

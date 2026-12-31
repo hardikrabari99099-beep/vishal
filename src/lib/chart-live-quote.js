@@ -8,6 +8,8 @@ const TIMEFRAME_SECONDS = {
   "1D": 86400,
 };
 const REAL_QUOTE_SOURCES = new Set([
+  "Kite",
+  "Upstox",
   "NSE",
   "BSE",
   "TradingView",

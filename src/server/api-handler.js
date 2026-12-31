@@ -2258,11 +2258,29 @@ async function route(request, path) {
     return json(MARKET_INSTRUMENTS);
   }
   if (is("GET", "/market/status")) {
-    const [{ getUpstoxFeedStatus }, { getIndianMarketStatus }] =
-      await Promise.all([import("./upstox-feed"), import("./market-data")]);
+    const [
+      { getKiteFeedStatus },
+      { getUpstoxFeedStatus },
+      { getIndianMarketStatus },
+    ] = await Promise.all([
+      import("./kite-feed"),
+      import("./upstox-feed"),
+      import("./market-data"),
+    ]);
+    const kiteStatus = getKiteFeedStatus();
+    const upstoxStatus = getUpstoxFeedStatus();
+    const activeProvider = kiteStatus.authHealthy
+      ? "Kite"
+      : upstoxStatus.authHealthy
+        ? "Upstox"
+        : "Hybrid";
     return json(
       {
-        ...getUpstoxFeedStatus(),
+        ...upstoxStatus,
+        provider: activeProvider,
+        connected: Boolean(kiteStatus.connected || upstoxStatus.connected),
+        kite: kiteStatus,
+        upstox: upstoxStatus,
         marketStatus: getIndianMarketStatus(),
       },
       200,
@@ -2273,12 +2291,22 @@ async function route(request, path) {
     const [
       { getQuotes, getIndianMarketStatus, resolveInstrument },
       {
+        ensureKiteTicker,
+        getKiteFeedStatus,
+        resolveKiteInstrument,
+        subscribeKiteTicks,
+      },
+      {
         ensureUpstoxStreamer,
         getUpstoxFeedStatus,
         resolveUpstoxInstrumentKey,
         subscribeUpstoxTicks,
       },
-    ] = await Promise.all([import("./market-data"), import("./upstox-feed")]);
+    ] = await Promise.all([
+      import("./market-data"),
+      import("./kite-feed"),
+      import("./upstox-feed"),
+    ]);
     const raw = url.searchParams.get("symbols") || "NIFTY,BANKNIFTY,SENSEX";
     const requestedSymbols = Array.from(
       new Set(
@@ -2291,6 +2319,12 @@ async function route(request, path) {
     const wantedSet = new Set(requestedSymbols);
     const encoder = new TextEncoder();
     let cleanup = () => {};
+
+    const getActiveProvider = () => {
+      const ks = getKiteFeedStatus();
+      if (ks.authHealthy) return "Kite";
+      return getUpstoxFeedStatus().provider;
+    };
 
     const stream = new ReadableStream({
       start(controller) {
@@ -2312,6 +2346,13 @@ async function route(request, path) {
           }
         };
 
+        // Immediately flush stream headers for proxies/dev servers
+        try {
+          controller.enqueue(encoder.encode(": connected\n\n"));
+        } catch {
+          /* ignore */
+        }
+
         const flushTicks = () => {
           pendingTimer = null;
           if (closed || pendingTicks.size === 0) return;
@@ -2321,12 +2362,12 @@ async function route(request, path) {
           sendEvent("quotes", {
             quotes: list,
             marketStatus: getIndianMarketStatus(),
-            provider: getUpstoxFeedStatus().provider,
+            provider: getActiveProvider(),
             fetchedAt: new Date().toISOString(),
           });
         };
 
-        const unsubscribe = subscribeUpstoxTicks((tick) => {
+        const enqueueTick = (tick, source) => {
           if (closed || !wantedSet.has(tick.symbol)) return;
           const inst = resolveInstrument(tick.symbol);
           pendingTicks.set(tick.symbol, {
@@ -2344,7 +2385,7 @@ async function route(request, path) {
             change: tick.change,
             changePct: tick.changePct,
             volume: tick.volume,
-            source: "Upstox",
+            source,
             marketStatus: getIndianMarketStatus(),
             updatedAt: new Date(tick.ts).toISOString(),
           });
@@ -2354,9 +2395,25 @@ async function route(request, path) {
           } else if (!pendingTimer) {
             pendingTimer = setTimeout(flushTicks, 120 - elapsed);
           }
+        };
+
+        const unsubscribeKite = subscribeKiteTicks((tick) =>
+          enqueueTick(tick, "Kite"),
+        );
+        const unsubscribeUpstox = subscribeUpstoxTicks((tick) => {
+          if (getKiteFeedStatus().connected) return;
+          enqueueTick(tick, "Upstox");
         });
 
-        // Push initial snapshot & ensure live Upstox WS subscriptions
+        // Ensure live KiteTicker WS subscriptions when Kite is configured
+        const kiteTokens = requestedSymbols
+          .map((s) => resolveKiteInstrument(resolveInstrument(s))?.token)
+          .filter((t) => Number.isInteger(t) && t > 0);
+        if (kiteTokens.length) {
+          void ensureKiteTicker(kiteTokens);
+        }
+
+        // Ensure live Upstox WS subscriptions when Upstox is configured
         Promise.all(
           requestedSymbols.map((s) =>
             resolveUpstoxInstrumentKey(resolveInstrument(s)).catch(() => null),
@@ -2375,7 +2432,7 @@ async function route(request, path) {
               if (!closed && res?.quotes?.length) {
                 sendEvent("quotes", {
                   ...res,
-                  provider: getUpstoxFeedStatus().provider,
+                  provider: getActiveProvider(),
                 });
               }
             })
@@ -2385,7 +2442,9 @@ async function route(request, path) {
 
         const snapMs = getIndianMarketStatus() === "LIVE" ? 1500 : 15000;
         const intervalId = setInterval(() => {
-          if (!getUpstoxFeedStatus().connected) {
+          const wsLive =
+            getKiteFeedStatus().connected || getUpstoxFeedStatus().connected;
+          if (!wsLive) {
             pushSnapshot();
           } else {
             sendEvent("ping", { ts: Date.now() });
@@ -2398,7 +2457,8 @@ async function route(request, path) {
           closed = true;
           clearInterval(intervalId);
           if (pendingTimer) clearTimeout(pendingTimer);
-          unsubscribe();
+          unsubscribeKite();
+          unsubscribeUpstox();
         };
 
         request.signal?.addEventListener?.(
@@ -2425,6 +2485,7 @@ async function route(request, path) {
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-cache, no-store, must-revalidate",
         connection: "keep-alive",
+        "x-accel-buffering": "no",
       },
     });
   }
