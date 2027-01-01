@@ -108,33 +108,129 @@ export default function Challenges() {
   const { syncVersion } = useSettings();
 
   useEffect(() => {
+    let alive = true;
+    const applyFunding = (rawCfg) => {
+      if (!alive || !rawCfg || typeof rawCfg !== "object") return;
+      const normalized = normalizeFundingProductsConfig(rawCfg);
+      setFundingCfg(normalized);
+      setInstMode(
+        normalized.instant_funding.default_drawdown_mode || "intraday",
+      );
+      const firstVisible = normalized.instant_funding.tiers.find(
+        (t) => t.enabled && t.public_visible,
+      );
+      if (firstVisible) {
+        setInstSize((prev) => {
+          const exists = normalized.instant_funding.tiers.some(
+            (t) => t.enabled && t.public_visible && t.size === prev,
+          );
+          return exists ? prev : firstVisible.size;
+        });
+      }
+    };
+    if (typeof window !== "undefined") {
+      try {
+        const cachedPlans = window.localStorage.getItem("if_plans_cache_v1");
+        if (cachedPlans) {
+          const parsed = JSON.parse(cachedPlans);
+          if (Array.isArray(parsed) && parsed.length > 0) setPlans(parsed);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      try {
+        const cachedFunding = window.localStorage.getItem(
+          "if_funding_products_cache_v1",
+        );
+        if (cachedFunding) {
+          applyFunding(JSON.parse(cachedFunding));
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     api
       .get("/plans")
       .then((r) => {
-        if (Array.isArray(r.data) && r.data.length > 0) setPlans(r.data);
+        if (!alive) return;
+        if (Array.isArray(r.data) && r.data.length > 0) {
+          setPlans(r.data);
+          try {
+            window.localStorage.setItem(
+              "if_plans_cache_v1",
+              JSON.stringify(r.data),
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
       })
       .catch(() => {});
     api
       .get("/funding-products")
       .then((r) => {
-        const normalized = normalizeFundingProductsConfig(r.data);
-        setFundingCfg(normalized);
-        setInstMode(
-          normalized.instant_funding.default_drawdown_mode || "intraday",
-        );
-        const firstVisible = normalized.instant_funding.tiers.find(
-          (t) => t.enabled && t.public_visible,
-        );
-        if (firstVisible) {
-          setInstSize((prev) => {
-            const exists = normalized.instant_funding.tiers.some(
-              (t) => t.enabled && t.public_visible && t.size === prev,
-            );
-            return exists ? prev : firstVisible.size;
-          });
+        if (!alive) return;
+        applyFunding(r.data);
+        try {
+          window.localStorage.setItem(
+            "if_funding_products_cache_v1",
+            JSON.stringify(r.data),
+          );
+        } catch {
+          // ignore storage errors
         }
       })
       .catch(() => {});
+    const isTestEnv =
+      typeof process !== "undefined" &&
+      Boolean(process.env?.["VITEST"] || process.env?.["NODE_ENV"] === "test");
+    if (!isTestEnv && typeof window !== "undefined") {
+      void import("../lib/firebase")
+        .then(
+          ({
+            fetchPublicPlansFromFirestore,
+            fetchPublicSiteConfigFromFirestore,
+          }) =>
+            Promise.all([
+              fetchPublicPlansFromFirestore({ force: syncVersion > 0 }).catch(
+                () => [],
+              ),
+              fetchPublicSiteConfigFromFirestore({
+                force: syncVersion > 0,
+              }).catch(() => null),
+            ]),
+        )
+        .then(([cloudPlans, cloudSiteCfg]) => {
+          if (!alive) return;
+          if (Array.isArray(cloudPlans) && cloudPlans.length > 0) {
+            setPlans(cloudPlans);
+            try {
+              window.localStorage.setItem(
+                "if_plans_cache_v1",
+                JSON.stringify(cloudPlans),
+              );
+            } catch {
+              // ignore storage errors
+            }
+          }
+          const cloudFp = cloudSiteCfg?.funding_products;
+          if (cloudFp && typeof cloudFp === "object") {
+            applyFunding(cloudFp);
+            try {
+              window.localStorage.setItem(
+                "if_funding_products_cache_v1",
+                JSON.stringify(cloudFp),
+              );
+            } catch {
+              // ignore storage errors
+            }
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
   }, [syncVersion]);
 
   const { user } = useAuth();

@@ -2638,7 +2638,12 @@ async function fetchYahooChartWithQuery(
         const res = payload.chart?.result?.[0];
         if (!res?.meta) continue;
         const m = res.meta;
-        if (inst.kind === "INDEX" && !process.env["VITEST"]) {
+        if (
+          (inst.symbol === "NIFTY" ||
+            inst.symbol === "BANKNIFTY" ||
+            inst.symbol === "SENSEX") &&
+          !process.env["VITEST"]
+        ) {
           const now = new Date();
           const istNow = new Date(now.getTime() + 5.5 * 3600 * 1000);
           const day = istNow.getUTCDay();
@@ -2646,23 +2651,23 @@ async function fetchYahooChartWithQuery(
           if (
             day !== 0 &&
             day !== 6 &&
-            mins >= 9 * 60 + 20 &&
+            mins >= 9 * 60 + 15 &&
             mins <= 15 * 60 + 30
           ) {
             const todayIst = getIstDateKey(now);
-            const ctp = m["currentTradingPeriod"] as
-              | {
-                  regular?: { start?: number; end?: number };
-                }
-              | undefined;
-            const regEnd = Number(ctp?.regular?.end || 0);
             const regTime = Number(m["regularMarketTime"] || 0);
-            const nowSec = Math.floor(now.getTime() / 1000);
             const regTimeIst =
               regTime > 0 ? getIstDateKey(new Date(regTime * 1000)) : "";
-            if (
-              (regEnd > 0 && regEnd < nowSec - 120) ||
-              (regTimeIst && regTimeIst !== todayIst)
+            if (regTimeIst === todayIst) {
+              // Auto-heal if a transient stale response marked today as closed.
+              if (detectedClosedIstDates.delete(todayIst)) {
+                syncCachedQuoteMarketStatus("LIVE");
+              }
+            } else if (
+              inst.symbol === "NIFTY" &&
+              mins >= 9 * 60 + 30 &&
+              regTimeIst &&
+              regTimeIst !== todayIst
             ) {
               detectedClosedIstDates.add(todayIst);
               syncCachedQuoteMarketStatus("CLOSED");
@@ -3118,13 +3123,36 @@ export async function firstAvailableChart<T>(
   }
 }
 
+async function withSafeTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  fallback: T,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.catch(() => fallback),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function fetchUnifiedChart(
   inst: MarketInstrument,
   tf = "5m",
 ): Promise<{ quote: MarketQuote; candles: MarketCandle[] } | null> {
   // Primary: official Zerodha Kite Connect historical API when KITE_API_KEY + KITE_ACCESS_TOKEN are configured.
   if (isKiteConfigured() && inst.kind !== "OPTION" && inst.kind !== "FUTURE") {
-    const kiteChart = await getKiteCandles(inst, tf, getIndianMarketStatus());
+    const kiteChart = await withSafeTimeout(
+      getKiteCandles(inst, tf, getIndianMarketStatus()),
+      2500,
+      null,
+    );
     if (kiteChart && kiteChart.candles.length >= 15) {
       return kiteChart;
     }
@@ -3136,10 +3164,10 @@ async function fetchUnifiedChart(
     inst.kind !== "OPTION" &&
     inst.kind !== "FUTURE"
   ) {
-    const upstoxChart = await getUpstoxCandles(
-      inst,
-      tf,
-      getIndianMarketStatus(),
+    const upstoxChart = await withSafeTimeout(
+      getUpstoxCandles(inst, tf, getIndianMarketStatus()),
+      2500,
+      null,
     );
     if (upstoxChart && upstoxChart.candles.length >= 15) {
       return upstoxChart;
@@ -3687,10 +3715,18 @@ async function refreshBaseInstruments(
     bseSensex,
   ] = await Promise.all([
     isKiteConfigured()
-      ? getKiteQuotes(stale)
+      ? withSafeTimeout(
+          getKiteQuotes(stale),
+          2500,
+          new Map<string, Partial<MarketQuote>>(),
+        )
       : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
     isUpstoxConfigured()
-      ? getUpstoxQuotes(stale)
+      ? withSafeTimeout(
+          getUpstoxQuotes(stale),
+          2500,
+          new Map<string, Partial<MarketQuote>>(),
+        )
       : Promise.resolve(new Map<string, Partial<MarketQuote>>()),
     tryYahooSparkQuotes(stale),
     Promise.all(

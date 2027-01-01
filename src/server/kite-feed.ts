@@ -207,11 +207,12 @@ function getCredKey(): string {
 export function isKiteConfigured(): boolean {
   const apiKey = getApiKey();
   const accessToken = getAccessToken();
-  return (
-    apiKey.length >= 6 &&
-    accessToken.length >= 10 &&
-    Date.now() >= authBlockedUntil
-  );
+  if (apiKey.length < 6 || accessToken.length < 10) return false;
+  const key = `${apiKey}:${accessToken}`;
+  if (kcCredKey && key !== kcCredKey) {
+    authBlockedUntil = 0;
+  }
+  return Date.now() >= authBlockedUntil;
 }
 
 export function getKiteFeedStatus() {
@@ -250,8 +251,8 @@ function noteKiteError(err: unknown) {
     message.includes("invalid token") ||
     message.includes("403")
   ) {
-    // Pause calls briefly when the daily Kite access token expires or is invalid
-    authBlockedUntil = Date.now() + 5 * 60 * 1000;
+    // Pause calls when the daily Kite access token expires or is invalid; resets automatically when token changes
+    authBlockedUntil = Date.now() + 60 * 60 * 1000;
     tickerConnected = false;
   } else if (code === 429 || errorType.includes("rate")) {
     authBlockedUntil = Date.now() + 20 * 1000;

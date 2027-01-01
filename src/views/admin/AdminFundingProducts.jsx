@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatINR, formatApiError } from "../../lib/api";
 import { broadcastSync } from "../../context/SettingsContext";
 import {
+  fetchPublicSiteConfigFromFirestore,
+  isFirebaseAdminUser,
+  saveFundingProductsToFirestore,
+} from "../../lib/firebase";
+import {
   DEFAULT_FUNDING_PRODUCTS,
   PRODUCT_TYPES,
   getAccountProductType,
@@ -121,9 +126,24 @@ export default function AdminFundingProducts() {
           "Could not load funding products",
         ),
       );
-    } finally {
-      setLoadingCfg(false);
     }
+    const isTestEnv =
+      typeof process !== "undefined" &&
+      Boolean(process.env?.["VITEST"] || process.env?.["NODE_ENV"] === "test");
+    if (!isTestEnv && typeof window !== "undefined") {
+      try {
+        const cloudSiteCfg = await fetchPublicSiteConfigFromFirestore({
+          force: true,
+        });
+        const cloudFp = cloudSiteCfg?.funding_products;
+        if (cloudFp && typeof cloudFp === "object") {
+          setConfig(normalizeFundingProductsConfig(cloudFp));
+        }
+      } catch {
+        // keep API config if Firestore is unavailable
+      }
+    }
+    setLoadingCfg(false);
   }, []);
 
   const loadAccounts = useCallback(async () => {
@@ -156,7 +176,21 @@ export default function AdminFundingProducts() {
     setSaving(true);
     try {
       const { data } = await api.put("/admin/funding-products", config);
-      setConfig(normalizeFundingProductsConfig(data));
+      const normalized = normalizeFundingProductsConfig(data);
+      setConfig(normalized);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            "if_funding_products_cache_v1",
+            JSON.stringify(normalized),
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }
+      if (isFirebaseAdminUser()) {
+        await saveFundingProductsToFirestore(normalized).catch(() => {});
+      }
       broadcastSync("funding_products");
       toast.success("Funding product configuration saved");
     } catch (e) {

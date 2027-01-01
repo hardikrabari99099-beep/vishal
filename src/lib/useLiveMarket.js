@@ -103,6 +103,14 @@ const tickSubscribers = new Map(); // UPPER_SYMBOL | "*" -> Set<(payload) => voi
 const latestTickSnapshots = new Map(); // UPPER_SYMBOL -> payload
 let lastMarketStatus = "CLOSED";
 
+function isWithinIstTradingWindow(nowMs = Date.now()) {
+  const ist = new Date(nowMs + 5.5 * 3600 * 1000);
+  const day = ist.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  return mins >= 9 * 60 + 10 && mins <= 15 * 60 + 35;
+}
+
 export function subscribeLiveTick(symbol, listener) {
   if (typeof listener !== "function") return () => {};
   const key = symbol ? String(symbol).toUpperCase() : "*";
@@ -717,7 +725,9 @@ export function useLiveMarketQuotes(
         ? 0
         : marketStatus === "LIVE"
           ? pollMs
-          : Math.max(pollMs, 60000);
+          : isWithinIstTradingWindow()
+            ? Math.max(pollMs, 15000)
+            : Math.max(pollMs, 60000);
     if (!effectivePollMs) return;
     const id = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
@@ -1225,7 +1235,13 @@ export function useLiveCandles(symbol, tf = "5m", options = {}) {
               const delayMs = attempts === 0 ? 700 : 2200;
               baselineTimerRef.current = setTimeout(() => {
                 baselineTimerRef.current = null;
-                if (aliveRef.current) fetchCandles(true);
+                if (
+                  aliveRef.current &&
+                  currentCacheKeyRef.current === cacheKey &&
+                  (typeof document === "undefined" || !document.hidden)
+                ) {
+                  fetchCandles(true);
+                }
               }, delayMs);
             }
           }
@@ -1281,14 +1297,22 @@ export function useLiveCandles(symbol, tf = "5m", options = {}) {
           !prevCandlesRef.current.length &&
           pollMs > 0 &&
           typeof window !== "undefined" &&
-          emptyRetryCountRef.current < 2 &&
           !emptyRetryTimerRef.current
         ) {
-          const retryDelay = emptyRetryCountRef.current === 0 ? 1100 : 2600;
+          const retryDelay =
+            emptyRetryCountRef.current === 0
+              ? 1100
+              : emptyRetryCountRef.current === 1
+                ? 2600
+                : 10000;
           emptyRetryCountRef.current += 1;
           emptyRetryTimerRef.current = setTimeout(() => {
             emptyRetryTimerRef.current = null;
-            if (aliveRef.current && currentCacheKeyRef.current === cacheKey) {
+            if (
+              aliveRef.current &&
+              currentCacheKeyRef.current === cacheKey &&
+              (typeof document === "undefined" || !document.hidden)
+            ) {
               fetchCandles(true);
             }
           }, retryDelay);
@@ -1355,7 +1379,9 @@ export function useLiveCandles(symbol, tf = "5m", options = {}) {
         ? 0
         : marketStatus === "LIVE"
           ? pollMs
-          : Math.max(pollMs, 60000);
+          : isWithinIstTradingWindow()
+            ? Math.max(pollMs, 15000)
+            : Math.max(pollMs, 60000);
     if (!effectivePollMs) {
       return () => clearTimeout(timerPrefetch);
     }

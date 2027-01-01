@@ -483,20 +483,124 @@ export async function savePublicSiteConfigToFirestore(
   }
 }
 
-export async function fetchPublicPlansFromFirestore(): Promise<
-  Record<string, unknown>[]
-> {
-  if (typeof window === "undefined" || isVitestEnv()) return [];
-  const path = "plans";
-  try {
-    const q = query(collection(db, path), where("account_size", ">=", 0));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as Record<string, unknown>);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/offline|unavailable|network/i.test(msg)) return [];
-    handleFirestoreError(err, OperationType.LIST, path);
+const FB_PLANS_CACHE_KEY = "if_fb_plans_v1";
+const FB_PLANS_TTL_MS = 60_000;
+let memPlansCache: { data: Record<string, unknown>[]; ts: number } | null =
+  null;
+let inflightPlansRead: Promise<Record<string, unknown>[]> | null = null;
+
+function readCachedPlans(): Record<string, unknown>[] | null {
+  const nowMs = Date.now();
+  if (memPlansCache && nowMs - memPlansCache.ts < FB_PLANS_TTL_MS) {
+    return memPlansCache.data;
   }
+  if (typeof window === "undefined") return null;
+  try {
+    const raw =
+      window.sessionStorage.getItem(FB_PLANS_CACHE_KEY) ||
+      window.localStorage.getItem(FB_PLANS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      data?: Record<string, unknown>[];
+      ts?: number;
+    };
+    if (
+      parsed &&
+      typeof parsed.ts === "number" &&
+      nowMs - parsed.ts < FB_PLANS_TTL_MS &&
+      Array.isArray(parsed.data)
+    ) {
+      memPlansCache = { data: parsed.data, ts: parsed.ts };
+      return parsed.data;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCachedPlans(data: Record<string, unknown>[]) {
+  const entry = { data, ts: Date.now() };
+  memPlansCache = entry;
+  if (typeof window === "undefined") return;
+  try {
+    const serialized = JSON.stringify(entry);
+    try {
+      window.sessionStorage.setItem(FB_PLANS_CACHE_KEY, serialized);
+    } catch {
+      // ignore
+    }
+    try {
+      window.localStorage.setItem(FB_PLANS_CACHE_KEY, serialized);
+    } catch {
+      // ignore
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function clearCachedPlans() {
+  memPlansCache = null;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(FB_PLANS_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    window.localStorage.removeItem(FB_PLANS_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function saveFundingProductsToFirestore(
+  fundingProducts: Record<string, unknown>,
+) {
+  const existing = await fetchPublicSiteConfigFromFirestore({
+    force: true,
+  }).catch(() => null);
+  const base: Record<string, unknown> = {};
+  if (existing && typeof existing === "object") {
+    for (const [k, v] of Object.entries(existing)) {
+      if (k !== "id" && k !== "updatedAt") base[k] = v;
+    }
+  }
+  base["funding_products"] = fundingProducts;
+  return savePublicSiteConfigToFirestore(base);
+}
+
+export async function fetchPublicPlansFromFirestore(
+  options: { force?: boolean } = {},
+): Promise<Record<string, unknown>[]> {
+  if (typeof window === "undefined" || isVitestEnv()) return [];
+  const force = Boolean(options?.force);
+  if (!force) {
+    const cached = readCachedPlans();
+    if (cached) return cached;
+  }
+  if (inflightPlansRead && !force) return inflightPlansRead;
+  const path = "plans";
+  const task = (async () => {
+    try {
+      const q = query(collection(db, path), where("account_size", ">=", 0));
+      const snap = await getDocs(q);
+      const list = snap.docs
+        .map((d) => d.data() as Record<string, unknown>)
+        .sort((a, b) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0));
+      writeCachedPlans(list);
+      return list;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/offline|unavailable|network|quota|permission/i.test(msg)) return [];
+      handleFirestoreError(err, OperationType.LIST, path);
+    } finally {
+      inflightPlansRead = null;
+    }
+  })();
+  inflightPlansRead = task;
+  return task;
 }
 
 export async function savePlanToFirestore(plan: Record<string, unknown>) {
@@ -508,6 +612,7 @@ export async function savePlanToFirestore(plan: Record<string, unknown>) {
       ...sanitized,
       updatedAt: serverTimestamp(),
     });
+    clearCachedPlans();
     return sanitized;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -519,6 +624,7 @@ export async function deletePlanFromFirestore(planId: string) {
   const path = `plans/${safeId}`;
   try {
     await deleteDoc(doc(db, "plans", safeId));
+    clearCachedPlans();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

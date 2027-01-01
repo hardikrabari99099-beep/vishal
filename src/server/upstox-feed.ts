@@ -168,7 +168,11 @@ function getAccessToken(): string {
 
 export function isUpstoxConfigured(): boolean {
   const token = getAccessToken();
-  return token.length >= 20 && Date.now() >= authBlockedUntil;
+  if (token.length < 20) return false;
+  if (lastConfiguredToken && token !== lastConfiguredToken) {
+    authBlockedUntil = 0;
+  }
+  return Date.now() >= authBlockedUntil;
 }
 
 export function getUpstoxFeedStatus() {
@@ -199,8 +203,8 @@ function noteUpstoxError(err: unknown, status?: number) {
         0,
     );
   if (code === 401 || code === 403) {
-    // Pause calls briefly when the daily Upstox token is expired or unauthorized
-    authBlockedUntil = Date.now() + 5 * 60 * 1000;
+    // Pause calls when the daily Upstox token is expired or unauthorized; resets automatically when token changes
+    authBlockedUntil = Date.now() + 60 * 60 * 1000;
     streamerConnected = false;
   } else if (code === 429) {
     authBlockedUntil = Date.now() + 30 * 1000;

@@ -6,6 +6,7 @@ import {
   deletePlanFromFirestore,
   fetchCloudDatabaseSnapshot,
   fetchCloudDatabaseSummary,
+  fetchPublicPlansFromFirestore,
   isFirebaseAdminUser,
   saveBlogToFirestore,
   savePlanToFirestore,
@@ -983,15 +984,32 @@ const empty = {
 export function AdminPlans() {
   const [plans, setPlans] = useState([]);
   const [editing, setEditing] = useState(null);
-  const load = () =>
-    api
-      .get("/plans")
-      .then((r) => setPlans(r.data || []))
-      .catch((e) =>
-        toast.error(
-          formatApiError(e?.response?.data?.detail, "Could not load plans"),
-        ),
+  const load = async () => {
+    let apiPlans = [];
+    try {
+      const r = await api.get("/plans");
+      if (Array.isArray(r.data)) apiPlans = r.data;
+    } catch (e) {
+      toast.error(
+        formatApiError(e?.response?.data?.detail, "Could not load plans"),
       );
+    }
+    const isTestEnv =
+      typeof process !== "undefined" &&
+      Boolean(process.env?.["VITEST"] || process.env?.["NODE_ENV"] === "test");
+    if (!isTestEnv && typeof window !== "undefined") {
+      try {
+        const cloudPlans = await fetchPublicPlansFromFirestore({ force: true });
+        if (Array.isArray(cloudPlans) && cloudPlans.length > 0) {
+          setPlans(cloudPlans);
+          return;
+        }
+      } catch {
+        // fallback to API plans below
+      }
+    }
+    setPlans(apiPlans);
+  };
   useEffect(() => {
     load();
   }, []);

@@ -119,6 +119,30 @@ export default function Home({
         }
       })
       .catch(() => {});
+    const isTestEnv =
+      typeof process !== "undefined" &&
+      Boolean(process.env?.["VITEST"] || process.env?.["NODE_ENV"] === "test");
+    if (!isTestEnv && typeof window !== "undefined") {
+      void import("../lib/firebase")
+        .then(({ fetchPublicPlansFromFirestore }) =>
+          fetchPublicPlansFromFirestore({ force: syncVersion > 0 }),
+        )
+        .then((cloudPlans) => {
+          if (!alive || !Array.isArray(cloudPlans) || cloudPlans.length === 0) {
+            return;
+          }
+          setPlans(cloudPlans);
+          try {
+            window.localStorage.setItem(
+              "if_plans_cache_v1",
+              JSON.stringify(cloudPlans),
+            );
+          } catch {
+            // ignore storage errors
+          }
+        })
+        .catch(() => {});
+    }
     return () => {
       alive = false;
     };

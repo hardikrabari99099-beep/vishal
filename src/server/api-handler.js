@@ -7266,8 +7266,11 @@ async function route(request, path) {
   if ((p = is("PUT", "/plans/:id"))) {
     await currentAdmin();
     const old = await db.get("plans", p.id);
-    if (!old) fail(404, "Plan not found");
-    const doc = await db.put("plans", { ...old, ...planFields(await body()) });
+    const doc = await db.put("plans", {
+      ...(old || { id: p.id, created_at: now() }),
+      ...planFields(await body()),
+      id: old?.id || p.id,
+    });
     bumpSync("plans");
     return json(doc);
   }
