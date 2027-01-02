@@ -2257,11 +2257,64 @@ async function route(request, path) {
   }
 
   // ===== Live Indian Market Data (Official Zerodha Kite Connect) =====
+  const resolvePublicOrigin = () => {
+    const isLocalHost = (host) =>
+      /^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(String(host || ""));
+    const fwdHost = String(request.headers.get("x-forwarded-host") || "")
+      .split(",")[0]
+      .trim();
+    const fwdProto = String(request.headers.get("x-forwarded-proto") || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    if (fwdHost && /^[A-Za-z0-9.-]+(:\d+)?$/.test(fwdHost)) {
+      const proto = isLocalHost(fwdHost)
+        ? fwdProto === "https"
+          ? "https"
+          : "http"
+        : "https";
+      return `${proto}://${fwdHost}`;
+    }
+    const envOrigin = String(env("APP_URL") || env("RENDER_EXTERNAL_URL") || "")
+      .trim()
+      .replace(/\/+$/, "");
+    if (/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/i.test(envOrigin)) {
+      const u = new URL(envOrigin);
+      const proto = isLocalHost(u.host) ? u.protocol : "https:";
+      return `${proto}//${u.host}`;
+    }
+    if (!isLocalHost(url.host)) {
+      return `https://${url.host}`;
+    }
+    return url.origin;
+  };
+  const hydrateKiteEnvAndSession = async () => {
+    const kiteMod = await import("./kite-feed");
+    kiteMod.setKiteEnvFallbacks({
+      apiKey: env("KITE_API_KEY"),
+      apiSecret: env("KITE_API_SECRET"),
+      accessToken: env("KITE_ACCESS_TOKEN"),
+    });
+    if (!kiteMod.getKiteFeedStatus().hasAccessToken) {
+      const saved = await db
+        .get("local_credentials", "kite-session")
+        .catch(() => null);
+      if (saved?.access_token) {
+        kiteMod.restoreKiteRuntimeSession(saved.access_token, {
+          userName: saved.user_name || null,
+          userId: saved.user_id || null,
+          loginTime: saved.login_time || null,
+        });
+      }
+    }
+    return kiteMod;
+  };
   if (is("GET", "/kite/status")) {
-    const { getKiteFeedStatus, getKiteLoginUrl } = await import("./kite-feed");
+    const { getKiteFeedStatus, getKiteLoginUrl } =
+      await hydrateKiteEnvAndSession();
     const { getIndianMarketStatus } = await import("./market-data");
     const status = getKiteFeedStatus();
-    const origin = url.origin;
+    const origin = resolvePublicOrigin();
     return json(
       {
         ...status,
@@ -2275,13 +2328,14 @@ async function route(request, path) {
   }
   if (is("GET", "/kite/login-url")) {
     await currentAdmin();
-    const { getKiteLoginUrl } = await import("./kite-feed");
+    const { getKiteLoginUrl } = await hydrateKiteEnvAndSession();
     const loginUrl = getKiteLoginUrl();
     if (!loginUrl) {
       fail(400, "KITE_API_KEY is not configured in server secrets.");
     }
+    const origin = resolvePublicOrigin();
     return json(
-      { loginUrl, redirectCallbackUrl: `${url.origin}/api/kite/callback` },
+      { loginUrl, redirectCallbackUrl: `${origin}/api/kite/callback` },
       200,
       { "cache-control": "no-store" },
     );
@@ -2292,7 +2346,7 @@ async function route(request, path) {
     const rawInput =
       str(b?.request_token) || str(b?.redirect_url) || str(b?.url);
     const { exchangeKiteRequestToken, getKiteFeedStatus } =
-      await import("./kite-feed");
+      await hydrateKiteEnvAndSession();
     const result = await exchangeKiteRequestToken(rawInput);
     if (!result.ok) {
       return json(
@@ -2301,6 +2355,16 @@ async function route(request, path) {
         { "cache-control": "no-store" },
       );
     }
+    if (result.accessToken) {
+      await db.put("local_credentials", {
+        id: "kite-session",
+        access_token: result.accessToken,
+        user_name: result.userName || null,
+        user_id: result.userId || null,
+        login_time: result.loginTime || now(),
+        updated_at: now(),
+      });
+    }
     return json({ ok: true, status: getKiteFeedStatus() }, 200, {
       "cache-control": "no-store",
     });
@@ -2308,8 +2372,9 @@ async function route(request, path) {
   if (is("POST", "/kite/logout")) {
     await currentAdmin();
     const { clearRuntimeKiteAccessToken, getKiteFeedStatus } =
-      await import("./kite-feed");
+      await hydrateKiteEnvAndSession();
     clearRuntimeKiteAccessToken();
+    await db.del("local_credentials", "kite-session").catch(() => null);
     return json({ ok: true, status: getKiteFeedStatus() }, 200, {
       "cache-control": "no-store",
     });
@@ -2320,7 +2385,7 @@ async function route(request, path) {
     const token = extractKiteRequestToken(
       url.searchParams.get("request_token") || "",
     );
-    const dest = new URL("/admin/settings", url.origin);
+    const dest = new URL("/admin/settings", resolvePublicOrigin());
     dest.searchParams.set("tab", "widgets");
     if (token) {
       dest.searchParams.set("kite_request_token", token);
@@ -2336,6 +2401,7 @@ async function route(request, path) {
     });
   }
   if (is("GET", "/market/quotes")) {
+    await hydrateKiteEnvAndSession();
     const { getQuotes } = await import("./market-data");
     const raw = url.searchParams.get("symbols");
     const symbols = raw
@@ -2356,7 +2422,7 @@ async function route(request, path) {
   }
   if (is("GET", "/market/status")) {
     const [{ getKiteFeedStatus }, { getIndianMarketStatus }] =
-      await Promise.all([import("./kite-feed"), import("./market-data")]);
+      await Promise.all([hydrateKiteEnvAndSession(), import("./market-data")]);
     const kiteStatus = getKiteFeedStatus();
     return json(
       {
@@ -2379,7 +2445,10 @@ async function route(request, path) {
         resolveKiteInstrument,
         subscribeKiteTicks,
       },
-    ] = await Promise.all([import("./market-data"), import("./kite-feed")]);
+    ] = await Promise.all([
+      import("./market-data"),
+      hydrateKiteEnvAndSession(),
+    ]);
     const raw = url.searchParams.get("symbols") || "NIFTY,BANKNIFTY,SENSEX";
     const requestedSymbols = Array.from(
       new Set(

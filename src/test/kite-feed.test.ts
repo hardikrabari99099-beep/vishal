@@ -127,4 +127,44 @@ describe("kite-feed adapter", () => {
       else process.env["KITE_ACCESS_TOKEN"] = prevToken;
     }
   });
+
+  it("strips quotes from .env fallback credentials and restores persisted runtime sessions", async () => {
+    const {
+      clearRuntimeKiteAccessToken,
+      restoreKiteRuntimeSession,
+      setKiteEnvFallbacks,
+    } = await import("../server/kite-feed");
+    const prevKey = process.env["KITE_API_KEY"];
+    const prevSecret = process.env["KITE_API_SECRET"];
+    const prevToken = process.env["KITE_ACCESS_TOKEN"];
+    delete process.env["KITE_API_KEY"];
+    delete process.env["KITE_API_SECRET"];
+    delete process.env["KITE_ACCESS_TOKEN"];
+    try {
+      setKiteEnvFallbacks({
+        apiKey: ' "fallbackkey123" ',
+        apiSecret: "'fallbacksecret456'",
+        accessToken: "",
+      });
+      expect(getKiteFeedStatus().hasApiKey).toBe(true);
+      expect(getKiteFeedStatus().hasApiSecret).toBe(true);
+      expect(getKiteFeedStatus().hasAccessToken).toBe(false);
+
+      restoreKiteRuntimeSession(" 'restoredtoken99999' ", {
+        userName: "Demo User",
+        userId: "DU1234",
+      });
+      const restored = getKiteFeedStatus();
+      expect(restored.hasAccessToken).toBe(true);
+      expect(restored.configured).toBe(true);
+      expect(restored.authHealthy).toBe(true);
+      expect(restored.userId).toBe("DU1234");
+    } finally {
+      clearRuntimeKiteAccessToken();
+      setKiteEnvFallbacks({ apiKey: "", apiSecret: "", accessToken: "" });
+      if (prevKey !== undefined) process.env["KITE_API_KEY"] = prevKey;
+      if (prevSecret !== undefined) process.env["KITE_API_SECRET"] = prevSecret;
+      if (prevToken !== undefined) process.env["KITE_ACCESS_TOKEN"] = prevToken;
+    }
+  });
 });

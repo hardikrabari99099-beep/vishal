@@ -194,7 +194,13 @@ let tickerStarting = false;
 let authBlockedUntil = 0;
 let wsBlockedUntil = 0;
 let lastTickAt: string | null = null;
+let lastError: string | null = null;
 let runtimeAccessToken = "";
+const envFallback: {
+  apiKey: string;
+  apiSecret: string;
+  accessToken: string;
+} = { apiKey: "", apiSecret: "", accessToken: "" };
 let runtimeUserMeta: {
   userName: string | null;
   userId: string | null;
@@ -206,17 +212,74 @@ for (const [sym, meta] of Object.entries(STATIC_KITE_INDICES)) {
   tokenToSymbol.set(meta.token, sym);
 }
 
+function cleanEnvValue(raw: unknown): string {
+  return String(raw || "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .trim();
+}
+
+function scrubError(msg: string): string {
+  let out = String(msg || "").trim();
+  for (const secret of [getApiSecret(), getAccessToken()]) {
+    if (secret && secret.length >= 6) {
+      out = out.split(secret).join("[redacted]");
+    }
+  }
+  return out.slice(0, 240);
+}
+
+export function setKiteEnvFallbacks(values: {
+  apiKey?: string;
+  apiSecret?: string;
+  accessToken?: string;
+}): void {
+  if (values.apiKey !== undefined)
+    envFallback.apiKey = cleanEnvValue(values.apiKey);
+  if (values.apiSecret !== undefined)
+    envFallback.apiSecret = cleanEnvValue(values.apiSecret);
+  if (values.accessToken !== undefined)
+    envFallback.accessToken = cleanEnvValue(values.accessToken);
+  syncCredentialEpoch();
+}
+
+export function restoreKiteRuntimeSession(
+  accessToken: string,
+  meta?: {
+    userName?: string | null;
+    userId?: string | null;
+    loginTime?: string | null;
+  },
+): void {
+  const clean = cleanEnvValue(accessToken);
+  if (clean.length < 10) return;
+  if (runtimeAccessToken === clean) return;
+  runtimeAccessToken = clean;
+  runtimeUserMeta = {
+    userName: meta?.userName ? String(meta.userName) : null,
+    userId: meta?.userId ? String(meta.userId) : null,
+    loginTime: meta?.loginTime ? String(meta.loginTime) : null,
+  };
+  authBlockedUntil = 0;
+  wsBlockedUntil = 0;
+  lastError = null;
+  kcInstance = null;
+  kcCredKey = "";
+}
+
 function getApiKey(): string {
-  return String(process.env["KITE_API_KEY"] || "").trim();
+  return cleanEnvValue(process.env["KITE_API_KEY"]) || envFallback.apiKey;
 }
 
 function getApiSecret(): string {
-  return String(process.env["KITE_API_SECRET"] || "").trim();
+  return cleanEnvValue(process.env["KITE_API_SECRET"]) || envFallback.apiSecret;
 }
 
 function getAccessToken(): string {
   return (
-    runtimeAccessToken || String(process.env["KITE_ACCESS_TOKEN"] || "").trim()
+    runtimeAccessToken ||
+    cleanEnvValue(process.env["KITE_ACCESS_TOKEN"]) ||
+    envFallback.accessToken
   );
 }
 
@@ -225,6 +288,17 @@ function getCredKey(): string {
   const accessToken = getAccessToken();
   if (!apiKey || !accessToken) return "";
   return `${apiKey}:${accessToken}`;
+}
+
+function syncCredentialEpoch(): void {
+  const key = getCredKey();
+  if (kcCredKey && key && key !== kcCredKey) {
+    authBlockedUntil = 0;
+    wsBlockedUntil = 0;
+    lastError = null;
+    kcInstance = null;
+    kcCredKey = key;
+  }
 }
 
 export function hasKiteApiKey(): boolean {
@@ -236,13 +310,10 @@ export function hasKiteApiSecret(): boolean {
 }
 
 export function isKiteConfigured(): boolean {
+  syncCredentialEpoch();
   const apiKey = getApiKey();
   const accessToken = getAccessToken();
   if (apiKey.length < 6 || accessToken.length < 10) return false;
-  const key = `${apiKey}:${accessToken}`;
-  if (kcCredKey && key !== kcCredKey) {
-    authBlockedUntil = 0;
-  }
   return Date.now() >= authBlockedUntil;
 }
 
@@ -293,6 +364,7 @@ export function clearRuntimeKiteAccessToken(): void {
 
 export async function exchangeKiteRequestToken(input: string): Promise<{
   ok: boolean;
+  accessToken?: string;
   userName?: string | null;
   userId?: string | null;
   loginTime?: string | null;
@@ -301,34 +373,39 @@ export async function exchangeKiteRequestToken(input: string): Promise<{
   const apiKey = getApiKey();
   const apiSecret = getApiSecret();
   if (apiKey.length < 6 || apiSecret.length < 6) {
+    lastError =
+      "KITE_API_KEY and KITE_API_SECRET must be set in server secrets.";
     return {
       ok: false,
-      error: "KITE_API_KEY and KITE_API_SECRET must be set in server secrets.",
+      error: lastError,
     };
   }
   const requestToken = extractKiteRequestToken(input);
   if (!requestToken) {
+    lastError =
+      "Invalid request_token. Paste the request_token or full redirect URL from Zerodha login.";
     return {
       ok: false,
-      error:
-        "Invalid request_token. Paste the request_token or full redirect URL from Zerodha login.",
+      error: lastError,
     };
   }
   const sdk = await loadSdk();
   if (!sdk) {
+    lastError = "Official kiteconnect SDK is unavailable on this server.";
     return {
       ok: false,
-      error: "Official kiteconnect SDK is unavailable on this server.",
+      error: lastError,
     };
   }
   try {
     const client = new sdk.KiteConnect({ api_key: apiKey });
     const session = await client.generateSession(requestToken, apiSecret);
-    const accessToken = String(session?.access_token || "").trim();
+    const accessToken = cleanEnvValue(session?.access_token);
     if (!accessToken || accessToken.length < 10) {
+      lastError = "Zerodha did not return a valid access token.";
       return {
         ok: false,
-        error: "Zerodha did not return a valid access token.",
+        error: lastError,
       };
     }
     runtimeAccessToken = accessToken;
@@ -344,25 +421,29 @@ export async function exchangeKiteRequestToken(input: string): Promise<{
     kcCredKey = `${apiKey}:${accessToken}`;
     authBlockedUntil = 0;
     wsBlockedUntil = 0;
+    lastError = null;
     void ensureKiteTicker(
       Object.values(STATIC_KITE_INDICES).map((m) => m.token),
     );
-    return { ok: true, ...runtimeUserMeta };
+    return { ok: true, accessToken, ...runtimeUserMeta };
   } catch (err) {
     const msg =
       err && typeof err === "object" && "message" in err
         ? String((err as { message?: unknown }).message || "")
         : "";
+    lastError = scrubError(
+      msg ||
+        "Zerodha session exchange failed. Check KITE_API_KEY, KITE_API_SECRET, and request_token.",
+    );
     return {
       ok: false,
-      error:
-        msg ||
-        "Zerodha session exchange failed. Check KITE_API_KEY, KITE_API_SECRET, and request_token.",
+      error: lastError,
     };
   }
 }
 
 export function getKiteFeedStatus() {
+  syncCredentialEpoch();
   const hasApiKey = hasKiteApiKey();
   const hasApiSecret = hasKiteApiSecret();
   const hasAccessToken = getAccessToken().length >= 10;
@@ -379,6 +460,7 @@ export function getKiteFeedStatus() {
     connected: tickerConnected,
     subscribedCount: subscribedTokens.size,
     lastTickAt,
+    lastError: authHealthy ? null : lastError,
     userName: authHealthy ? runtimeUserMeta.userName : null,
     userId: authHealthy ? runtimeUserMeta.userId : null,
     loginTime: authHealthy ? runtimeUserMeta.loginTime : null,
@@ -411,8 +493,17 @@ function noteKiteError(err: unknown) {
     // Pause calls when the daily Kite access token expires or is invalid; resets automatically when token changes
     authBlockedUntil = Date.now() + 60 * 60 * 1000;
     tickerConnected = false;
+    lastError = scrubError(
+      String(
+        obj.message ||
+          "Zerodha access token expired or invalid. Please log in again.",
+      ),
+    );
   } else if (code === 429 || errorType.includes("rate")) {
     authBlockedUntil = Date.now() + 20 * 1000;
+    lastError = "Zerodha API rate limit hit; retrying shortly.";
+  } else if (obj.message) {
+    lastError = scrubError(String(obj.message));
   }
 }
 
@@ -423,13 +514,20 @@ async function loadSdk(): Promise<KiteSdkModule | null> {
       .then((mod) => {
         const resolved = ((mod as { default?: unknown }).default ??
           mod) as KiteSdkModule;
-        return resolved &&
+        const ok =
+          resolved &&
           typeof resolved.KiteConnect === "function" &&
-          typeof resolved.KiteTicker === "function"
-          ? resolved
-          : null;
+          typeof resolved.KiteTicker === "function";
+        if (!ok) {
+          sdkPromise = null;
+          return null;
+        }
+        return resolved;
       })
-      .catch(() => null);
+      .catch(() => {
+        sdkPromise = null;
+        return null;
+      });
   }
   return sdkPromise;
 }

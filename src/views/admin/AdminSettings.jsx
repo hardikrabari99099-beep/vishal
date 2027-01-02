@@ -2845,6 +2845,7 @@ function ZerodhaKiteConnectSection() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loginUrl, setLoginUrl] = useState("");
+  const [connectError, setConnectError] = useState("");
   const [tokenInput, setTokenInput] = useState(() => {
     if (typeof window === "undefined") return "";
     return (
@@ -2861,6 +2862,7 @@ function ZerodhaKiteConnectSection() {
         headers: { "Cache-Control": "no-cache" },
       });
       setStatus(data || null);
+      if (data?.authHealthy) setConnectError("");
       if (data?.hasApiKey) {
         api
           .get("/kite/login-url")
@@ -2884,10 +2886,13 @@ function ZerodhaKiteConnectSection() {
     e?.preventDefault?.();
     const cleaned = tokenInput.trim();
     if (!cleaned) {
-      toast.error("Paste the request_token or full redirect URL from Zerodha.");
+      const msg = "Paste the request_token or full redirect URL from Zerodha.";
+      setConnectError(msg);
+      toast.error(msg);
       return;
     }
     setBusy(true);
+    setConnectError("");
     try {
       const { data } = await api.post("/kite/session", {
         request_token: cleaned,
@@ -2903,12 +2908,12 @@ function ZerodhaKiteConnectSection() {
       toast.success("Zerodha Kite Connect session activated.");
       await refresh();
     } catch (err) {
-      toast.error(
-        formatApiError(
-          err?.response?.data?.detail,
-          err?.message || "Failed to connect Zerodha session",
-        ),
+      const msg = formatApiError(
+        err?.response?.data?.detail,
+        err?.message || "Failed to connect Zerodha session",
       );
+      setConnectError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -2932,11 +2937,23 @@ function ZerodhaKiteConnectSection() {
     }
   };
 
-  const callbackUrl =
+  const rawCallbackUrl =
     status?.redirectCallbackUrl ||
     (typeof window !== "undefined"
       ? `${window.location.origin}/api/kite/callback`
       : "/api/kite/callback");
+  const callbackUrl = rawCallbackUrl.replace(
+    /^http:\/\/(?!localhost\b|127\.0\.0\.1\b|0\.0\.0\.0\b)/i,
+    "https://",
+  );
+  const copyCallbackUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(callbackUrl);
+      toast.success("HTTPS Redirect URL copied.");
+    } catch {
+      toast.info("Select and copy the HTTPS Redirect URL manually.");
+    }
+  };
 
   return (
     <Section title="Zerodha Kite Connect (Official Market Data)">
@@ -2998,9 +3015,19 @@ function ZerodhaKiteConnectSection() {
       </div>
 
       <div className="mt-4 p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-1)]/40 text-xs text-[var(--muted)] space-y-1.5">
-        <div>
-          Set this <strong className="text-white/90">Redirect URL</strong> in
-          your Zerodha Kite Developer Console:
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            Set this exact{" "}
+            <strong className="text-white/90">HTTPS Redirect URL</strong> in
+            your Zerodha Kite Developer Console:
+          </div>
+          <button
+            type="button"
+            onClick={copyCallbackUrl}
+            className="btn-ghost rounded-full px-3 py-1 text-[11px]"
+          >
+            Copy URL
+          </button>
         </div>
         <code className="block px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-[11px] text-emerald-300 break-all select-all">
           {callbackUrl}
@@ -3011,6 +3038,16 @@ function ZerodhaKiteConnectSection() {
           </div>
         )}
       </div>
+
+      {(connectError || status?.lastError) && (
+        <div
+          className="mt-3 p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-200 flex items-start gap-2"
+          data-testid="kite-error-banner"
+        >
+          <AlertCircle size={14} className="shrink-0 mt-0.5 text-rose-300" />
+          <span>{connectError || status?.lastError}</span>
+        </div>
+      )}
 
       <form onSubmit={connectSession} className="mt-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2.5">
