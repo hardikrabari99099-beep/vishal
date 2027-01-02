@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "@/lib/router-compat";
-import { api, formatApiError } from "../../lib/api";
+import {
+  api,
+  formatApiError,
+  getAdminToken,
+  setAdminToken,
+} from "../../lib/api";
 import {
   fetchPublicSiteConfigFromFirestore,
   isFirebaseAdminUser,
@@ -66,6 +71,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Unplug,
+  Lock,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 const inputCls = "bg-[var(--bg-1)] border-[var(--border-hi)] mt-2";
@@ -393,6 +401,8 @@ export default function AdminSettings() {
               />
             </F>
           </Section>
+
+          <AdminPasswordSection />
         </TabsContent>
 
         <TabsContent value="contact">
@@ -3070,6 +3080,200 @@ function KiteStatusTile({ label, ok, value }) {
         <span>{value}</span>
       </div>
     </div>
+  );
+}
+
+function AdminPasswordSection() {
+  const [meta, setMeta] = useState(null);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const loadMeta = async () => {
+    try {
+      const { data } = await api.get("/admin/security/password-status", {
+        params: { _t: Date.now() },
+        headers: { "Cache-Control": "no-cache" },
+      });
+      setMeta(data || null);
+    } catch {
+      setMeta(null);
+    }
+  };
+
+  useEffect(() => {
+    loadMeta();
+  }, []);
+
+  const handleSubmit = async (e) => {
+    e?.preventDefault?.();
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      toast.error("Please fill in all password fields.");
+      return;
+    }
+    if (newPassword.length < 10) {
+      toast.error("New password must be at least 10 characters long.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("New password and confirmation do not match.");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      toast.error("New password must be different from your current password.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { data } = await api.post("/admin/security/change-password", {
+        current_password: currentPassword,
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+      });
+      if (data?.token && getAdminToken()) {
+        setAdminToken(data.token);
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setShowCurrent(false);
+      setShowNew(false);
+      toast.success("Admin password updated securely (stored as one-way hash).");
+      await loadMeta();
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Could not update admin password",
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Section title="Admin Security (Change Admin Password)">
+      <div className="flex flex-wrap items-start justify-between gap-3 p-4 rounded-xl border border-[var(--border-hi)] bg-[var(--bg-1)]/70">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[var(--accent)]">
+            <Lock size={13} /> Password Security
+          </div>
+          <p className="text-xs text-[var(--muted)] max-w-2xl">
+            For security, your existing admin password is never stored in plain
+            text or shown here. Verify your current password below to set a new
+            password (saved server-side as a salted scrypt hash).
+          </p>
+        </div>
+        <div className="text-xs text-right shrink-0">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 border ${
+              meta?.customPasswordSet
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+            }`}
+          >
+            {meta?.customPasswordSet ? (
+              <CheckCircle2 size={12} />
+            ) : (
+              <AlertCircle size={12} />
+            )}
+            {meta?.customPasswordSet
+              ? "Custom hashed password active"
+              : "Using env / default password"}
+          </span>
+          {meta?.updatedAt && (
+            <div className="text-[11px] text-[var(--muted-2)] mt-1">
+              Updated: {new Date(meta.updatedAt).toLocaleString("en-IN")}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <F label="Current Password">
+          <div className="relative mt-2">
+            <Input
+              type={showCurrent ? "text" : "password"}
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Enter current admin password"
+              className="bg-[var(--bg-1)] border-[var(--border-hi)] pr-10"
+              data-testid="admin-current-password"
+            />
+            <button
+              type="button"
+              onClick={() => setShowCurrent((v) => !v)}
+              aria-label={
+                showCurrent ? "Hide current password" : "Show current password"
+              }
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-white"
+            >
+              {showCurrent ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+        </F>
+
+        <Grid2>
+          <F label="New Password (min 10 characters)">
+            <div className="relative mt-2">
+              <Input
+                type={showNew ? "text" : "password"}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new strong password"
+                className="bg-[var(--bg-1)] border-[var(--border-hi)] pr-10"
+                data-testid="admin-new-password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNew((v) => !v)}
+                aria-label={
+                  showNew ? "Hide new password" : "Show new password"
+                }
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-white"
+              >
+                {showNew ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </div>
+          </F>
+          <F label="Confirm New Password">
+            <Input
+              type={showNew ? "text" : "password"}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Re-enter new password"
+              className={inputCls}
+              data-testid="admin-confirm-password"
+            />
+          </F>
+        </Grid2>
+
+        <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
+          <span className="text-[11px] text-[var(--muted-2)]">
+            Admin login ID:{" "}
+            <strong className="text-[var(--muted)]">
+              {meta?.adminEmail || "admin"}
+            </strong>
+          </span>
+          <button
+            type="submit"
+            disabled={saving}
+            className="btn-amber rounded-full px-5 py-2 text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+            data-testid="admin-update-password-btn"
+          >
+            <Lock size={13} />
+            {saving ? "Updating…" : "Update Admin Password"}
+          </button>
+        </div>
+      </form>
+    </Section>
   );
 }
 

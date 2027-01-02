@@ -1806,6 +1806,19 @@ async function route(request, path) {
       verifyScryptHash(pw, ADMIN_USER_HASH) || verifyScryptHash(pw, ADMIN_HASH)
     );
   };
+  const verifyAdminPasswordAsync = async (candidate) => {
+    const pw = String(candidate || "");
+    if (!pw) return false;
+    try {
+      const customCred = await db.get("local_credentials", "admin-indifunded");
+      if (customCred?.password_hash) {
+        return verifyScryptHash(pw, customCred.password_hash);
+      }
+    } catch {
+      // fall through to env/default hash check if credential lookup fails transiently
+    }
+    return verifyAdminPassword(pw);
+  };
   const signAdminToken = (email) => {
     const payload = Buffer.from(
       JSON.stringify({
@@ -2275,9 +2288,9 @@ async function route(request, path) {
   }
   if (is("POST", "/kite/session")) {
     await currentAdmin();
-    const body = await jsonBody();
+    const b = await body();
     const rawInput =
-      str(body?.request_token) || str(body?.redirect_url) || str(body?.url);
+      str(b?.request_token) || str(b?.redirect_url) || str(b?.url);
     const { exchangeKiteRequestToken, getKiteFeedStatus } =
       await import("./kite-feed");
     const result = await exchangeKiteRequestToken(rawInput);
@@ -2859,7 +2872,7 @@ async function route(request, path) {
     const password = str(b.password);
     if (!email || !password) fail(400, "Email and password are required");
     if (isAdminIdentifier(email)) {
-      if (verifyAdminPassword(password)) {
+      if (await verifyAdminPasswordAsync(password)) {
         const admEmail = normalizeAdminEmail(email);
         const token = signAdminToken(admEmail);
         return json({
@@ -3241,7 +3254,7 @@ async function route(request, path) {
     if (!isAdminIdentifier(rawIdentifier)) {
       return json({ detail: "Not an admin account", code: "NOT_ADMIN" }, 404);
     }
-    if (!verifyAdminPassword(password)) {
+    if (!(await verifyAdminPasswordAsync(password))) {
       fail(401, "Wrong email or password.");
     }
     const email = normalizeAdminEmail(rawIdentifier);
@@ -10337,6 +10350,93 @@ async function route(request, path) {
     "risk_breaches",
     "risk_events",
   ];
+
+  if (is("GET", "/admin/security/password-status")) {
+    await currentAdmin();
+    const customCred = await db
+      .get("local_credentials", "admin-indifunded")
+      .catch(() => null);
+    return json(
+      {
+        customPasswordSet: Boolean(customCred?.password_hash),
+        updatedAt: customCred?.updated_at || null,
+        adminEmail: adminEmail(),
+      },
+      200,
+      { "cache-control": "no-store" },
+    );
+  }
+  if (is("POST", "/admin/security/change-password")) {
+    const admin = await currentAdmin();
+    if (!runtimeState.adminPwChangeAttempts) {
+      runtimeState.adminPwChangeAttempts = new Map();
+    }
+    const rateKey = `${admin.id || "admin"}:${
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local"
+    }`;
+    const windowMs = 15 * 60 * 1000;
+    const nowMs = Date.now();
+    const recent = (
+      runtimeState.adminPwChangeAttempts.get(rateKey) || []
+    ).filter((ts) => nowMs - ts < windowMs);
+    if (recent.length >= 5) {
+      fail(
+        429,
+        "Too many failed attempts. Please wait 15 minutes and try again.",
+      );
+    }
+
+    const b = await body();
+    const currentPassword = str(b?.current_password);
+    const newPassword = str(b?.new_password);
+    const confirmPassword = str(b?.confirm_password);
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      fail(400, "All password fields are required.");
+    }
+    if (newPassword.length < 10) {
+      fail(400, "New password must be at least 10 characters long.");
+    }
+    if (newPassword.length > 128) {
+      fail(400, "New password must be 128 characters or fewer.");
+    }
+    if (newPassword !== confirmPassword) {
+      fail(400, "New password and confirmation do not match.");
+    }
+    if (newPassword === currentPassword) {
+      fail(400, "New password must be different from your current password.");
+    }
+
+    const okCurrent = await verifyAdminPasswordAsync(currentPassword);
+    if (!okCurrent) {
+      recent.push(nowMs);
+      runtimeState.adminPwChangeAttempts.set(rateKey, recent);
+      fail(401, "Current password is incorrect.");
+    }
+
+    runtimeState.adminPwChangeAttempts.delete(rateKey);
+    const updatedAt = now();
+    await db.put("local_credentials", {
+      id: "admin-indifunded",
+      password_hash: hashLocalPassword(newPassword),
+      updated_at: updatedAt,
+      updated_by: str(admin.email) || "admin",
+    });
+
+    const refreshedToken = signAdminToken(
+      normalizeAdminEmail(admin.email || adminEmail()),
+    );
+    return json(
+      {
+        ok: true,
+        customPasswordSet: true,
+        updatedAt,
+        token: refreshedToken,
+      },
+      200,
+      { "cache-control": "no-store" },
+    );
+  }
 
   if (is("GET", "/admin/database/export")) {
     await currentAdmin();
