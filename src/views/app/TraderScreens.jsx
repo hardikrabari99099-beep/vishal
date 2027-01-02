@@ -850,12 +850,9 @@ export function EvaluationProgress() {
   const overallLimit = Math.round((cap * maxLossPct) / 100);
   const dailyLimit = Math.round(snap.daily_loss_limit_amt);
   const ddUsed = Math.round(snap.overall_drawdown);
-  const todayStr = new Date().toISOString().slice(0, 10);
   const dailyLossUsed = Math.min(dailyLimit, Math.round(snap.daily_loss));
-  const tradesToday = orders.filter((o) => String(o.created_at || "").startsWith(todayStr)).length;
-  const maxTrades = isClassic
-    ? Number(activeAccount.trades_per_day ?? evaluationRisk.trades_per_day ?? 5)
-    : Number(activeAccount.trades_per_day ?? 0);
+  const tradesToday = Number(snap.trades_today_used ?? 0);
+  const maxTrades = Number(snap.max_trades_per_day ?? 0);
 
   return (
     <div>
@@ -959,10 +956,27 @@ export function EvaluationProgress() {
 
           <div className="grid md:grid-cols-3 gap-4 mt-4">
             <Kpi
+              label="Trades today"
+              value={`${tradesToday} / ${maxTrades || 3}`}
+              sub="Max 3 trades per day (IST)"
+              tone={
+                maxTrades > 0 && tradesToday >= maxTrades
+                  ? "text-[var(--rose)]"
+                  : ""
+              }
+              icon={Activity}
+            />
+            <Kpi
               label="Closed trades"
               value={trades.length}
               sub={`${formatPoints(snap.points_remaining)} pts remaining`}
               icon={BadgeCheck}
+            />
+            <Kpi
+              label="Point rule"
+              value="Price diff"
+              sub="e.g. 25,240 → 25,250 = +10 pts"
+              icon={Target}
             />
           </div>
         </>
@@ -1162,12 +1176,9 @@ export function RiskManagement() {
   const overallLimit = Math.round((cap * maxLossPct) / 100);
   const dailyLimit = Math.round(snap.daily_loss_limit_amt);
   const ddUsed = Math.round(snap.overall_drawdown);
-  const todayStr = new Date().toISOString().slice(0, 10);
   const dailyLossUsed = Math.min(dailyLimit, Math.round(snap.daily_loss));
-  const tradesToday = orders.filter((o) => String(o.created_at || "").startsWith(todayStr)).length;
-  const maxTrades = isClassic
-    ? Number(activeAccount.trades_per_day ?? evaluationRisk.trades_per_day ?? 5)
-    : Number(activeAccount.trades_per_day ?? 0);
+  const tradesToday = Number(snap.trades_today_used ?? 0);
+  const maxTrades = Number(snap.max_trades_per_day ?? 0);
 
   const drawdownPct = cap > 0 ? +((ddUsed / cap) * 100).toFixed(2) : 0;
   const rules = [
@@ -1259,9 +1270,14 @@ export function RiskManagement() {
             sub={`${formatPoints(snap.points_earned, { signed: true })} / ${formatPoints(snap.profit_target_points)} pts · ${formatPoints(snap.points_remaining)} pts left`}
           />
           <Kpi
-            label="Closed trades"
-            value={trades.length}
-            sub={`${formatPoints(snap.points_remaining)} pts remaining to pass`}
+            label="Trades today"
+            value={`${tradesToday} / ${maxTrades || 3}`}
+            sub={`${trades.length} closed · ${formatPoints(snap.points_remaining)} pts left`}
+            tone={
+              maxTrades > 0 && tradesToday >= maxTrades
+                ? "text-[var(--rose)]"
+                : ""
+            }
             icon={Activity}
           />
           <div className="card-panel p-5 md:col-span-2">
@@ -1274,6 +1290,20 @@ export function RiskManagement() {
                 <span>
                   Target points: {formatPoints(snap.profit_target_points)} pts (matched to your
                   purchased Classic plan)
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
+                <span>
+                  Points count strictly by price difference (e.g. Buy 25,240 → Sell 25,250 = +10
+                  pts), regardless of lot size or rupee amount.
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-[var(--emerald)] shrink-0" />
+                <span>
+                  Daily trade limit: maximum {maxTrades || 3} trades per day (IST). Closing open
+                  positions is always allowed.
                 </span>
               </li>
             </ul>

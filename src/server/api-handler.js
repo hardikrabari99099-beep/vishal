@@ -19,14 +19,18 @@ import { utrLast4 } from "../lib/trust";
 import {
   CHALLENGE_SIMULATED_CAPITAL,
   DEFAULT_FUNDING_PRODUCTS,
+  MAX_CLASSIC_POINTS_TRADES_PER_DAY,
   PRODUCT_TYPES,
   computeAccountRiskSnapshot,
   computeTradePoints,
+  countTradesUsedOnDay,
   getAccountProductType,
   getIstDateKey,
   isClassicProduct,
   normalizeConsistencyRulePct,
   normalizeFundingProductsConfig,
+  resolveAccountMaxTradesPerDay,
+  resolveClassicTargetPoints,
   resolveFundingProductSelection,
 } from "../lib/funding-products";
 import { evaluateAccountRisk, evaluateAccountsBatch } from "./risk-engine";
@@ -2239,7 +2243,85 @@ async function route(request, path) {
     return json(out, out.ok ? 200 : 503);
   }
 
-  // ===== Live Indian Market Data (NSE / BSE / Yahoo proxy) =====
+  // ===== Live Indian Market Data (Official Zerodha Kite Connect) =====
+  if (is("GET", "/kite/status")) {
+    const { getKiteFeedStatus, getKiteLoginUrl } = await import("./kite-feed");
+    const { getIndianMarketStatus } = await import("./market-data");
+    const status = getKiteFeedStatus();
+    const origin = url.origin;
+    return json(
+      {
+        ...status,
+        loginUrlAvailable: Boolean(getKiteLoginUrl()),
+        redirectCallbackUrl: `${origin}/api/kite/callback`,
+        marketStatus: getIndianMarketStatus(),
+      },
+      200,
+      { "cache-control": "no-store" },
+    );
+  }
+  if (is("GET", "/kite/login-url")) {
+    await currentAdmin();
+    const { getKiteLoginUrl } = await import("./kite-feed");
+    const loginUrl = getKiteLoginUrl();
+    if (!loginUrl) {
+      fail(400, "KITE_API_KEY is not configured in server secrets.");
+    }
+    return json(
+      { loginUrl, redirectCallbackUrl: `${url.origin}/api/kite/callback` },
+      200,
+      { "cache-control": "no-store" },
+    );
+  }
+  if (is("POST", "/kite/session")) {
+    await currentAdmin();
+    const body = await jsonBody();
+    const rawInput =
+      str(body?.request_token) || str(body?.redirect_url) || str(body?.url);
+    const { exchangeKiteRequestToken, getKiteFeedStatus } =
+      await import("./kite-feed");
+    const result = await exchangeKiteRequestToken(rawInput);
+    if (!result.ok) {
+      return json(
+        { ok: false, detail: result.error || "Kite session exchange failed." },
+        400,
+        { "cache-control": "no-store" },
+      );
+    }
+    return json({ ok: true, status: getKiteFeedStatus() }, 200, {
+      "cache-control": "no-store",
+    });
+  }
+  if (is("POST", "/kite/logout")) {
+    await currentAdmin();
+    const { clearRuntimeKiteAccessToken, getKiteFeedStatus } =
+      await import("./kite-feed");
+    clearRuntimeKiteAccessToken();
+    return json({ ok: true, status: getKiteFeedStatus() }, 200, {
+      "cache-control": "no-store",
+    });
+  }
+  if (is("GET", "/kite/callback")) {
+    // Non-mutating redirect only: never exchange tokens on GET requests.
+    const { extractKiteRequestToken } = await import("./kite-feed");
+    const token = extractKiteRequestToken(
+      url.searchParams.get("request_token") || "",
+    );
+    const dest = new URL("/admin/settings", url.origin);
+    dest.searchParams.set("tab", "widgets");
+    if (token) {
+      dest.searchParams.set("kite_request_token", token);
+    } else {
+      dest.searchParams.set("kite_error", "missing_token");
+    }
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: dest.toString(),
+        "cache-control": "no-store",
+      },
+    });
+  }
   if (is("GET", "/market/quotes")) {
     const { getQuotes } = await import("./market-data");
     const raw = url.searchParams.get("symbols");
@@ -2260,29 +2342,15 @@ async function route(request, path) {
     return json(MARKET_INSTRUMENTS);
   }
   if (is("GET", "/market/status")) {
-    const [
-      { getKiteFeedStatus },
-      { getUpstoxFeedStatus },
-      { getIndianMarketStatus },
-    ] = await Promise.all([
-      import("./kite-feed"),
-      import("./upstox-feed"),
-      import("./market-data"),
-    ]);
+    const [{ getKiteFeedStatus }, { getIndianMarketStatus }] =
+      await Promise.all([import("./kite-feed"), import("./market-data")]);
     const kiteStatus = getKiteFeedStatus();
-    const upstoxStatus = getUpstoxFeedStatus();
-    const activeProvider = kiteStatus.authHealthy
-      ? "Kite"
-      : upstoxStatus.authHealthy
-        ? "Upstox"
-        : "Hybrid";
     return json(
       {
-        ...upstoxStatus,
-        provider: activeProvider,
-        connected: Boolean(kiteStatus.connected || upstoxStatus.connected),
+        ...kiteStatus,
+        provider: kiteStatus.authHealthy ? "Kite" : null,
+        connected: Boolean(kiteStatus.connected),
         kite: kiteStatus,
-        upstox: upstoxStatus,
         marketStatus: getIndianMarketStatus(),
       },
       200,
@@ -2298,17 +2366,7 @@ async function route(request, path) {
         resolveKiteInstrument,
         subscribeKiteTicks,
       },
-      {
-        ensureUpstoxStreamer,
-        getUpstoxFeedStatus,
-        resolveUpstoxInstrumentKey,
-        subscribeUpstoxTicks,
-      },
-    ] = await Promise.all([
-      import("./market-data"),
-      import("./kite-feed"),
-      import("./upstox-feed"),
-    ]);
+    ] = await Promise.all([import("./market-data"), import("./kite-feed")]);
     const raw = url.searchParams.get("symbols") || "NIFTY,BANKNIFTY,SENSEX";
     const requestedSymbols = Array.from(
       new Set(
@@ -2322,11 +2380,8 @@ async function route(request, path) {
     const encoder = new TextEncoder();
     let cleanup = () => {};
 
-    const getActiveProvider = () => {
-      const ks = getKiteFeedStatus();
-      if (ks.authHealthy) return "Kite";
-      return getUpstoxFeedStatus().provider;
-    };
+    const getActiveProvider = () =>
+      getKiteFeedStatus().authHealthy ? "Kite" : null;
 
     const stream = new ReadableStream({
       start(controller) {
@@ -2402,10 +2457,6 @@ async function route(request, path) {
         const unsubscribeKite = subscribeKiteTicks((tick) =>
           enqueueTick(tick, "Kite"),
         );
-        const unsubscribeUpstox = subscribeUpstoxTicks((tick) => {
-          if (getKiteFeedStatus().connected) return;
-          enqueueTick(tick, "Upstox");
-        });
 
         // Ensure live KiteTicker WS subscriptions when Kite is configured
         const kiteTokens = requestedSymbols
@@ -2414,18 +2465,6 @@ async function route(request, path) {
         if (kiteTokens.length) {
           void ensureKiteTicker(kiteTokens);
         }
-
-        // Ensure live Upstox WS subscriptions when Upstox is configured
-        Promise.all(
-          requestedSymbols.map((s) =>
-            resolveUpstoxInstrumentKey(resolveInstrument(s)).catch(() => null),
-          ),
-        )
-          .then((keys) => {
-            const validKeys = keys.filter(Boolean);
-            if (validKeys.length) void ensureUpstoxStreamer(validKeys);
-          })
-          .catch(() => {});
 
         const pushSnapshot = () => {
           if (closed) return;
@@ -2444,8 +2483,7 @@ async function route(request, path) {
 
         const snapMs = getIndianMarketStatus() === "LIVE" ? 1500 : 15000;
         const intervalId = setInterval(() => {
-          const wsLive =
-            getKiteFeedStatus().connected || getUpstoxFeedStatus().connected;
+          const wsLive = getKiteFeedStatus().connected;
           if (!wsLive) {
             pushSnapshot();
           } else {
@@ -2460,7 +2498,6 @@ async function route(request, path) {
           clearInterval(intervalId);
           if (pendingTimer) clearTimeout(pendingTimer);
           unsubscribeKite();
-          unsubscribeUpstox();
         };
 
         request.signal?.addEventListener?.(
@@ -3581,7 +3618,15 @@ async function route(request, path) {
         acct.total_trading_days,
         int(er.total_trading_days, 30),
       ),
-      trades_per_day: int(acct.trades_per_day, int(er.trades_per_day, 5)),
+      trades_per_day: resolveAccountMaxTradesPerDay(
+        {
+          ...acct,
+          ...(explicitPoints !== undefined
+            ? { profit_target_points: explicitPoints }
+            : {}),
+        },
+        er,
+      ),
       profit_accuracy_pct: num(
         acct.profit_accuracy_pct,
         num(er.profit_accuracy_pct, 70),
@@ -3876,6 +3921,7 @@ async function route(request, path) {
           ...(targetPoints > 0
             ? {
                 profit_target_points: targetPoints,
+                trades_per_day: MAX_CLASSIC_POINTS_TRADES_PER_DAY,
                 points_earned: 0,
                 points_remaining: targetPoints,
                 points_progress_pct: 0,
@@ -4195,52 +4241,6 @@ async function route(request, path) {
         code: "NO_ACTIVE_ACCOUNT",
       });
     }
-    const er = await getEvalRiskSettings();
-    const isClassic = isClassicProduct(account);
-    const maxTrades = isClassic
-      ? int(account.trades_per_day, int(er.trades_per_day, 5)) || 5
-      : int(account.trades_per_day, 0);
-    const todayStr = now().slice(0, 10);
-    const todayOrders = (await db.all("virtual_orders")).filter(
-      (o) =>
-        o.user_id === user.id &&
-        o.account_id === account.id &&
-        String(o.created_at || "").startsWith(todayStr),
-    );
-    if (maxTrades > 0 && todayOrders.length >= maxTrades) {
-      fail(
-        400,
-        `Daily trade limit reached (${todayOrders.length}/${maxTrades} trades today per risk rules).`,
-      );
-    }
-    const cap = num(account.starting_capital);
-    const maxLossPct = isClassic
-      ? num(account.max_loss_limit, num(er.max_loss_limit, 20))
-      : num(account.max_loss_limit, isClassic ? 20 : 6);
-    const overallDd = Math.max(0, cap - num(account.balance));
-    if (isClassic && cap > 0 && overallDd >= (cap * maxLossPct) / 100) {
-      fail(400, `Overall loss limit (${maxLossPct}%) reached on this account.`);
-    }
-    const dailyLossPct = isClassic
-      ? num(account.daily_loss_limit_pct, num(er.daily_loss_limit_pct, 5))
-      : num(account.daily_loss_limit_pct, 3);
-    const todayRealized = (await db.all("virtual_trades"))
-      .filter(
-        (t) =>
-          t.user_id === user.id &&
-          t.account_id === account.id &&
-          String(t.created_at || t.out || "").startsWith(todayStr),
-      )
-      .reduce((s, t) => s + num(t.pnl), 0);
-    if (
-      isClassic &&
-      cap > 0 &&
-      todayRealized < 0 &&
-      Math.abs(todayRealized) >= (cap * dailyLossPct) / 100
-    ) {
-      fail(400, `Daily loss limit (${dailyLossPct}%) reached for today.`);
-    }
-
     const symbol = str(b.symbol).trim().toUpperCase();
     const side = str(b.side).toUpperCase() === "SELL" ? "SELL" : "BUY";
     const type = ["MARKET", "LIMIT", "SL"].includes(str(b.type).toUpperCase())
@@ -4261,6 +4261,95 @@ async function route(request, path) {
     if (!symbol) fail(400, "Instrument symbol is required");
     const { getQuotes, resolveInstrument } = await import("./market-data");
     const inst = resolveInstrument(symbol);
+
+    const er = await getEvalRiskSettings();
+    const isClassic = isClassicProduct(account);
+    const isClassicPoints = resolveClassicTargetPoints(account) > 0;
+    const maxTrades = resolveAccountMaxTradesPerDay(account, er);
+    const todayIst = getIstDateKey(now());
+    const [allUserOrders, allUserPositions, allUserTrades] = await Promise.all([
+      db.all("virtual_orders"),
+      db.all("virtual_positions"),
+      db.all("virtual_trades"),
+    ]);
+    const acctOrders = allUserOrders.filter(
+      (o) => o.user_id === user.id && o.account_id === account.id,
+    );
+    const acctOpenPositions = allUserPositions.filter(
+      (pos) =>
+        pos.user_id === user.id &&
+        pos.account_id === account.id &&
+        Number(pos.qty || 0) !== 0,
+    );
+    const acctTrades = allUserTrades.filter(
+      (t) => t.user_id === user.id && t.account_id === account.id,
+    );
+    const signedQtyPrecheck = side === "BUY" ? qty : -qty;
+    const existingForSymbol = acctOpenPositions.find(
+      (pos) => pos.symbol === inst.symbol,
+    );
+    const isClosingOrReducing = Boolean(
+      existingForSymbol &&
+      Math.sign(existingForSymbol.qty) !== Math.sign(signedQtyPrecheck) &&
+      Math.abs(signedQtyPrecheck) <= Math.abs(existingForSymbol.qty),
+    );
+    if (isClassicPoints) {
+      const tradeUsage = countTradesUsedOnDay({
+        trades: acctTrades,
+        positions: acctOpenPositions,
+        orders: acctOrders,
+        dayKey: todayIst,
+      });
+      if (
+        !isClosingOrReducing &&
+        maxTrades > 0 &&
+        tradeUsage.totalUsed >= maxTrades
+      ) {
+        fail(
+          400,
+          `Daily trade limit reached (${tradeUsage.totalUsed}/${maxTrades} trades today for this points challenge). You can only close existing open positions today.`,
+        );
+      }
+    } else {
+      const todayOrders = acctOrders.filter(
+        (o) =>
+          String(o.status || "") !== "Cancelled" &&
+          getIstDateKey(o.created_at || o.date) === todayIst,
+      );
+      if (
+        !isClosingOrReducing &&
+        maxTrades > 0 &&
+        todayOrders.length >= maxTrades
+      ) {
+        fail(
+          400,
+          `Daily trade limit reached (${todayOrders.length}/${maxTrades} trades today per risk rules).`,
+        );
+      }
+    }
+    const cap = num(account.starting_capital);
+    const maxLossPct = isClassic
+      ? num(account.max_loss_limit, num(er.max_loss_limit, 20))
+      : num(account.max_loss_limit, isClassic ? 20 : 6);
+    const overallDd = Math.max(0, cap - num(account.balance));
+    if (isClassic && cap > 0 && overallDd >= (cap * maxLossPct) / 100) {
+      fail(400, `Overall loss limit (${maxLossPct}%) reached on this account.`);
+    }
+    const dailyLossPct = isClassic
+      ? num(account.daily_loss_limit_pct, num(er.daily_loss_limit_pct, 5))
+      : num(account.daily_loss_limit_pct, 3);
+    const todayRealized = acctTrades
+      .filter((t) => getIstDateKey(t.out || t.created_at || t.in) === todayIst)
+      .reduce((s, t) => s + num(t.pnl), 0);
+    if (
+      isClassic &&
+      cap > 0 &&
+      todayRealized < 0 &&
+      Math.abs(todayRealized) >= (cap * dailyLossPct) / 100
+    ) {
+      fail(400, `Daily loss limit (${dailyLossPct}%) reached for today.`);
+    }
+
     const qRes = await getQuotes([inst.symbol]);
     const liveQuote = qRes.quotes[0];
     if (!liveQuote || !liveQuote.ltp)
@@ -4275,7 +4364,11 @@ async function route(request, path) {
     const marginFactor =
       inst.kind === "FUTURE" ? (product === "NRML" ? 0.1 : 0.05) : 0.2;
     const marginRequired = +(execPrice * qty * marginFactor).toFixed(2);
-    if (type === "MARKET" && marginRequired > num(account.available_margin)) {
+    if (
+      !isClosingOrReducing &&
+      type === "MARKET" &&
+      marginRequired > num(account.available_margin)
+    ) {
       fail(
         400,
         `Insufficient margin. Required ₹${Math.round(marginRequired).toLocaleString("en-IN")}, available ₹${Math.round(num(account.available_margin)).toLocaleString("en-IN")}.`,
@@ -4388,6 +4481,11 @@ async function route(request, path) {
           exit: +execPrice.toFixed(2),
           qty: closeQty,
           pnl,
+          pts: computeTradePoints({
+            side: isLong ? "BUY" : "SELL",
+            entry: existing.avg,
+            exit: +execPrice.toFixed(2),
+          }),
           note: combinedNote,
           in: existing.created_at,
           out: now(),
@@ -4504,6 +4602,11 @@ async function route(request, path) {
       exit: +ltp.toFixed(2),
       qty: closeQty,
       pnl,
+      pts: computeTradePoints({
+        side: isLong ? "BUY" : "SELL",
+        entry: pos.avg,
+        exit: +ltp.toFixed(2),
+      }),
       note: combinedNote,
       in: pos.created_at,
       out: now(),

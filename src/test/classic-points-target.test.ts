@@ -1,27 +1,46 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_CLASSIC_POINTS_TRADES_PER_DAY,
   PRODUCT_TYPES,
   computeAccountPointsStats,
   computeAccountRiskSnapshot,
   computeTradePoints,
+  countTradesUsedOnDay,
   formatPoints,
+  resolveAccountMaxTradesPerDay,
   resolveClassicTargetPoints,
 } from "@/lib/funding-products";
 
 describe("Classic Challenge point-target calculation", () => {
-  it("computes points from trade P&L divided by 100", () => {
+  it("computes raw price points independent of lot size, qty, or rupee P&L", () => {
+    // Exact user example: buy 25,240 -> sell 25,250 = +10 pts regardless of qty or pnl
     expect(
       computeTradePoints({
         side: "BUY",
-        entry: 1200,
-        exit: 1250,
-        qty: 16,
-        pnl: 800,
+        entry: 25240,
+        exit: 25250,
+        qty: 1,
+        pnl: 10,
       }),
-    ).toBe(8);
+    ).toBe(10);
     expect(
-      computeTradePoints({ side: "BUY", entry: 1200, exit: 1250, qty: 100 }),
-    ).toBe(50);
+      computeTradePoints({
+        side: "BUY",
+        entry: 25240,
+        exit: 25250,
+        qty: 75,
+        pnl: 750,
+      }),
+    ).toBe(10);
+    expect(
+      computeTradePoints({
+        side: "BUY",
+        entry: 25240,
+        exit: 25250,
+        qty: 500,
+        pnl: 50000,
+      }),
+    ).toBe(10);
     expect(
       computeTradePoints({
         side: "BUY",
@@ -30,15 +49,60 @@ describe("Classic Challenge point-target calculation", () => {
         qty: 50,
         pnl: -1000,
       }),
-    ).toBe(-10);
+    ).toBe(-20);
     expect(
-      computeTradePoints({ side: "SELL", entry: 1250, exit: 1200, qty: 25 }),
-    ).toBe(12.5);
+      computeTradePoints({ side: "SELL", entry: 25250, exit: 25240, qty: 25 }),
+    ).toBe(10);
     expect(
       computeTradePoints({ side: "SELL", entry: 1200, exit: 1230.25, qty: 10 }),
-    ).toBe(-3.02);
-    expect(computeTradePoints({ side: "BUY", entry: 0, exit: 1250 })).toBe(0);
-    expect(computeTradePoints({ side: "BUY", pnl: 0 })).toBe(0);
+    ).toBe(-30.25);
+    // Missing/zero entry or exit never falls back to pnl / 100
+    expect(
+      computeTradePoints({ side: "BUY", entry: 0, exit: 1250, pnl: 5000 }),
+    ).toBe(0);
+    expect(computeTradePoints({ side: "BUY", pnl: 5000 })).toBe(0);
+  });
+
+  it("caps Classic Points Challenge at 3 round-trip trades per IST day", () => {
+    expect(MAX_CLASSIC_POINTS_TRADES_PER_DAY).toBe(3);
+    expect(
+      resolveAccountMaxTradesPerDay(
+        {
+          product_type: PRODUCT_TYPES.CLASSIC,
+          account_type: "Challenge",
+          plan_id: "plan-master",
+          trades_per_day: 5,
+        },
+        { trades_per_day: 5 },
+      ),
+    ).toBe(3);
+    expect(
+      resolveAccountMaxTradesPerDay({
+        product_type: PRODUCT_TYPES.CLASSIC,
+        account_type: "Challenge",
+        plan_id: "plan-starter",
+        trades_per_day: 2,
+      }),
+    ).toBe(2);
+    const usage = countTradesUsedOnDay({
+      dayKey: "2026-11-16",
+      trades: [
+        { out: "2026-11-16T04:00:00Z" },
+        { out: "2026-11-15T18:00:00Z" }, // 2026-11-15 23:30 IST (previous day)
+      ],
+      positions: [
+        { qty: 10, created_at: "2026-11-16T05:00:00Z" },
+        { qty: 0, created_at: "2026-11-16T04:00:00Z" },
+      ],
+      orders: [
+        { status: "Pending", created_at: "2026-11-16T06:00:00Z" },
+        { status: "Executed", created_at: "2026-11-16T04:00:00Z" },
+      ],
+    });
+    expect(usage.closedToday).toBe(1);
+    expect(usage.openToday).toBe(1);
+    expect(usage.pendingEntriesToday).toBe(1);
+    expect(usage.totalUsed).toBe(3);
   });
 
   it("formats signed and unsigned point values cleanly", () => {
@@ -110,22 +174,22 @@ describe("Classic Challenge point-target calculation", () => {
     };
 
     const stats = computeAccountPointsStats(starter, [
-      { side: "BUY", entry: 1200, exit: 1250, qty: 10, pnl: 500 }, // +5
-      { side: "SELL", entry: 1500, exit: 1400, qty: 5, pnl: 500 }, // +5
-      { side: "BUY", entry: 900, exit: 880, qty: 10, pnl: -200 }, // -2
+      { side: "BUY", entry: 1200, exit: 1250, qty: 10, pnl: 500 }, // +50 raw pts
+      { side: "SELL", entry: 1500, exit: 1400, qty: 5, pnl: 500 }, // +100 raw pts
+      { side: "BUY", entry: 900, exit: 880, qty: 10, pnl: -200 }, // -20 raw pts
     ]);
     expect(stats.isPointsMode).toBe(true);
     expect(stats.targetPoints).toBe(550);
-    expect(stats.earnedPoints).toBe(8);
-    expect(stats.remainingPoints).toBe(542);
-    expect(stats.progressPct).toBeCloseTo((8 / 550) * 100, 1);
+    expect(stats.earnedPoints).toBe(130);
+    expect(stats.remainingPoints).toBe(420);
+    expect(stats.progressPct).toBeCloseTo((130 / 550) * 100, 1);
     expect(stats.targetReached).toBe(false);
 
     const passedSnap = computeAccountRiskSnapshot({
       account: starter,
       trades: [
-        { side: "BUY", entry: 1000, exit: 1300, qty: 100, pnl: 30000 }, // +300
-        { side: "SELL", entry: 2000, exit: 1750, qty: 100, pnl: 25000 }, // +250
+        { side: "BUY", entry: 1000, exit: 1300, qty: 1, pnl: 300 }, // +300 raw pts
+        { side: "SELL", entry: 2000, exit: 1750, qty: 5, pnl: 1250 }, // +250 raw pts
       ],
     });
     expect(passedSnap.is_classic_points_mode).toBe(true);
@@ -133,6 +197,7 @@ describe("Classic Challenge point-target calculation", () => {
     expect(passedSnap.points_remaining).toBe(0);
     expect(passedSnap.points_progress_pct).toBe(100);
     expect(passedSnap.points_target_reached).toBe(true);
+    expect(passedSnap.max_trades_per_day).toBe(3);
 
     // Persisted fallback when trades array is omitted (dashboard/list view)
     const persistedSnap = computeAccountRiskSnapshot({
@@ -240,7 +305,7 @@ describe("Classic Challenge points E2E", () => {
     else process.env["ADMIN_PASSWORD"] = origAdminPw;
   });
 
-  it("assigns 650 pt target for Standard (₹2L), starts challenge at ₹1L simulated capital, counts ₹800 profit as 8 pts, and promotes to ₹2L after passing", async () => {
+  it("assigns 650 pt target for Standard (₹2L), counts raw price points independent of qty, enforces 3 trades/day IST, and promotes to ₹2L after passing", async () => {
     const email = `classic_pts_${Math.random().toString(36).slice(2, 7)}@example.com`;
     await apiCall("POST", "/auth/signup", {
       body: {
@@ -279,13 +344,14 @@ describe("Classic Challenge points E2E", () => {
     const acct = initial.data.accounts[0];
     expect(acct.profit_target_points).toBe(650);
     expect(acct.is_classic_points_mode).toBe(true);
+    expect(acct.trades_per_day).toBe(3);
     expect(acct.starting_capital).toBe(100000);
     expect(acct.plan_account_size).toBe(200000);
     expect(acct.points_earned).toBe(0);
     expect(acct.points_remaining).toBe(650);
 
-    // Buy 16 qty @ 1200, Sell 16 qty @ 1250 => ₹800 profit => +8 pts
-    e2ePrices.RELIANCE = 1200;
+    // Trade 1: Buy 16 qty @ 25240, Sell 16 qty @ 25250 => strictly +10 pts (NOT 1.6 pts)
+    e2ePrices.RELIANCE = 25240;
     expect(
       (
         await apiCall("POST", "/me/orders", {
@@ -300,7 +366,7 @@ describe("Classic Challenge points E2E", () => {
         })
       ).status,
     ).toBe(200);
-    e2ePrices.RELIANCE = 1250;
+    e2ePrices.RELIANCE = 25250;
     expect(
       (
         await apiCall("POST", "/me/orders", {
@@ -322,11 +388,11 @@ describe("Classic Challenge points E2E", () => {
     const dashAcct = afterTrade1.data.accounts.find(
       (a: { id: string }) => a.id === acct.id,
     );
-    expect(dashAcct.points_earned).toBe(8);
-    expect(dashAcct.points_remaining).toBe(642);
+    expect(dashAcct.points_earned).toBe(10);
+    expect(dashAcct.points_remaining).toBe(640);
     expect(dashAcct.status).toBe("Active");
 
-    // Buy 100 qty @ 1000, Sell 100 qty @ 1642 => ₹64,200 profit => +642 pts (total 650 pts -> auto-pass!)
+    // Trade 2: Buy 1 qty @ 1000, Sell 1 qty @ 1300 => +300 raw pts (total 310)
     e2ePrices.RELIANCE = 1000;
     expect(
       (
@@ -336,13 +402,13 @@ describe("Classic Challenge points E2E", () => {
             account_id: acct.id,
             symbol: "RELIANCE",
             side: "BUY",
-            qty: 100,
+            qty: 1,
             type: "MARKET",
           },
         })
       ).status,
     ).toBe(200);
-    e2ePrices.RELIANCE = 1642;
+    e2ePrices.RELIANCE = 1300;
     expect(
       (
         await apiCall("POST", "/me/orders", {
@@ -351,7 +417,87 @@ describe("Classic Challenge points E2E", () => {
             account_id: acct.id,
             symbol: "RELIANCE",
             side: "SELL",
-            qty: 100,
+            qty: 1,
+            type: "MARKET",
+          },
+        })
+      ).status,
+    ).toBe(200);
+
+    // Trade 3: Buy 1 qty @ 1000, Sell 1 qty @ 1200 => +200 raw pts (total 510)
+    e2ePrices.RELIANCE = 1000;
+    expect(
+      (
+        await apiCall("POST", "/me/orders", {
+          token: traderToken,
+          body: {
+            account_id: acct.id,
+            symbol: "RELIANCE",
+            side: "BUY",
+            qty: 1,
+            type: "MARKET",
+          },
+        })
+      ).status,
+    ).toBe(200);
+    e2ePrices.RELIANCE = 1200;
+    expect(
+      (
+        await apiCall("POST", "/me/orders", {
+          token: traderToken,
+          body: {
+            account_id: acct.id,
+            symbol: "RELIANCE",
+            side: "SELL",
+            qty: 1,
+            type: "MARKET",
+          },
+        })
+      ).status,
+    ).toBe(200);
+
+    // Trade 4 on the SAME IST day must be blocked (3/3 trades used)
+    e2ePrices.RELIANCE = 1000;
+    const blocked4 = await apiCall("POST", "/me/orders", {
+      token: traderToken,
+      body: {
+        account_id: acct.id,
+        symbol: "RELIANCE",
+        side: "BUY",
+        qty: 1,
+        type: "MARKET",
+      },
+    });
+    expect(blocked4.status).toBe(400);
+    expect(String(blocked4.data?.detail || "")).toMatch(/3\/3 trades today/i);
+
+    // Advance to the next IST trading day -> daily counter resets cleanly
+    vi.setSystemTime(new Date("2026-11-17T06:00:00Z"));
+    e2ePrices.RELIANCE = 1000;
+    expect(
+      (
+        await apiCall("POST", "/me/orders", {
+          token: traderToken,
+          body: {
+            account_id: acct.id,
+            symbol: "RELIANCE",
+            side: "BUY",
+            qty: 1,
+            type: "MARKET",
+          },
+        })
+      ).status,
+    ).toBe(200);
+    e2ePrices.RELIANCE = 1140;
+    expect(
+      (
+        await apiCall("POST", "/me/orders", {
+          token: traderToken,
+          body: {
+            account_id: acct.id,
+            symbol: "RELIANCE",
+            side: "SELL",
+            qty: 1,
             type: "MARKET",
           },
         })

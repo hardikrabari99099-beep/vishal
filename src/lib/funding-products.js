@@ -12,6 +12,7 @@ export const PRODUCT_TYPES = {
 
 export const CHALLENGE_SIMULATED_CAPITAL = 100000;
 export const POINTS_DIVISOR = 100;
+export const MAX_CLASSIC_POINTS_TRADES_PER_DAY = 3;
 
 export const INSTANT_ACCOUNT_SIZES = [
   50000, 100000, 200000, 300000, 500000, 1000000,
@@ -966,32 +967,26 @@ export function productBadgeLabel(acct) {
 }
 
 /**
- * Computes points for a closed trade.
+ * Computes raw price points for a closed trade (independent of lot size, qty, or rupee P&L).
+ * Example: BUY at 25240, SELL at 25250 => +10 pts regardless of qty/amount.
  * @param {any} trade
  */
 export function computeTradePoints(trade) {
   if (!trade || typeof trade !== "object") return 0;
-  let pnl = Number(trade.pnl);
-  if (!Number.isFinite(pnl)) {
-    const entry = Number(trade.entry);
-    const exit = Number(trade.exit);
-    const qty = Math.abs(Number(trade.qty ?? 0));
-    if (
-      !Number.isFinite(entry) ||
-      !Number.isFinite(exit) ||
-      entry <= 0 ||
-      exit <= 0 ||
-      !Number.isFinite(qty) ||
-      qty <= 0
-    ) {
-      return 0;
-    }
-    const side = String(trade.side || "BUY").toUpperCase();
-    const diff =
-      side === "SELL" || side === "SHORT" ? entry - exit : exit - entry;
-    pnl = diff * qty;
+  const entry = Number(trade.entry);
+  const exit = Number(trade.exit);
+  if (
+    !Number.isFinite(entry) ||
+    !Number.isFinite(exit) ||
+    entry <= 0 ||
+    exit <= 0
+  ) {
+    return 0;
   }
-  const pts = +(pnl / POINTS_DIVISOR).toFixed(2);
+  const side = String(trade.side || "BUY").toUpperCase();
+  const diff =
+    side === "SELL" || side === "SHORT" ? entry - exit : exit - entry;
+  const pts = +diff.toFixed(2);
   return pts === 0 ? 0 : pts;
 }
 
@@ -1099,6 +1094,69 @@ export function computeAccountPointsStats(acct, trades) {
     remainingPoints,
     progressPct,
     targetReached,
+  };
+}
+
+/**
+ * Resolves the effective max trades per IST day for an account.
+ * Classic Points Challenge accounts are strictly capped at MAX_CLASSIC_POINTS_TRADES_PER_DAY (3).
+ * @param {any} acct
+ * @param {Record<string, any>} [evaluationRisk]
+ */
+export function resolveAccountMaxTradesPerDay(acct, evaluationRisk = {}) {
+  if (!acct || typeof acct !== "object") return 0;
+  if (resolveClassicTargetPoints(acct) > 0) {
+    const configured = Number(acct.trades_per_day);
+    if (Number.isFinite(configured) && configured > 0) {
+      return Math.min(
+        Math.round(configured),
+        MAX_CLASSIC_POINTS_TRADES_PER_DAY,
+      );
+    }
+    return MAX_CLASSIC_POINTS_TRADES_PER_DAY;
+  }
+  if (isClassicProduct(acct)) {
+    const val = Number(
+      acct.trades_per_day ?? evaluationRisk?.trades_per_day ?? 5,
+    );
+    return Number.isFinite(val) && val > 0 ? Math.round(val) : 5;
+  }
+  const val = Number(acct.trades_per_day ?? 0);
+  return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
+}
+
+/**
+ * Counts round-trip trades used on the given IST day (closed trades + open positions opened today + pending entry orders placed today).
+ * Closing an existing position never counts as an extra trade beyond its round-trip.
+ * @param {{ trades?: Array<Record<string, any>>; positions?: Array<Record<string, any>>; orders?: Array<Record<string, any>>; dayKey?: string; nowIso?: string }} [input]
+ */
+export function countTradesUsedOnDay({
+  trades = [],
+  positions = [],
+  orders = [],
+  dayKey,
+  nowIso,
+} = {}) {
+  const targetDay = dayKey || getIstDateKey(nowIso || new Date().toISOString());
+  const closedToday = (trades || []).filter(
+    (t) => getIstDateKey(t?.out || t?.created_at || t?.in) === targetDay,
+  ).length;
+  const openToday = (positions || []).filter(
+    (p) =>
+      Number(p?.qty || 0) !== 0 &&
+      getIstDateKey(p?.created_at || p?.updated_at) === targetDay,
+  ).length;
+  const pendingEntriesToday = (orders || []).filter(
+    (o) =>
+      String(o?.status || "") === "Pending" &&
+      getIstDateKey(o?.created_at || o?.date) === targetDay,
+  ).length;
+  return {
+    dayKey: targetDay,
+    closedToday,
+    openToday,
+    pendingEntriesToday,
+    totalUsed: closedToday + openToday + pendingEntriesToday,
   };
 }
 
@@ -1398,6 +1456,23 @@ export function computeAccountRiskSnapshot({
             n(acct.min_trading_days, n(evaluationRisk.min_trading_days, 10)),
           );
 
+  const maxTradesPerDay = resolveAccountMaxTradesPerDay(acct, evaluationRisk);
+  const dailyTradeUsage = countTradesUsedOnDay({
+    trades: tradeList,
+    positions: openPositions,
+    orders,
+    dayKey: todayKey,
+  });
+  const tradesTodayUsed = pointsStats.isPointsMode
+    ? dailyTradeUsage.totalUsed
+    : (orders || []).filter(
+        (o) =>
+          String(o?.status || "") !== "Cancelled" &&
+          getIstDateKey(o?.created_at || o?.date) === todayKey,
+      ).length;
+  const tradesTodayRemaining =
+    maxTradesPerDay > 0 ? Math.max(0, maxTradesPerDay - tradesTodayUsed) : null;
+
   return {
     product_type: productType,
     drawdown_mode: drawdownMode,
@@ -1432,6 +1507,10 @@ export function computeAccountRiskSnapshot({
     points_remaining: pointsStats.remainingPoints,
     points_progress_pct: pointsStats.progressPct,
     points_target_reached: pointsStats.targetReached,
+    max_trades_per_day: maxTradesPerDay,
+    trades_today_used: tradesTodayUsed,
+    trades_today_remaining: tradesTodayRemaining,
+    trades_closed_today: dailyTradeUsage.closedToday,
     min_trading_days: minTradingDays,
     trading_days: tradingDaysDone,
     profitable_days: profitableDaysDone,

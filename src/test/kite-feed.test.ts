@@ -95,4 +95,36 @@ describe("kite-feed adapter", () => {
     expect(updated?.close).toBe(25085.5);
     expect(updated?.high).toBe(25085.5);
   });
+
+  it("builds official Zerodha login URL and extracts request_token safely", async () => {
+    const { extractKiteRequestToken, getKiteLoginUrl } =
+      await import("../server/kite-feed");
+    const prevKey = process.env["KITE_API_KEY"];
+    const prevSecret = process.env["KITE_API_SECRET"];
+    const prevToken = process.env["KITE_ACCESS_TOKEN"];
+    process.env["KITE_API_KEY"] = "testkey123456";
+    process.env["KITE_API_SECRET"] = "testsecret123456";
+    delete process.env["KITE_ACCESS_TOKEN"];
+    try {
+      expect(getKiteLoginUrl()).toBe(
+        "https://kite.zerodha.com/connect/login?v=3&api_key=testkey123456",
+      );
+      expect(getKiteFeedStatus().needsDailyLogin).toBe(true);
+      expect(
+        extractKiteRequestToken(
+          "https://example.com/api/kite/callback?action=login&status=success&request_token=abcXYZ123456",
+        ),
+      ).toBe("abcXYZ123456");
+      expect(extractKiteRequestToken("abcXYZ123456")).toBe("abcXYZ123456");
+      expect(extractKiteRequestToken("bad")).toBeNull();
+      expect(extractKiteRequestToken("javascript:alert(1)")).toBeNull();
+    } finally {
+      if (prevKey === undefined) delete process.env["KITE_API_KEY"];
+      else process.env["KITE_API_KEY"] = prevKey;
+      if (prevSecret === undefined) delete process.env["KITE_API_SECRET"];
+      else process.env["KITE_API_SECRET"] = prevSecret;
+      if (prevToken === undefined) delete process.env["KITE_ACCESS_TOKEN"];
+      else process.env["KITE_ACCESS_TOKEN"] = prevToken;
+    }
+  });
 });

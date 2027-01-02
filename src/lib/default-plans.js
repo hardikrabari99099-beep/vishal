@@ -114,7 +114,7 @@ export const DEFAULT_PLANS = [
     max_loss_limit: 20,
     min_trading_days: 12,
     total_trading_days: 15,
-    trades_per_day: 4,
+    trades_per_day: 3,
     description:
       "Built for pros. Maximum capital, top profit share, full market access.",
     features: [

@@ -142,7 +142,32 @@ vi.mock("@/lib/useLiveMarket", () => ({
 }));
 
 vi.mock("@/components/CandleChart", () => ({
-  CandleChart: () => <div data-testid="mock-candle-chart" />,
+  CandleChart: ({
+    onQuickTrade,
+  }: {
+    onQuickTrade?: (side: string, price: number) => void;
+  }) => (
+    <div data-testid="mock-candle-chart">
+      {onQuickTrade && (
+        <>
+          <button
+            type="button"
+            data-testid="terminal-chart-sell-btn"
+            onClick={() => onQuickTrade("SELL", 24500)}
+          >
+            SELL
+          </button>
+          <button
+            type="button"
+            data-testid="terminal-chart-buy-btn"
+            onClick={() => onQuickTrade("BUY", 24500)}
+          >
+            BUY
+          </button>
+        </>
+      )}
+    </div>
+  ),
 }));
 
 vi.mock("@/components/BrandLogo", () => ({

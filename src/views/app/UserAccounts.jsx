@@ -205,9 +205,7 @@ export default function UserAccounts() {
     const maxLossRoom = snap.overall_loss_room;
     const minDays = snap.min_trading_days;
     const daysDone = snap.trading_days;
-    const tradesPerDayLimit = isClassic
-      ? Number(selectedAcct.trades_per_day ?? er.trades_per_day ?? 5)
-      : Number(selectedAcct.trades_per_day ?? 0);
+    const tradesPerDayLimit = Number(snap.max_trades_per_day ?? 0);
 
     // Trading stats
     const wins = trades.filter((t) => Number(t.pnl || 0) > 0);
@@ -257,6 +255,8 @@ export default function UserAccounts() {
       ? [
           ["Program", "Classic Challenge (Points)"],
           ["Point target", `${formatPoints(snap.profit_target_points)} pts`],
+          ["Point calculation", "Raw price diff (entry → exit, lot-independent)"],
+          ["Daily trade limit", `${snap.trades_today_used ?? 0} / ${tradesPerDayLimit || 3} trades today (IST)`],
           ["Points earned", `${formatPoints(snap.points_earned, { signed: true })} pts`],
           ["Points remaining", `${formatPoints(snap.points_remaining)} pts`],
           [

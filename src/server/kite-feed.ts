@@ -1,6 +1,7 @@
 // Server-only Zerodha Kite Connect market data adapter powered by the official
-// kiteconnect package (https://github.com/zerodha/kiteconnectjs).
-// Credentials stay exclusively in server-side process.env and are never sent to clients.
+// kiteconnect package. Credentials (KITE_API_KEY, KITE_API_SECRET, optional
+// KITE_ACCESS_TOKEN) stay exclusively in server-side process.env and are never
+// sent to clients.
 
 import type {
   MarketCandle,
@@ -71,6 +72,16 @@ type KiteTickRow = {
 
 type KiteConnectInstance = {
   setAccessToken: (accessToken: string) => void;
+  getLoginURL?: () => string;
+  generateSession: (
+    requestToken: string,
+    apiSecret: string,
+  ) => Promise<{
+    access_token?: string;
+    user_name?: string;
+    user_id?: string;
+    login_time?: string | Date;
+  }>;
   getQuote: (
     instruments: string | string[],
   ) => Promise<Record<string, KiteQuoteRow>>;
@@ -183,6 +194,12 @@ let tickerStarting = false;
 let authBlockedUntil = 0;
 let wsBlockedUntil = 0;
 let lastTickAt: string | null = null;
+let runtimeAccessToken = "";
+let runtimeUserMeta: {
+  userName: string | null;
+  userId: string | null;
+  loginTime: string | null;
+} = { userName: null, userId: null, loginTime: null };
 
 for (const [sym, meta] of Object.entries(STATIC_KITE_INDICES)) {
   symbolToToken.set(sym, meta.token);
@@ -193,8 +210,14 @@ function getApiKey(): string {
   return String(process.env["KITE_API_KEY"] || "").trim();
 }
 
+function getApiSecret(): string {
+  return String(process.env["KITE_API_SECRET"] || "").trim();
+}
+
 function getAccessToken(): string {
-  return String(process.env["KITE_ACCESS_TOKEN"] || "").trim();
+  return (
+    runtimeAccessToken || String(process.env["KITE_ACCESS_TOKEN"] || "").trim()
+  );
 }
 
 function getCredKey(): string {
@@ -202,6 +225,14 @@ function getCredKey(): string {
   const accessToken = getAccessToken();
   if (!apiKey || !accessToken) return "";
   return `${apiKey}:${accessToken}`;
+}
+
+export function hasKiteApiKey(): boolean {
+  return getApiKey().length >= 6;
+}
+
+export function hasKiteApiSecret(): boolean {
+  return getApiSecret().length >= 6;
 }
 
 export function isKiteConfigured(): boolean {
@@ -215,16 +246,142 @@ export function isKiteConfigured(): boolean {
   return Date.now() >= authBlockedUntil;
 }
 
+export function getKiteLoginUrl(): string | null {
+  const apiKey = getApiKey();
+  if (apiKey.length < 6) return null;
+  return `https://kite.zerodha.com/connect/login?v=3&api_key=${encodeURIComponent(apiKey)}`;
+}
+
+export function extractKiteRequestToken(input: string): string | null {
+  const raw = String(input || "").trim();
+  if (!raw) return null;
+  let token = raw;
+  if (raw.includes("://") || raw.includes("request_token=")) {
+    try {
+      const normalized = raw.includes("://")
+        ? raw
+        : `https://placeholder.local/?${raw.replace(/^\?/, "")}`;
+      const parsed = new URL(normalized);
+      token = parsed.searchParams.get("request_token") || "";
+    } catch {
+      const m = raw.match(/[?&]request_token=([A-Za-z0-9._-]{8,128})/);
+      token = m?.[1] || "";
+    }
+  }
+  token = token.trim();
+  return /^[A-Za-z0-9._-]{8,128}$/.test(token) ? token : null;
+}
+
+export function clearRuntimeKiteAccessToken(): void {
+  runtimeAccessToken = "";
+  runtimeUserMeta = { userName: null, userId: null, loginTime: null };
+  kcInstance = null;
+  kcCredKey = "";
+  tickerConnected = false;
+  subscribedTokens.clear();
+  pendingTokens.clear();
+  if (tickerInstance) {
+    try {
+      tickerInstance.disconnect();
+    } catch {
+      // ignore disconnect error
+    }
+    tickerInstance = null;
+    tickerCredKey = "";
+  }
+}
+
+export async function exchangeKiteRequestToken(input: string): Promise<{
+  ok: boolean;
+  userName?: string | null;
+  userId?: string | null;
+  loginTime?: string | null;
+  error?: string;
+}> {
+  const apiKey = getApiKey();
+  const apiSecret = getApiSecret();
+  if (apiKey.length < 6 || apiSecret.length < 6) {
+    return {
+      ok: false,
+      error: "KITE_API_KEY and KITE_API_SECRET must be set in server secrets.",
+    };
+  }
+  const requestToken = extractKiteRequestToken(input);
+  if (!requestToken) {
+    return {
+      ok: false,
+      error:
+        "Invalid request_token. Paste the request_token or full redirect URL from Zerodha login.",
+    };
+  }
+  const sdk = await loadSdk();
+  if (!sdk) {
+    return {
+      ok: false,
+      error: "Official kiteconnect SDK is unavailable on this server.",
+    };
+  }
+  try {
+    const client = new sdk.KiteConnect({ api_key: apiKey });
+    const session = await client.generateSession(requestToken, apiSecret);
+    const accessToken = String(session?.access_token || "").trim();
+    if (!accessToken || accessToken.length < 10) {
+      return {
+        ok: false,
+        error: "Zerodha did not return a valid access token.",
+      };
+    }
+    runtimeAccessToken = accessToken;
+    runtimeUserMeta = {
+      userName: session?.user_name ? String(session.user_name) : null,
+      userId: session?.user_id ? String(session.user_id) : null,
+      loginTime: session?.login_time
+        ? String(session.login_time)
+        : new Date().toISOString(),
+    };
+    client.setAccessToken(accessToken);
+    kcInstance = client;
+    kcCredKey = `${apiKey}:${accessToken}`;
+    authBlockedUntil = 0;
+    wsBlockedUntil = 0;
+    void ensureKiteTicker(
+      Object.values(STATIC_KITE_INDICES).map((m) => m.token),
+    );
+    return { ok: true, ...runtimeUserMeta };
+  } catch (err) {
+    const msg =
+      err && typeof err === "object" && "message" in err
+        ? String((err as { message?: unknown }).message || "")
+        : "";
+    return {
+      ok: false,
+      error:
+        msg ||
+        "Zerodha session exchange failed. Check KITE_API_KEY, KITE_API_SECRET, and request_token.",
+    };
+  }
+}
+
 export function getKiteFeedStatus() {
-  const hasCreds = getApiKey().length >= 6 && getAccessToken().length >= 10;
-  const authHealthy = hasCreds && Date.now() >= authBlockedUntil;
+  const hasApiKey = hasKiteApiKey();
+  const hasApiSecret = hasKiteApiSecret();
+  const hasAccessToken = getAccessToken().length >= 10;
+  const authHealthy =
+    hasApiKey && hasAccessToken && Date.now() >= authBlockedUntil;
   return {
     provider: authHealthy ? "Kite" : null,
-    configured: hasCreds,
+    configured: hasApiKey && (hasApiSecret || hasAccessToken),
+    hasApiKey,
+    hasApiSecret,
+    hasAccessToken,
     authHealthy,
+    needsDailyLogin: hasApiKey && hasApiSecret && !authHealthy,
     connected: tickerConnected,
     subscribedCount: subscribedTokens.size,
     lastTickAt,
+    userName: authHealthy ? runtimeUserMeta.userName : null,
+    userId: authHealthy ? runtimeUserMeta.userId : null,
+    loginTime: authHealthy ? runtimeUserMeta.loginTime : null,
   };
 }
 

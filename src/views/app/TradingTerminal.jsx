@@ -43,6 +43,7 @@ import {
   PRODUCT_TYPES,
   computeAccountRiskSnapshot,
   formatPoints,
+  getIstDateKey,
   isClassicProduct,
   productBadgeLabel,
 } from "../../lib/funding-products";
@@ -51,6 +52,9 @@ import BrandLogo from "../../components/BrandLogo";
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
+  Briefcase,
+  Camera,
   CandlestickChart,
   Check,
   CheckCircle2,
@@ -65,6 +69,7 @@ import {
   Layers,
   LayoutDashboard,
   LifeBuoy,
+  List,
   Lock,
   LogOut,
   Maximize2,
@@ -73,15 +78,23 @@ import {
   Monitor,
   Moon,
   Pencil,
+  Plus,
   Radio,
+  Redo2,
   RefreshCw,
+  Rewind,
+  Save,
   Search,
   ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
   Square,
   Star,
   StickyNote,
   Sun,
+  Trash2,
   TrendingUp,
+  Undo2,
   Wallet,
   X,
   Zap,
@@ -306,6 +319,101 @@ function TerminalStatusPill({ status }) {
   return <span className={`status-pill is-${tone}`}>{status}</span>;
 }
 
+const ALERTS_STORAGE_KEY = "indifunded.price_alerts.v1";
+
+function getWatchMonogram(sym) {
+  const s = String(sym || "").toUpperCase();
+  if (s === "NIFTY" || s === "NIFTY50") return { txt: "50", bg: "#2962FF" };
+  if (s.startsWith("BANKNIFTY")) return { txt: "BN", bg: "#089981" };
+  if (s.startsWith("FINNIFTY")) return { txt: "FN", bg: "#7E57C2" };
+  if (s.startsWith("SENSEX")) return { txt: "30", bg: "#F23645" };
+  if (s.startsWith("MIDCPNIFTY")) return { txt: "MC", bg: "#00ACC1" };
+  if (s.startsWith("BANKEX")) return { txt: "BX", bg: "#FB8C00" };
+  if (s.startsWith("NIFTY")) return { txt: "NF", bg: "#2962FF" };
+  if (s === "INDIAVIX") return { txt: "VX", bg: "#2E7D32" };
+  if (s.includes("RELIANCE")) return { txt: "RL", bg: "#1E88E5" };
+  if (s.includes("TCS")) return { txt: "TC", bg: "#5E35B1" };
+  if (s.includes("HDFC")) return { txt: "HD", bg: "#D32F2F" };
+  if (s.includes("INFY")) return { txt: "IN", bg: "#0288D1" };
+  if (s.includes("ICICI")) return { txt: "IC", bg: "#E65100" };
+  if (s.includes("SBIN")) return { txt: "SB", bg: "#1565C0" };
+  const hash = s.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const colors = ["#2962FF", "#089981", "#7E57C2", "#00ACC1", "#F23645", "#FB8C00"];
+  return { txt: s.slice(0, 2) || "IF", bg: colors[hash % colors.length] };
+}
+
+const SuperchartsWatchRow = memo(function SuperchartsWatchRow({
+  q,
+  active,
+  flash,
+  isStarred,
+  isLight,
+  onSelect,
+  onToggleStar,
+}) {
+  const up = Number(q.changePct || 0) >= 0;
+  const mono = getWatchMonogram(q.symbol);
+  const txtMain = isLight ? "text-[#131722]" : "text-[#D1D4DC]";
+  const txtMuted = isLight ? "text-[#787B86]" : "text-[#787B86]";
+  const rowActive = isLight ? "bg-[#F0F3FA]" : "bg-[#2A2E39]";
+  const rowHover = isLight ? "hover:bg-[#F8F9FD]" : "hover:bg-[#1E222D]";
+  const chgColor = up ? "text-[#089981]" : "text-[#F23645]";
+  const chgVal = Number(q.change || 0);
+
+  return (
+    <div
+      className={`group flex items-center gap-1 px-2.5 py-1.5 text-[11.5px] tabular-nums transition-colors duration-100 cursor-pointer ${
+        active ? rowActive : rowHover
+      } ${flash ? `tick-${flash}` : ""}`}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleStar(q.symbol);
+        }}
+        aria-label={`Star ${q.symbol}`}
+        className={`shrink-0 p-0.5 rounded transition-opacity cursor-pointer ${
+          isStarred
+            ? "text-amber-400 opacity-100"
+            : "text-[#787B86] opacity-0 group-hover:opacity-75 hover:!opacity-100"
+        }`}
+      >
+        <Star size={10} fill={isStarred ? "currentColor" : "none"} />
+      </button>
+      <button
+        type="button"
+        onClick={() => onSelect(q.symbol)}
+        data-testid={`watch-${q.symbol}`}
+        className="flex-1 min-w-0 grid grid-cols-[minmax(0,1.25fr)_66px_54px_52px] items-center gap-1 text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[8.5px] font-bold text-white shrink-0"
+            style={{ background: mono.bg }}
+          >
+            {mono.txt}
+          </span>
+          <span className={`font-semibold truncate text-[11px] ${txtMain}`}>
+            {q.symbol}
+          </span>
+        </div>
+        <span className={`font-mono font-medium text-right text-[11px] ${txtMain}`}>
+          {formatPrice(q.ltp)}
+        </span>
+        <span className={`font-mono text-right text-[10.5px] ${chgColor}`}>
+          {chgVal >= 0 ? "+" : ""}
+          {formatPrice(chgVal, Math.abs(chgVal) < 10 ? 2 : 1)}
+        </span>
+        <span className={`font-mono text-right text-[10.5px] ${chgColor}`}>
+          {up ? "+" : ""}
+          {Number(q.changePct || 0).toFixed(2)}%
+        </span>
+      </button>
+    </div>
+  );
+});
+
 export function TradingTerminal({ embedded = false } = {}) {
   const isDesktop = useIsDesktopLg();
   const [searchParams] = useSearchParams();
@@ -401,6 +509,60 @@ export function TradingTerminal({ embedded = false } = {}) {
       /* ignore */
     }
   }, []);
+
+  // Supercharts workspace controls & imperative chart/drawing refs
+  const chartApiRef = useRef(null);
+  const drawingApiRef = useRef(null);
+  const [drawingMeta, setDrawingMeta] = useState({
+    canUndo: false,
+    canRedo: false,
+    count: 0,
+    hidden: false,
+    lockedAll: false,
+    activeTool: "cursor",
+  });
+  const [rightRailTab, setRightRailTab] = useState("watchlist"); // watchlist | chain | positions | orders | account | alerts
+  const [watchGroupsOpen, setWatchGroupsOpen] = useState({
+    indices: true,
+    fo: true,
+    stocks: true,
+  });
+  const [watchFiltersOpen, setWatchFiltersOpen] = useState(false);
+  const [symbolPopoverOpen, setSymbolPopoverOpen] = useState(false);
+  const [replayActive, setReplayActive] = useState(false);
+  const [replayIndex, setReplayIndex] = useState(null);
+  const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
+  const [alertPriceInput, setAlertPriceInput] = useState("");
+  const [alertCondInput, setAlertCondInput] = useState("above");
+  const [priceAlerts, setPriceAlerts] = useState([]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(
+        window.localStorage.getItem(ALERTS_STORAGE_KEY) || "[]",
+      );
+      if (Array.isArray(saved)) setPriceAlerts(saved);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        ALERTS_STORAGE_KEY,
+        JSON.stringify(priceAlerts.slice(0, 50)),
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [priceAlerts]);
+
+  // Reset replay when switching symbol or timeframe
+  useEffect(() => {
+    setReplayActive(false);
+    setReplayIndex(null);
+  }, [sym, tf]);
 
   // Order ticket state
   const [ticketOpen, setTicketOpen] = useState(false);
@@ -741,6 +903,40 @@ export function TradingTerminal({ embedded = false } = {}) {
     });
   }, [quotes, watchFilter, futWatchSegment, exchangeFilter, starredSymbols]);
 
+  // Evaluate active price alerts against live quoteMap
+  useEffect(() => {
+    if (!priceAlerts.length || !quoteMap) return;
+    let changed = false;
+    const next = priceAlerts.map((al) => {
+      if (al.triggered) return al;
+      const q = quoteMap[al.symbol];
+      const ltp = Number(q?.ltp || 0);
+      if (!ltp) return al;
+      const hit =
+        al.condition === "above" ? ltp >= al.price : ltp <= al.price;
+      if (!hit) return al;
+      changed = true;
+      toast.success(
+        `Price Alert: ${al.symbol} crossed ${al.condition} ${formatPrice(al.price)} (LTP ${formatPrice(ltp)})`,
+      );
+      return { ...al, triggered: true, triggeredAt: Date.now() };
+    });
+    if (changed) setPriceAlerts(next);
+  }, [quoteMap, priceAlerts]);
+
+  // Grouped watchlist for Supercharts sidebar
+  const scGroupedQuotes = useMemo(() => {
+    const indices = [];
+    const fo = [];
+    const stocks = [];
+    for (const q of filteredWatchQuotes) {
+      if (q.kind === "INDEX") indices.push(q);
+      else if (q.kind === "FUTURE" || q.kind === "OPTION") fo.push(q);
+      else stocks.push(q);
+    }
+    return { indices, fo, stocks };
+  }, [filteredWatchQuotes]);
+
   const ordersToShow = authenticated ? liveOrders : [];
   const pendingOrders = useMemo(
     () => ordersToShow.filter((o) => o.status === "Pending"),
@@ -792,17 +988,11 @@ export function TradingTerminal({ embedded = false } = {}) {
   const targetPct = riskSnap.profit_target_pct;
   const dailyLossPct = riskSnap.daily_loss_limit_pct;
   const maxLossPct = riskSnap.max_loss_limit_pct;
-  const maxTradesPerDay = isClassicProduct(activeAccount)
-    ? Number(
-        activeAccount?.trades_per_day ?? evaluationRisk.trades_per_day ?? 5,
-      )
-    : Number(activeAccount?.trades_per_day ?? 0);
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayTradesCount = ordersToShow.filter((o) =>
-    String(o.created_at || "").startsWith(todayStr),
-  ).length;
+  const maxTradesPerDay = Number(riskSnap.max_trades_per_day ?? 0);
+  const todayStr = riskSnap.today_key || getIstDateKey();
+  const todayTradesCount = Number(riskSnap.trades_today_used ?? 0);
   const todayRealized = tradesToShow
-    .filter((t) => String(t.created_at || t.out || "").startsWith(todayStr))
+    .filter((t) => getIstDateKey(t.out || t.created_at || t.in) === todayStr)
     .reduce((s, t) => s + Number(t.pnl || 0), 0);
 
   const targetAmt = Math.round(riskSnap.profit_target_amt);
@@ -2846,9 +3036,430 @@ export function TradingTerminal({ embedded = false } = {}) {
     }
   };
 
+  const handleCreateAlert = (e) => {
+    e?.preventDefault();
+    const target = Number(alertPriceInput);
+    if (!Number.isFinite(target) || target <= 0) {
+      toast.error("Enter a valid target price.");
+      return;
+    }
+    setPriceAlerts((prev) => [
+      {
+        id: `al_${Date.now()}`,
+        symbol: sym,
+        condition: alertCondInput,
+        price: target,
+        triggered: false,
+        createdAt: Date.now(),
+      },
+      ...prev,
+    ]);
+    setAlertPriceInput("");
+    setAlertPopoverOpen(false);
+    toast.success(`Alert set: ${sym} ${alertCondInput} ${formatPrice(target)}`);
+  };
+
+  const handleSaveWorkspace = () => {
+    try {
+      window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, chartLayout);
+      window.localStorage.setItem(
+        WATCHLIST_STORAGE_KEY,
+        JSON.stringify(starredSymbols),
+      );
+      toast.success("Workspace layout & watchlist saved");
+    } catch {
+      toast.error("Could not save workspace locally");
+    }
+  };
+
+  const handleTakeSnapshot = () => {
+    const dataUrl = chartApiRef.current?.takeScreenshot?.();
+    if (!dataUrl) {
+      toast.info("Chart snapshot is ready once candles load.");
+      return;
+    }
+    try {
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `indifunded-${sym}-${tf}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast.success(`Snapshot saved: ${sym} ${tf}`);
+    } catch {
+      toast.error("Could not export chart snapshot");
+    }
+  };
+
+  const isLightMode = resolvedTheme === "light";
+  const isSuperchartsView =
+    !embedded &&
+    isDesktop &&
+    activeTab === "Trade" &&
+    chartLayout === "1" &&
+    !lightningMode &&
+    !fullscreenChart;
+
+  const scSurface = isLightMode
+    ? "bg-white border-[#E0E3EB] text-[#131722]"
+    : "bg-[#131722] border-[#2A2E39] text-[#D1D4DC]";
+  const scMuted = isLightMode ? "text-[#5D606B]" : "text-[#787B86]";
+  const scHover = isLightMode
+    ? "hover:bg-[#F0F3FA] text-[#5D606B] hover:text-[#131722]"
+    : "hover:bg-[#2A2E39] text-[#9AA5B4] hover:text-white";
+  const scDivider = isLightMode ? "bg-[#E0E3EB]" : "bg-[#2A2E39]";
+
+  const activeMono = getWatchMonogram(sym);
+  const activeDetailPrice = Number(chartLtp || activeQuote?.ltp || 0);
+  const activeDetailFormatted = activeDetailPrice
+    ? formatPrice(activeDetailPrice)
+    : "—";
+  const activeDetailParts = activeDetailFormatted.includes(".")
+    ? [
+        activeDetailFormatted.slice(0, activeDetailFormatted.lastIndexOf(".") - 2),
+        activeDetailFormatted.slice(activeDetailFormatted.lastIndexOf(".") - 2),
+      ]
+    : [activeDetailFormatted, ""];
+  const activeDetailUp = chgPct >= 0;
+  const activeAlertsCount = priceAlerts.filter((a) => !a.triggered).length;
+
   return (
-    <div className="term-shell pb-20 lg:pb-0">
-      {/* Terminal Top Navigation Bar (Responsive Desktop + Mobile) */}
+    <div
+      className={
+        isSuperchartsView
+          ? `h-screen overflow-hidden flex flex-col ${
+              isLightMode ? "bg-white text-[#131722]" : "bg-[#131722] text-[#D1D4DC]"
+            }`
+          : "term-shell pb-20 lg:pb-0"
+      }
+    >
+      {/* Supercharts Single-Row Top Toolbar (Desktop Standard Trade View) */}
+      {isSuperchartsView ? (
+        <header
+          className={`h-11 px-2.5 border-b flex items-center justify-between gap-2 shrink-0 z-30 ${scSurface}`}
+        >
+          {/* Left Toolbar Cluster */}
+          <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
+            <Link
+              to="/app"
+              className="shrink-0 mr-1"
+              title="Back to Dashboard"
+              aria-label="Back to Dashboard"
+            >
+              <BrandLogo size="sm" showText={false} />
+            </Link>
+
+            {/* Symbol Selector Pill */}
+            <button
+              type="button"
+              onClick={() => {
+                if (searchLocked) {
+                  promptSearchUnlock();
+                  return;
+                }
+                setSymbolPopoverOpen((v) => !v);
+                setRightRailTab("watchlist");
+                setTimeout(() => searchInputRef.current?.focus(), 40);
+              }}
+              title={searchLocked ? "Purchase a challenge to unlock" : "Switch symbol"}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-bold tracking-tight cursor-pointer shrink-0 transition-colors ${
+                isLightMode
+                  ? "bg-[#F0F3FA] hover:bg-[#E0E3EB] text-[#131722]"
+                  : "bg-[#1E222D] hover:bg-[#2A2E39] text-white"
+              }`}
+            >
+              <Search size={13} className={scMuted} />
+              <span>{sym}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (searchLocked) {
+                  promptSearchUnlock();
+                  return;
+                }
+                setRightRailTab("watchlist");
+                setSymbolPopoverOpen(true);
+                setTimeout(() => searchInputRef.current?.focus(), 40);
+              }}
+              title="Compare / add symbol"
+              aria-label="Search symbols"
+              className={`w-7 h-7 rounded-md grid place-items-center cursor-pointer shrink-0 ${scHover}`}
+            >
+              {searchLocked ? <Lock size={13} /> : <Plus size={15} />}
+            </button>
+
+            <div className={`h-5 w-px mx-1 shrink-0 ${scDivider}`} />
+
+            {/* Timeframes */}
+            <div className="flex items-center gap-0.5 shrink-0" role="tablist" aria-label="Timeframe">
+              {TIMEFRAMES.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={tf === t}
+                  onClick={() => setTf(t)}
+                  className={`px-2 py-1 rounded text-[11.5px] font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                    tf === t
+                      ? isLightMode
+                        ? "bg-[#F0F3FA] text-[#2962FF] font-semibold"
+                        : "bg-[#2A2E39] text-[#5B8EFF] font-semibold"
+                      : scHover
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+
+            <div className={`h-5 w-px mx-1 shrink-0 ${scDivider}`} />
+
+            {/* Chart Style Toggle */}
+            <button
+              type="button"
+              onClick={() =>
+                setChartMode((m) => (m === "candle" ? "area" : "candle"))
+              }
+              title={`Chart style: ${chartMode === "candle" ? "Candles (click for Area)" : "Area (click for Candles)"}`}
+              aria-label="Toggle chart style"
+              className={`w-7 h-7 rounded-md grid place-items-center cursor-pointer shrink-0 ${
+                chartMode === "area" ? "bg-[#2962FF]/12 text-[#2962FF]" : scHover
+              }`}
+            >
+              {chartMode === "candle" ? (
+                <CandlestickChart size={15} />
+              ) : (
+                <TrendingUp size={15} />
+              )}
+            </button>
+
+            {/* Indicators */}
+            <button
+              type="button"
+              onClick={() => chartApiRef.current?.toggleIndicators?.()}
+              data-testid="chart-indicators-btn"
+              title="Indicators & Studies"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-medium cursor-pointer shrink-0 whitespace-nowrap ${scHover}`}
+            >
+              <SlidersHorizontal size={14} />
+              <span>Indicators</span>
+            </button>
+
+            {/* Price Alert */}
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setAlertPriceInput(
+                    activeDetailPrice ? String(activeDetailPrice) : "",
+                  );
+                  setAlertPopoverOpen((v) => !v);
+                }}
+                title="Create price alert"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                  activeAlertsCount > 0 ? "text-[#2962FF] bg-[#2962FF]/10" : scHover
+                }`}
+              >
+                <Bell size={14} />
+                <span>Alert</span>
+              </button>
+              {alertPopoverOpen && (
+                <form
+                  onSubmit={handleCreateAlert}
+                  className={`fixed top-12 left-72 z-50 w-64 rounded-lg border p-3 shadow-xl space-y-2.5 ${scSurface}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">Alert on {sym}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAlertPopoverOpen(false)}
+                      className="opacity-60 hover:opacity-100 cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                  <select
+                    value={alertCondInput}
+                    onChange={(e) => setAlertCondInput(e.target.value)}
+                    className={`w-full rounded border px-2 py-1.5 text-xs ${scSurface}`}
+                  >
+                    <option value="above">Crosses above</option>
+                    <option value="below">Crosses below</option>
+                  </select>
+                  <input
+                    type="number"
+                    step="0.05"
+                    value={alertPriceInput}
+                    onChange={(e) => setAlertPriceInput(e.target.value)}
+                    placeholder="Target price"
+                    className={`w-full rounded border px-2 py-1.5 text-xs font-mono ${scSurface}`}
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-md py-1.5 text-xs font-semibold bg-[#2962FF] text-white hover:brightness-110 cursor-pointer"
+                  >
+                    Create Alert
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {/* Bar Replay */}
+            <button
+              type="button"
+              onClick={() => {
+                setReplayActive((v) => {
+                  const next = !v;
+                  if (next) setReplayIndex(null);
+                  return next;
+                });
+              }}
+              title="Toggle bar replay"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-medium cursor-pointer shrink-0 whitespace-nowrap ${
+                replayActive ? "bg-[#2962FF]/12 text-[#2962FF]" : scHover
+              }`}
+            >
+              <Rewind size={14} />
+              <span>Replay</span>
+            </button>
+
+            <div className={`h-5 w-px mx-1 shrink-0 ${scDivider}`} />
+
+            {/* Undo / Redo drawings */}
+            <button
+              type="button"
+              onClick={() => drawingApiRef.current?.undo?.()}
+              disabled={!drawingMeta.canUndo}
+              title="Undo drawing (Ctrl+Z)"
+              aria-label="Undo drawing"
+              className={`w-7 h-7 rounded-md grid place-items-center cursor-pointer disabled:opacity-30 shrink-0 ${scHover}`}
+            >
+              <Undo2 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => drawingApiRef.current?.redo?.()}
+              disabled={!drawingMeta.canRedo}
+              title="Redo drawing (Ctrl+Y)"
+              aria-label="Redo drawing"
+              className={`w-7 h-7 rounded-md grid place-items-center cursor-pointer disabled:opacity-30 shrink-0 ${scHover}`}
+            >
+              <Redo2 size={14} />
+            </button>
+          </div>
+
+          {/* Right Toolbar Cluster */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Layout Switcher */}
+            <div
+              className={`inline-flex items-center rounded-md border p-0.5 ${
+                isLightMode ? "border-[#E0E3EB] bg-[#F8F9FD]" : "border-[#2A2E39] bg-[#1E222D]"
+              }`}
+              role="group"
+              aria-label="Chart split layout"
+              data-testid="chart-layout-switcher"
+            >
+              {[
+                ["1", "Single chart", Square],
+                ["2", "Dual split", Columns2],
+                ["3", "3-Screen: Index · CE · PE", Columns3],
+              ].map(([val, title, Icon]) => (
+                <button
+                  key={val}
+                  type="button"
+                  title={title}
+                  aria-label={title}
+                  aria-pressed={chartLayout === val}
+                  data-testid={`chart-layout-${val}`}
+                  onClick={() => applyChartLayout(val)}
+                  className={`px-1.5 py-0.5 rounded text-[10.5px] font-mono inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    chartLayout === val
+                      ? isLightMode
+                        ? "bg-white text-[#131722] shadow-sm font-semibold"
+                        : "bg-[#2A2E39] text-white font-semibold"
+                      : scMuted
+                  }`}
+                >
+                  <Icon size={12} />
+                  {val === "3" ? <span>3</span> : null}
+                </button>
+              ))}
+            </div>
+
+            {authenticated && activeAccount && (
+              <select
+                id="acct-select"
+                value={activeAccount.id}
+                onChange={(e) => selectAccount(e.target.value)}
+                className={`h-7 rounded-md border px-2 text-[11px] font-mono max-w-[150px] ${scSurface}`}
+                data-testid="terminal-account-select"
+              >
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.account_number || a.id} · {inr(a.balance)}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSaveWorkspace}
+              title="Save workspace layout"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-medium cursor-pointer ${scHover}`}
+            >
+              <Save size={14} />
+              <span className="hidden xl:inline">Save</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTakeSnapshot}
+              title="Download PNG snapshot"
+              aria-label="Take chart snapshot"
+              className={`w-7 h-7 rounded-md grid place-items-center cursor-pointer ${scHover}`}
+            >
+              <Camera size={15} />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="Toggle Light / Dark theme"
+              aria-label="Toggle theme"
+              className={`w-7 h-7 rounded-md grid place-items-center cursor-pointer ${scHover}`}
+            >
+              {resolvedTheme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openOptionOrSpotTicket(sym, "BUY", chartLtp)}
+              className={`px-3 py-1 rounded-full text-[12px] font-semibold border cursor-pointer transition-colors ${
+                isLightMode
+                  ? "border-[#E0E3EB] bg-white text-[#131722] hover:bg-[#F0F3FA]"
+                  : "border-[#2A2E39] bg-[#1E222D] text-white hover:bg-[#2A2E39]"
+              }`}
+            >
+              Trade
+            </button>
+
+            <Link
+              to="/app"
+              className={`px-3 py-1 rounded-full text-[12px] font-semibold transition-opacity hover:opacity-90 ${
+                isLightMode
+                  ? "bg-[#131722] text-white"
+                  : "bg-white text-[#131722]"
+              }`}
+            >
+              Dashboard
+            </Link>
+          </div>
+        </header>
+      ) : (
+      /* Terminal Top Navigation Bar (Responsive Desktop + Mobile) */
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg-1)] px-3 sm:px-5 h-13 flex items-center justify-between gap-2 sm:gap-3">
         {/* Desktop Header Left */}
         <div className="hidden lg:flex items-center gap-5 min-w-0">
@@ -3133,8 +3744,811 @@ export function TradingTerminal({ embedded = false } = {}) {
           </button>
         </div>
       </header>
+      )}
 
       {/* Main Workspace */}
+      {isSuperchartsView ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Compact single-line status strip only when needed */}
+          {authenticated && activeAccount && isAccountFailed && (
+            <div
+              className="px-3 py-1 border-b border-[#F23645]/30 bg-[#F23645]/10 text-[11px] flex items-center justify-between gap-2 shrink-0"
+              data-testid="terminal-failed-banner"
+            >
+              <span className="truncate">
+                <strong className="text-[#F23645]">Account Failed:</strong>{" "}
+                {activeAccount.breach_reason || "Automated risk breach detected."}
+              </span>
+              <Link
+                to={`/app/accounts?account=${encodeURIComponent(activeAccount.id)}`}
+                className="text-[#F23645] font-medium hover:underline shrink-0"
+              >
+                Details →
+              </Link>
+            </div>
+          )}
+          {authenticated && activeAccount && isAccountPassed && (
+            <div
+              className="px-3 py-1 border-b border-[#089981]/30 bg-[#089981]/10 text-[11px] flex items-center justify-between gap-2 shrink-0"
+              data-testid="terminal-passed-banner"
+            >
+              <span className="truncate">
+                <strong className="text-[#089981]">Challenge Passed:</strong>{" "}
+                Eligible for funded account.
+              </span>
+              {activeAccount.linked_funded_account_id && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    selectAccount(activeAccount.linked_funded_account_id)
+                  }
+                  className="text-[#089981] font-semibold hover:underline shrink-0 cursor-pointer"
+                >
+                  Switch to Funded →
+                </button>
+              )}
+            </div>
+          )}
+          {(!authenticated ||
+            (!hasActiveAccount && !accounts.length) ||
+            !activeAccount) && (
+            <div
+              className="px-3 py-1 border-b border-[#2962FF]/20 bg-[#2962FF]/6 text-[11px] flex items-center justify-between gap-2 shrink-0"
+              data-testid="terminal-unfunded-banner"
+            >
+              <span className="truncate flex items-center gap-1.5">
+                <Lock size={11} className="text-[#2962FF] shrink-0" />
+                Live charts unlocked · Purchase a challenge to enable order execution.
+              </span>
+              <Link
+                to="/challenges"
+                className="text-[#2962FF] font-semibold hover:underline shrink-0"
+              >
+                Plans →
+              </Link>
+            </div>
+          )}
+
+          {/* Edge-to-edge Supercharts Flex Row: Chart + Right Sidebar + Utility Rail */}
+          <div className="flex-1 min-h-0 flex overflow-hidden relative">
+            {/* Symbol Quick-Search Popover (when clicked from top bar) */}
+            {symbolPopoverOpen && !searchLocked && (
+              <div
+                className={`absolute top-2 left-14 z-50 w-80 rounded-lg border p-2.5 shadow-2xl ${scSurface}`}
+              >
+                <div className="flex items-center gap-1.5 mb-2">
+                  <div className="relative flex-1">
+                    <Search
+                      size={13}
+                      className={`absolute left-2.5 top-1/2 -translate-y-1/2 ${scMuted}`}
+                    />
+                    <input
+                      autoFocus
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search NIFTY, BANKNIFTY, CE/PE…"
+                      className={`w-full rounded-md border pl-8 pr-7 py-1.5 text-xs focus:outline-none focus:border-[#2962FF] ${scSurface}`}
+                      data-testid="terminal-search-input"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100 cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSymbolPopoverOpen(false)}
+                    className={`p-1.5 rounded ${scHover} cursor-pointer`}
+                    aria-label="Close symbol search"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+                <div className="max-h-64 overflow-y-auto divide-y divide-current/5">
+                  {(searchQuery.trim() ? searchResults : filteredWatchQuotes.slice(0, 14)).map(
+                    (item) => (
+                      <button
+                        key={item.providerSymbol || item.symbol}
+                        type="button"
+                        onClick={() => {
+                          if (item.providerSymbol) pickSearchInstrument(item);
+                          else selectIndexOrInstrument(item.symbol);
+                          setSymbolPopoverOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2 py-1.5 text-left text-xs cursor-pointer ${scHover}`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-5 w-5 rounded-full text-[8.5px] font-bold text-white grid place-items-center shrink-0"
+                            style={{ background: getWatchMonogram(item.symbol).bg }}
+                          >
+                            {getWatchMonogram(item.symbol).txt}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">{item.symbol}</div>
+                            <div className={`text-[10px] truncate ${scMuted}`}>
+                              {item.name}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono opacity-60 shrink-0">
+                          {item.exchange || item.kind}
+                        </span>
+                      </button>
+                    ),
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Center Full-Bleed Supercharts Canvas (with docked far-left drawing rail inside) */}
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+              <CandleChart
+                candles={syncedCandles}
+                timeframe={tf}
+                quote={activeQuote}
+                symbol={sym}
+                symbolName={activeQuote?.name || sym}
+                exchangeLabel={activeQuote?.exchange || "NSE"}
+                fillContainer
+                supercharts
+                showRangeBar
+                prevClose={activeQuote?.prevClose ?? null}
+                loading={candlesLoading}
+                refreshing={candlesRefreshing}
+                mode={chartMode}
+                showEma={showEma}
+                onRetry={refreshCandles}
+                onQuickTrade={
+                  !embedded
+                    ? (tradeSide, px) =>
+                        openOptionOrSpotTicket(sym, tradeSide, px)
+                    : null
+                }
+                chartApiRef={chartApiRef}
+                drawingApiRef={drawingApiRef}
+                onDrawingStateChange={setDrawingMeta}
+                replayActive={replayActive}
+                replayIndex={replayIndex}
+                onReplayIndexChange={setReplayIndex}
+                onExitReplay={() => {
+                  setReplayActive(false);
+                  setReplayIndex(null);
+                }}
+              />
+            </div>
+
+            {/* Right Sidebar (Watchlist / Chain / Positions / Orders / Account / Alerts) */}
+            <aside
+              className={`w-[292px] xl:w-[308px] border-l flex flex-col shrink-0 min-h-0 ${scSurface}`}
+              aria-label="Terminal Sidebar"
+            >
+              {rightRailTab === "watchlist" && (
+                <>
+                  {/* Watchlist Header */}
+                  <div className="flex items-center justify-between px-3 h-10 border-b border-current/10 shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[13px] font-semibold">Watchlist</span>
+                      {searchLocked && (
+                        <Lock size={11} className="text-[#2962FF]" />
+                      )}
+                    </div>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (searchLocked) promptSearchUnlock();
+                          else setSymbolPopoverOpen(true);
+                        }}
+                        data-testid="terminal-search-btn"
+                        title={
+                          searchLocked
+                            ? "Purchase a challenge to unlock"
+                            : "Add / search symbol"
+                        }
+                        className={`w-7 h-7 rounded grid place-items-center cursor-pointer ${scHover}`}
+                      >
+                        <Plus size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWatchFiltersOpen((v) => !v)}
+                        title="Filter watchlist"
+                        className={`w-7 h-7 rounded grid place-items-center cursor-pointer ${
+                          watchFiltersOpen ? "bg-[#2962FF]/12 text-[#2962FF]" : scHover
+                        }`}
+                      >
+                        <SlidersHorizontal size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          refreshQuotes();
+                          refreshTrader();
+                        }}
+                        title="Refresh live quotes"
+                        className={`w-7 h-7 rounded grid place-items-center cursor-pointer ${scHover}`}
+                      >
+                        <RefreshCw size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Hidden/expandable search input & filters so existing search testids stay reachable */}
+                  {watchFiltersOpen && (
+                    <div className="px-2.5 py-2 border-b border-current/10 space-y-1.5 shrink-0">
+                      <div className="flex gap-1">
+                        {["ALL", "NSE", "BSE"].map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => setExchangeFilter(k)}
+                            data-testid={`exch-filter-${k.toLowerCase()}`}
+                            className={`flex-1 py-0.5 rounded text-[10px] font-mono cursor-pointer border ${
+                              exchangeFilter === k
+                                ? "bg-[#2962FF] border-[#2962FF] text-white"
+                                : "border-current/15 opacity-70 hover:opacity-100"
+                            }`}
+                          >
+                            {k}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-1 overflow-x-auto">
+                        {[
+                          ["ALL", "All"],
+                          ["STARRED", "★"],
+                          ["INDEX", "Idx"],
+                          ["FUTURE", "Fut"],
+                          ["OPTION", "Opt"],
+                          ["EQUITY", "Eq"],
+                        ].map(([k, lbl]) => (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => setWatchFilter(k)}
+                            data-testid={`kind-filter-${k.toLowerCase()}`}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer border whitespace-nowrap ${
+                              watchFilter === k
+                                ? "bg-[#2962FF]/15 border-[#2962FF] text-[#2962FF]"
+                                : "border-current/15 opacity-70"
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Column Header */}
+                  <div
+                    className={`grid grid-cols-[18px_minmax(0,1.25fr)_66px_54px_52px] items-center gap-1 px-2.5 py-1.5 text-[10.5px] font-medium border-b border-current/5 shrink-0 ${scMuted}`}
+                  >
+                    <span />
+                    <span>Symbol</span>
+                    <span className="text-right">Last</span>
+                    <span className="text-right">Chg</span>
+                    <span className="text-right">Chg%</span>
+                  </div>
+
+                  {/* Grouped Watchlist Rows */}
+                  <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+                    {[
+                      ["indices", "INDICES", scGroupedQuotes.indices],
+                      ["fo", "F&O", scGroupedQuotes.fo],
+                      ["stocks", "STOCKS", scGroupedQuotes.stocks],
+                    ].map(([key, title, rows]) =>
+                      rows.length ? (
+                        <div key={key} className="pb-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWatchGroupsOpen((g) => ({
+                                ...g,
+                                [key]: !g[key],
+                              }))
+                            }
+                            className={`w-full flex items-center gap-1 px-2.5 py-1.5 text-[10px] font-semibold tracking-wider uppercase cursor-pointer ${scMuted}`}
+                          >
+                            {watchGroupsOpen[key] ? (
+                              <ChevronDown size={11} />
+                            ) : (
+                              <ChevronRight size={11} />
+                            )}
+                            <span>{title}</span>
+                          </button>
+                          {watchGroupsOpen[key] &&
+                            rows.map((q) => (
+                              <SuperchartsWatchRow
+                                key={q.symbol}
+                                q={q}
+                                active={q.symbol === sym}
+                                flash={flashMap[q.symbol] || ""}
+                                isStarred={starredSymbols.includes(q.symbol)}
+                                isLight={isLightMode}
+                                onSelect={selectIndexOrInstrument}
+                                onToggleStar={toggleStar}
+                              />
+                            ))}
+                        </div>
+                      ) : null,
+                    )}
+                    {!filteredWatchQuotes.length && (
+                      <div className={`text-xs py-8 text-center ${scMuted}`}>
+                        {quotesLoading ? "Loading quotes…" : "No instruments found."}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Bottom Selected Symbol Detail Card (matching screenshot) */}
+                  <div className="border-t border-current/10 p-3 space-y-2 shrink-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-9 w-9 rounded-full text-[11px] font-bold text-white grid place-items-center shrink-0"
+                          style={{ background: activeMono.bg }}
+                        >
+                          {activeMono.txt}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-bold tracking-tight truncate">
+                            {sym}
+                          </div>
+                          <div className={`text-[11px] truncate ${scMuted}`}>
+                            {activeQuote?.name || sym}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openOptionOrSpotTicket(sym, "BUY", chartLtp)}
+                        title="Open order ticket"
+                        className={`p-1.5 rounded cursor-pointer ${scHover}`}
+                      >
+                        <TrendingUp size={14} />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-[10.5px]">
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-mono ${
+                          isLightMode ? "bg-[#F0F3FA] text-[#5D606B]" : "bg-[#1E222D] text-[#9AA5B4]"
+                        }`}
+                      >
+                        {activeQuote?.exchange || "NSE"}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-medium ${
+                          marketStatus === "LIVE"
+                            ? "bg-[#089981]/12 text-[#089981]"
+                            : isLightMode
+                              ? "bg-[#F0F3FA] text-[#5D606B]"
+                              : "bg-[#1E222D] text-[#9AA5B4]"
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            marketStatus === "LIVE" ? "bg-[#089981]" : "bg-[#787B86]"
+                          }`}
+                        />
+                        {marketStatus === "LIVE" ? "Open" : "Closed"}
+                      </span>
+                    </div>
+
+                    <div className="tabular-nums">
+                      <div className="flex items-baseline gap-1 leading-none">
+                        <span className="text-[22px] font-bold tracking-tight font-mono">
+                          {activeDetailParts[0]}
+                          <span className={activeDetailUp ? "text-[#089981]" : "text-[#F23645]"}>
+                            {activeDetailParts[1]}
+                          </span>
+                        </span>
+                        <span className={`text-[9.5px] font-mono uppercase ${scMuted}`}>
+                          {activeQuote?.kind === "INDEX" ? "PT" : "INR"}
+                        </span>
+                      </div>
+                      <div
+                        className={`text-[12px] font-mono font-semibold mt-1 ${
+                          activeDetailUp ? "text-[#089981]" : "text-[#F23645]"
+                        }`}
+                      >
+                        {Number(activeQuote?.change || 0) >= 0 ? "+" : ""}
+                        {formatPrice(activeQuote?.change || 0)}{" "}
+                        <span>
+                          ({activeDetailUp ? "+" : ""}
+                          {chgPct.toFixed(2)}%)
+                        </span>
+                      </div>
+                      <div className={`text-[10px] mt-0.5 ${scMuted}`}>
+                        {marketStatus === "LIVE"
+                          ? "Live stream · IST"
+                          : "Last available price · IST"}
+                      </div>
+                    </div>
+
+                    {isClassicPoints && activeAccount && (
+                      <div
+                        className={`rounded-md border px-2.5 py-1.5 text-[10.5px] font-mono flex items-center justify-between ${
+                          isLightMode
+                            ? "border-[#E0E3EB] bg-[#F8F9FD]"
+                            : "border-[#2A2E39] bg-[#1E222D]"
+                        }`}
+                      >
+                        <span className={scMuted}>
+                          Pts {formatPoints(riskSnap.points_earned ?? netProfit)}
+                          {riskSnap.profit_target_points
+                            ? ` / ${formatPoints(riskSnap.profit_target_points)}`
+                            : ""}
+                        </span>
+                        <span
+                          className={
+                            maxTradesPerDay > 0 && todayTradesCount >= maxTradesPerDay
+                              ? "text-[#F23645] font-semibold"
+                              : "text-[#089981] font-semibold"
+                          }
+                        >
+                          {todayTradesCount}/{maxTradesPerDay || "∞"} trades
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {rightRailTab === "chain" && (
+                <div className="flex-1 min-h-0 overflow-y-auto p-3 custom-scrollbar">
+                  {QuickStrikesPanel}
+                </div>
+              )}
+
+              {rightRailTab === "positions" && (
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <div className="flex items-center justify-between px-3 h-10 border-b border-current/10 shrink-0">
+                    <span className="text-[13px] font-semibold">
+                      Positions ({positionsWithLiveMtm.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("Positions")}
+                      className="text-[11px] font-medium text-[#2962FF] hover:underline cursor-pointer"
+                    >
+                      Full view →
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 custom-scrollbar">
+                    {positionsWithLiveMtm.length ? (
+                      positionsWithLiveMtm.map((p) => (
+                        <div
+                          key={p.id || p.symbol}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border text-xs tabular-nums ${
+                            isLightMode
+                              ? "border-[#E0E3EB] bg-[#F8F9FD]"
+                              : "border-[#2A2E39] bg-[#1E222D]"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono font-semibold truncate">
+                              {p.symbol}
+                            </div>
+                            <div className={`text-[10px] font-mono ${scMuted}`}>
+                              {p.qty} qty · Avg {formatPrice(p.avg)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`font-mono font-semibold ${pnlCls(p.pnl)}`}>
+                              {signed(p.pnl)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleClosePosition(p)}
+                              className="px-2 py-0.5 rounded bg-[#F23645]/12 text-[#F23645] text-[10px] font-semibold hover:bg-[#F23645] hover:text-white cursor-pointer transition-colors"
+                            >
+                              Exit
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className={`text-xs py-10 text-center ${scMuted}`}>
+                        No open positions. Use BUY/SELL on chart to trade.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {rightRailTab === "orders" && (
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <div className="flex items-center justify-between px-3 h-10 border-b border-current/10 shrink-0">
+                    <span className="text-[13px] font-semibold">
+                      Orders ({ordersToShow.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("Orders")}
+                      className="text-[11px] font-medium text-[#2962FF] hover:underline cursor-pointer"
+                    >
+                      Full view →
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 custom-scrollbar">
+                    {ordersToShow.length ? (
+                      ordersToShow.slice(0, 20).map((o) => (
+                        <div
+                          key={o.id}
+                          className={`px-2.5 py-2 rounded-md border text-[11px] tabular-nums space-y-0.5 ${
+                            isLightMode
+                              ? "border-[#E0E3EB] bg-[#F8F9FD]"
+                              : "border-[#2A2E39] bg-[#1E222D]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-semibold truncate">
+                              {o.symbol}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold ${
+                                o.side === "BUY" ? "text-[#089981]" : "text-[#F23645]"
+                              }`}
+                            >
+                              {o.side} · {o.qty}
+                            </span>
+                          </div>
+                          <div className={`flex items-center justify-between text-[10px] ${scMuted}`}>
+                            <span>{o.status}</span>
+                            <span>{formatPrice(o.fill_price || o.price || 0)}</span>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className={`text-xs py-10 text-center ${scMuted}`}>
+                        No orders yet today.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {rightRailTab === "account" && (
+                <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 custom-scrollbar text-xs tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[13px] font-semibold">Account &amp; Risk</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("Account")}
+                      className="text-[11px] text-[#2962FF] hover:underline cursor-pointer"
+                    >
+                      Calendar →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div
+                      className={`rounded-md border p-2.5 ${
+                        isLightMode
+                          ? "border-[#E0E3EB] bg-[#F8F9FD]"
+                          : "border-[#2A2E39] bg-[#1E222D]"
+                      }`}
+                    >
+                      <div className={`text-[10px] ${scMuted}`}>Equity</div>
+                      <div className="font-mono font-bold text-sm mt-0.5">
+                        {authenticated && activeAccount ? inr(acctEquity) : "₹0"}
+                      </div>
+                    </div>
+                    <div
+                      className={`rounded-md border p-2.5 ${
+                        isLightMode
+                          ? "border-[#E0E3EB] bg-[#F8F9FD]"
+                          : "border-[#2A2E39] bg-[#1E222D]"
+                      }`}
+                    >
+                      <div className={`text-[10px] ${scMuted}`}>Day P&amp;L</div>
+                      <div
+                        className={`font-mono font-bold text-sm mt-0.5 ${pnlCls(
+                          todayRealized + totalUnrealizedMtm,
+                        )}`}
+                      >
+                        {signed(todayRealized + totalUnrealizedMtm)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-[11px]">
+                      <span className={scMuted}>Daily Loss Room</span>
+                      <span className="font-mono font-semibold text-[#089981]">
+                        {inr(dayLossRoom)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-current/10 overflow-hidden">
+                      <div
+                        className="h-full bg-[#089981] rounded-full"
+                        style={{ width: `${dayRoomPct}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px]">
+                      <span className={scMuted}>Max Drawdown Room</span>
+                      <span className="font-mono font-semibold text-[#089981]">
+                        {inr(maxLossRoom)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-current/10 overflow-hidden">
+                      <div
+                        className="h-full bg-[#2962FF] rounded-full"
+                        style={{ width: `${maxRoomPct}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] pt-1">
+                      <span className={scMuted}>Trades Today</span>
+                      <span className="font-mono font-semibold">
+                        {todayTradesCount}
+                        {maxTradesPerDay > 0 ? ` / ${maxTradesPerDay}` : " (unlimited)"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {rightRailTab === "alerts" && (
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <div className="flex items-center justify-between px-3 h-10 border-b border-current/10 shrink-0">
+                    <span className="text-[13px] font-semibold">
+                      Alerts ({priceAlerts.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAlertPriceInput(
+                          activeDetailPrice ? String(activeDetailPrice) : "",
+                        );
+                        setAlertPopoverOpen(true);
+                      }}
+                      className="text-[11px] font-medium text-[#2962FF] hover:underline cursor-pointer"
+                    >
+                      + New
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 custom-scrollbar">
+                    {priceAlerts.length ? (
+                      priceAlerts.map((a) => (
+                        <div
+                          key={a.id}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border text-[11px] tabular-nums ${
+                            isLightMode
+                              ? "border-[#E0E3EB] bg-[#F8F9FD]"
+                              : "border-[#2A2E39] bg-[#1E222D]"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono font-semibold truncate">
+                              {a.symbol}
+                            </div>
+                            <div className={`text-[10px] ${scMuted}`}>
+                              {a.condition} {formatPrice(a.price)} ·{" "}
+                              {a.triggered ? "Triggered" : "Active"}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPriceAlerts((prev) =>
+                                prev.filter((x) => x.id !== a.id),
+                              )
+                            }
+                            aria-label="Delete alert"
+                            className="p-1 rounded text-[#F23645] hover:bg-[#F23645]/10 cursor-pointer"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ))
+                    ) : (
+                      <div className={`text-xs py-10 text-center ${scMuted}`}>
+                        No price alerts yet. Click Alert in the top bar.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </aside>
+
+            {/* Far-Right Utility Icon Rail (matching screenshot) */}
+            <nav
+              aria-label="Terminal tools"
+              className={`w-[42px] border-l flex flex-col items-center py-2 gap-1 shrink-0 ${scSurface}`}
+            >
+              {[
+                ["watchlist", "Watchlist", List],
+                ["chain", "Option Chain", Layers],
+                ["positions", "Open Positions", Briefcase],
+                ["orders", "Orders", ClipboardList],
+                ["account", "Account & Risk", ShieldCheck],
+                ["alerts", "Price Alerts", Bell],
+              ].map(([id, label, Icon]) => {
+                const isOn = rightRailTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setRightRailTab(id)}
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={isOn}
+                    className={`relative w-8 h-8 rounded-md grid place-items-center cursor-pointer transition-colors ${
+                      isOn
+                        ? isLightMode
+                          ? "bg-[#F0F3FA] text-[#131722]"
+                          : "bg-[#2A2E39] text-white"
+                        : scHover
+                    }`}
+                  >
+                    <Icon size={16} strokeWidth={1.7} />
+                    {id === "positions" && positionsWithLiveMtm.length > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 h-3.5 min-w-3.5 px-0.5 rounded-full bg-[#089981] text-white text-[8.5px] font-bold grid place-items-center">
+                        {positionsWithLiveMtm.length}
+                      </span>
+                    )}
+                    {id === "alerts" && activeAlertsCount > 0 && (
+                      <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#2962FF]" />
+                    )}
+                  </button>
+                );
+              })}
+
+              <div className={`my-1 h-px w-5 ${scDivider}`} />
+
+              <button
+                type="button"
+                onClick={() => setBasketOpen(true)}
+                title="Strategy Basket Order"
+                aria-label="Basket Order"
+                className={`w-8 h-8 rounded-md grid place-items-center cursor-pointer ${scHover}`}
+              >
+                <Wallet size={15} strokeWidth={1.7} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("Trade");
+                  setLightningMode(true);
+                  setFullscreenChart(false);
+                }}
+                title="Lightning Multi-Chart (L)"
+                aria-label="Lightning mode"
+                className={`w-8 h-8 rounded-md grid place-items-center cursor-pointer ${scHover}`}
+              >
+                <Zap size={15} strokeWidth={1.7} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreenChart(true)}
+                title="Fullscreen Chart (F)"
+                aria-label="Fullscreen chart"
+                className={`w-8 h-8 rounded-md grid place-items-center cursor-pointer ${scHover}`}
+              >
+                <Maximize2 size={15} strokeWidth={1.7} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGuideStep(0);
+                  setGuideOpen(true);
+                }}
+                title="Quick Guide"
+                aria-label="Quick guide"
+                className={`w-8 h-8 rounded-md grid place-items-center cursor-pointer mt-auto ${scHover}`}
+              >
+                <HelpCircle size={15} strokeWidth={1.7} />
+              </button>
+            </nav>
+          </div>
+        </div>
+      ) : (
       <div className="flex-1 p-2.5 sm:p-4 space-y-3 max-w-[1680px] w-full mx-auto">
         {/* Unfunded Banner if no purchased account */}
         {(!authenticated ||
@@ -3334,14 +4748,22 @@ export function TradingTerminal({ embedded = false } = {}) {
 
                     <div>
                       <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[var(--muted-2)]">
-                        <span>Progress</span>
+                        <span>Trades Today</span>
                         <span>{Math.round(riskSnap.points_progress_pct)}%</span>
                       </div>
-                      <div className="font-mono text-xs font-semibold text-[var(--text)] mt-0.5 truncate">
-                        {riskSnap.points_target_reached ? "Target Reached" : "In Progress"}
+                      <div
+                        className={`font-mono text-xs font-semibold mt-0.5 truncate ${
+                          maxTradesPerDay > 0 &&
+                          todayTradesCount >= maxTradesPerDay
+                            ? "text-[var(--rose)]"
+                            : "text-[var(--text)]"
+                        }`}
+                      >
+                        {todayTradesCount} /{" "}
+                        {maxTradesPerDay > 0 ? maxTradesPerDay : "∞"} trades
                       </div>
                       <div className="text-[10px] text-[var(--muted-2)] mt-1 truncate">
-                        {tradesToShow.length} closed trades
+                        Raw price points (lot-independent)
                       </div>
                     </div>
                   </>
@@ -5136,7 +6558,7 @@ export function TradingTerminal({ embedded = false } = {}) {
                     [
                       "Daily Trade Cap",
                       maxTradesPerDay > 0
-                        ? `${todayTradesCount} of ${maxTradesPerDay} daily executions used`
+                        ? `${todayTradesCount} of ${maxTradesPerDay} daily ${isClassicPoints ? "trades" : "executions"} used`
                         : `Unlimited daily executions (${todayTradesCount} today)`,
                       maxTradesPerDay > 0 && todayTradesCount >= maxTradesPerDay
                         ? "bad"
@@ -5250,6 +6672,7 @@ export function TradingTerminal({ embedded = false } = {}) {
           </div>
         )}
       </div>
+      )}
 
       {/* Mobile Fixed Bottom Navigation Bar (< lg) */}
       {!fullscreenChart && (

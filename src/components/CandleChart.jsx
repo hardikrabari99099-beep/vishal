@@ -9,7 +9,16 @@ import {
   LineStyle,
   createChart,
 } from "lightweight-charts";
-import { SlidersHorizontal, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { formatPrice } from "../lib/useLiveMarket";
 import { applyLiveQuoteToCandle } from "../lib/chart-live-quote";
 import {
@@ -162,8 +171,94 @@ function buildLookup(seriesArr) {
   return map;
 }
 
-function IndicatorMenu({ indicators, onToggle, onReset, compact = false }) {
-  const [open, setOpen] = useState(false);
+function formatVolumeCompact(v) {
+  const n = Number(v || 0);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1e7) return `${(n / 1e7).toFixed(2)} Cr`;
+  if (n >= 1e5) return `${(n / 1e5).toFixed(2)} L`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)} M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)} K`;
+  return String(Math.round(n));
+}
+
+function getSymbolMonogram(sym) {
+  const s = String(sym || "").toUpperCase();
+  if (s === "NIFTY" || s.startsWith("NIFTY")) return { txt: "50", bg: "#2962FF" };
+  if (s.includes("BANKNIFTY")) return { txt: "BN", bg: "#089981" };
+  if (s.includes("FINNIFTY")) return { txt: "FN", bg: "#7E57C2" };
+  if (s.includes("SENSEX")) return { txt: "30", bg: "#F23645" };
+  if (s.includes("MIDCPNIFTY")) return { txt: "MC", bg: "#00ACC1" };
+  if (s.includes("BANKEX")) return { txt: "BX", bg: "#FB8C00" };
+  return { txt: s.slice(0, 2) || "IF", bg: "#2962FF" };
+}
+
+function getTfSeconds(tf) {
+  const t = String(tf || "").toLowerCase();
+  if (t === "1m") return 60;
+  if (t === "3m") return 180;
+  if (t === "5m") return 300;
+  if (t === "15m") return 900;
+  if (t === "30m") return 1800;
+  if (t === "1h") return 3600;
+  if (t === "4h") return 14400;
+  return 0;
+}
+
+function formatCountdown(secLeft) {
+  const s = Math.max(0, Math.floor(secLeft));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+}
+
+function formatLiveIstClock() {
+  try {
+    return (
+      new Date().toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }) + " UTC+5:30"
+    );
+  } catch {
+    return "";
+  }
+}
+
+const RANGE_OPTIONS = [
+  { id: "1D", label: "1D", bars: 75 },
+  { id: "5D", label: "5D", bars: 180 },
+  { id: "1M", label: "1M", bars: 320 },
+  { id: "3M", label: "3M", bars: 500 },
+  { id: "6M", label: "6M", bars: 800 },
+  { id: "YTD", label: "YTD", bars: 0 },
+  { id: "1Y", label: "1Y", bars: 0 },
+  { id: "ALL", label: "All", bars: 0 },
+];
+
+function IndicatorMenu({
+  indicators,
+  onToggle,
+  onReset,
+  compact = false,
+  openCtrl = undefined,
+  onOpenChange = null,
+  hideButton = false,
+}) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = openCtrl !== undefined ? openCtrl : localOpen;
+  const setOpen = useCallback(
+    (next) => {
+      const val = typeof next === "function" ? next(open) : next;
+      if (onOpenChange) onOpenChange(val);
+      else setLocalOpen(val);
+    },
+    [open, onOpenChange],
+  );
   const ref = useRef(null);
 
   useEffect(() => {
@@ -175,7 +270,7 @@ function IndicatorMenu({ indicators, onToggle, onReset, compact = false }) {
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
+  }, [open, setOpen]);
 
   const activeCount = INDICATOR_DEFS.filter((d) => indicators[d.id]).length;
   const overlays = INDICATOR_DEFS.filter((d) => d.group === "overlay");
@@ -183,31 +278,33 @@ function IndicatorMenu({ indicators, onToggle, onReset, compact = false }) {
 
   return (
     <div ref={ref} className="relative inline-block">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        data-testid="chart-indicators-btn"
-        title="Indicators & Studies"
-        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono transition cursor-pointer ${
-          compact ? "text-[10px]" : "text-[11px]"
-        } ${
-          open || activeCount > 0
-            ? "border-[var(--emerald)]/50 bg-[var(--emerald)]/10 text-[var(--emerald)]"
-            : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"
-        }`}
-      >
-        <SlidersHorizontal size={11} />
-        <span>{compact ? "fx" : "Indicators"}</span>
-        {activeCount > 0 && (
-          <span className="rounded bg-[var(--emerald)]/20 px-1 text-[9px] font-bold">
-            {activeCount}
-          </span>
-        )}
-      </button>
+      {!hideButton && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          data-testid="chart-indicators-btn"
+          title="Indicators & Studies"
+          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono transition cursor-pointer ${
+            compact ? "text-[10px]" : "text-[11px]"
+          } ${
+            open || activeCount > 0
+              ? "border-[var(--emerald)]/50 bg-[var(--emerald)]/10 text-[var(--emerald)]"
+              : "border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"
+          }`}
+        >
+          <SlidersHorizontal size={11} />
+          <span>{compact ? "fx" : "Indicators"}</span>
+          {activeCount > 0 && (
+            <span className="rounded bg-[var(--emerald)]/20 px-1 text-[9px] font-bold">
+              {activeCount}
+            </span>
+          )}
+        </button>
+      )}
 
       {open && (
         <div
-          className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-xl border border-[var(--border-hi)] bg-[var(--bg-2)] p-2.5 shadow-2xl"
+          className="absolute right-0 top-full mt-1.5 z-50 w-64 rounded-xl border border-[var(--border-hi)] bg-[var(--bg-2)] p-2.5 shadow-2xl"
           role="dialog"
           aria-label="Chart indicators"
           data-testid="chart-indicators-menu"
@@ -576,6 +673,235 @@ const ChartOhlcBar = memo(function ChartOhlcBar({
   );
 });
 
+/* Isolated Supercharts Inner Legend (symbol monogram, name, OHLC, Volume, optional floating SELL/BUY buttons) */
+const SuperchartsLegend = memo(function SuperchartsLegend({
+  baseLastBar,
+  baseLastEma,
+  baseIndicatorReadouts,
+  indicators,
+  symbol,
+  symbolName,
+  exchangeLabel,
+  timeframe,
+  isLive,
+  isLight,
+  fallbackLtp = 0,
+  onQuickTrade,
+  registerHoverHandler,
+  registerLiveHandler,
+}) {
+  const [hoveredBar, setHoveredBar] = useState(null);
+  const [liveTail, setLiveTail] = useState(null);
+  const [showVolRow, setShowVolRow] = useState(true);
+
+  useEffect(() => {
+    setHoveredBar(null);
+    setLiveTail(null);
+  }, [symbol, baseLastBar?.time]);
+
+  useEffect(() => {
+    if (!registerHoverHandler) return undefined;
+    return registerHoverHandler((match) => setHoveredBar(match || null));
+  }, [registerHoverHandler]);
+
+  useEffect(() => {
+    if (!registerLiveHandler) return undefined;
+    return registerLiveHandler((nextTail) => {
+      if (nextTail?.bar) setLiveTail(nextTail);
+    });
+  }, [registerLiveHandler]);
+
+  const currentLatest =
+    liveTail && liveTail.bar?.time === baseLastBar?.time
+      ? liveTail.bar
+      : baseLastBar;
+  const activeBar = hoveredBar || currentLatest;
+  const activeEma =
+    hoveredBar?.ema ??
+    (liveTail && liveTail.bar?.time === baseLastBar?.time
+      ? liveTail.ema
+      : baseLastEma);
+  const barChg =
+    activeBar && activeBar.open
+      ? ((activeBar.close - activeBar.open) / activeBar.open) * 100
+      : 0;
+  const barDiff = activeBar ? activeBar.close - activeBar.open : 0;
+  const isUp = barDiff >= 0;
+  const readouts = hoveredBar?.readouts || baseIndicatorReadouts || {};
+  const mono = getSymbolMonogram(symbol);
+  const ltp = Number(currentLatest?.close || fallbackLtp || 0);
+  const txtMain = isLight ? "text-[#131722]" : "text-[#D1D4DC]";
+  const txtMuted = isLight ? "text-[#787B86]" : "text-[#787B86]";
+  const priceCls = isUp ? "text-[#089981]" : "text-[#F23645]";
+
+  return (
+    <div className="pointer-events-none absolute left-3 top-2.5 right-24 z-10 flex flex-col gap-1 select-none">
+      {/* Row 1: Monogram · Title · Timeframe · Exchange · Status · OHLC */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-tight">
+        <span
+          className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold text-white shrink-0"
+          style={{ background: mono.bg }}
+        >
+          {mono.txt}
+        </span>
+        <span className={`text-[13px] font-semibold tracking-tight ${txtMain}`}>
+          {symbolName || symbol}
+        </span>
+        <span className={`text-[12px] ${txtMuted}`}>
+          · {timeframe || "5m"} · {exchangeLabel || "NSE"}
+        </span>
+        <span
+          className={`inline-flex items-center gap-1 text-[10px] font-mono font-medium ${
+            isLive ? "text-[#089981]" : txtMuted
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              isLive ? "bg-[#089981]" : "bg-[#787B86]"
+            }`}
+          />
+          {isLive ? "Live" : "Closed"}
+        </span>
+
+        {activeBar && (
+          <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-mono tabular-nums">
+            <span className={txtMuted}>
+              O<span className={`ml-0.5 ${priceCls}`}>{formatPrice(activeBar.open)}</span>
+            </span>
+            <span className={txtMuted}>
+              H<span className={`ml-0.5 ${priceCls}`}>{formatPrice(activeBar.high)}</span>
+            </span>
+            <span className={txtMuted}>
+              L<span className={`ml-0.5 ${priceCls}`}>{formatPrice(activeBar.low)}</span>
+            </span>
+            <span className={txtMuted}>
+              C<span className={`ml-0.5 ${priceCls}`}>{formatPrice(activeBar.close)}</span>
+            </span>
+            <span className={priceCls}>
+              {barDiff >= 0 ? "+" : ""}
+              {formatPrice(barDiff)} ({barChg >= 0 ? "+" : ""}
+              {barChg.toFixed(2)}%)
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Row 2: Floating One-Click SELL / BUY Order Buttons (matching screenshot) */}
+      {typeof onQuickTrade === "function" && (
+        <div className="pointer-events-auto flex items-center gap-1.5 mt-0.5 w-fit">
+          <button
+            type="button"
+            onClick={() => onQuickTrade("SELL", ltp)}
+            data-testid="terminal-chart-sell-btn"
+            title="Sell at market (S)"
+            className={`group flex flex-col items-center justify-center rounded border px-2.5 py-0.5 min-w-[74px] transition-colors duration-150 cursor-pointer tabular-nums ${
+              isLight
+                ? "bg-white/95 border-[#F23645] text-[#F23645] hover:bg-[#F23645] hover:text-white"
+                : "bg-[#131722]/90 border-[#F23645] text-[#F23645] hover:bg-[#F23645] hover:text-white"
+            }`}
+          >
+            <span className="text-[11px] font-mono font-bold leading-tight">
+              {ltp > 0 ? formatPrice(ltp) : "—"}
+            </span>
+            <span className="text-[8.5px] font-semibold tracking-wider leading-tight opacity-90">
+              SELL
+            </span>
+          </button>
+          <span className={`text-[9.5px] font-mono tabular-nums ${txtMuted}`}>
+            0.00
+          </span>
+          <button
+            type="button"
+            onClick={() => onQuickTrade("BUY", ltp)}
+            data-testid="terminal-chart-buy-btn"
+            title="Buy at market (B)"
+            className={`group flex flex-col items-center justify-center rounded border px-2.5 py-0.5 min-w-[74px] transition-colors duration-150 cursor-pointer tabular-nums ${
+              isLight
+                ? "bg-white/95 border-[#2962FF] text-[#2962FF] hover:bg-[#2962FF] hover:text-white"
+                : "bg-[#131722]/90 border-[#2962FF] text-[#5B8EFF] hover:bg-[#2962FF] hover:text-white"
+            }`}
+          >
+            <span className="text-[11px] font-mono font-bold leading-tight">
+              {ltp > 0 ? formatPrice(ltp) : "—"}
+            </span>
+            <span className="text-[8.5px] font-semibold tracking-wider leading-tight opacity-90">
+              BUY
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Row 3: Volume & Active Indicator Values */}
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono tabular-nums">
+        {indicators?.volume !== false && activeBar && (
+          <div className="pointer-events-auto inline-flex items-center gap-1">
+            <span className={txtMuted}>Vol</span>
+            <span className={isUp ? "text-[#089981]" : "text-[#F23645]"}>
+              {formatVolumeCompact(activeBar.volume)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowVolRow((v) => !v)}
+              aria-label="Toggle indicator legend"
+              className={`rounded border p-0.5 cursor-pointer transition-colors ${
+                isLight
+                  ? "border-[#E0E3EB] bg-white/80 text-[#5D606B] hover:bg-[#F0F3FA]"
+                  : "border-[#2A2E39] bg-[#131722]/80 text-[#787B86] hover:bg-[#2A2E39]"
+              }`}
+            >
+              {showVolRow ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
+            </button>
+          </div>
+        )}
+        {showVolRow && (
+          <>
+            {indicators?.ema20 && activeEma != null && (
+              <span className="text-amber-500">EMA20 {formatPrice(activeEma)}</span>
+            )}
+            {indicators?.ema9 && readouts.ema9 != null && (
+              <span style={{ color: "#38bdf8" }}>EMA9 {formatPrice(readouts.ema9)}</span>
+            )}
+            {indicators?.ema50 && readouts.ema50 != null && (
+              <span style={{ color: "#a855f7" }}>EMA50 {formatPrice(readouts.ema50)}</span>
+            )}
+            {indicators?.ema200 && readouts.ema200 != null && (
+              <span style={{ color: "#ec4899" }}>EMA200 {formatPrice(readouts.ema200)}</span>
+            )}
+            {indicators?.sma20 && readouts.sma20 != null && (
+              <span style={{ color: "#14b8a6" }}>SMA20 {formatPrice(readouts.sma20)}</span>
+            )}
+            {indicators?.sma50 && readouts.sma50 != null && (
+              <span style={{ color: "#f97316" }}>SMA50 {formatPrice(readouts.sma50)}</span>
+            )}
+            {indicators?.vwap && readouts.vwap != null && (
+              <span style={{ color: "#eab308" }}>VWAP {formatPrice(readouts.vwap)}</span>
+            )}
+            {indicators?.supertrend && readouts.supertrend != null && (
+              <span
+                style={{
+                  color: readouts.supertrendDir === -1 ? "#F23645" : "#089981",
+                }}
+              >
+                ST {formatPrice(readouts.supertrend)}
+              </span>
+            )}
+            {indicators?.rsi && readouts.rsi != null && (
+              <span style={{ color: "#a855f7" }}>
+                RSI {Number(readouts.rsi).toFixed(1)}
+              </span>
+            )}
+            {indicators?.macd && readouts.macd != null && (
+              <span style={{ color: "#2962FF" }}>
+                MACD {Number(readouts.macd).toFixed(1)}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+});
+
 /* ---------- TradingView Lightweight Charts interactive OHLC + Indicators + Drawings + Oscillators ---------- */
 export const CandleChart = memo(function CandleChart({
   candles,
@@ -591,13 +917,32 @@ export const CandleChart = memo(function CandleChart({
   showDrawingTools = true,
   compact = false,
   symbol = "",
+  symbolName = "",
+  exchangeLabel = "NSE",
   timeframe = "",
   quote = null,
   prevClose = null,
   onRetry = null,
+  supercharts = false,
+  showRangeBar = false,
+  onQuickTrade = null,
+  chartApiRef = null,
+  drawingApiRef = null,
+  onDrawingStateChange = null,
+  replayActive = false,
+  replayIndex = null,
+  onReplayIndexChange = null,
+  onExitReplay = null,
 }) {
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
+  const [indicatorMenuOpen, setIndicatorMenuOpen] = useState(false);
+  const [railHostEl, setRailHostEl] = useState(null);
+  const [activeRange, setActiveRange] = useState("1D");
+  const [istClock, setIstClock] = useState(() => formatLiveIstClock());
+  const [countdownText, setCountdownText] = useState("");
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1);
 
   // Uncontrolled indicator state persisted in localStorage, synced with legacy `showEma` prop
   const [localIndicators, setLocalIndicators] = useState(() =>
@@ -684,10 +1029,18 @@ export const CandleChart = memo(function CandleChart({
     prevCloseKey: "",
   });
 
-  const bars = useMemo(
+  const fullBars = useMemo(
     () => normalizeCandles(candles, symbol, timeframe),
     [candles, symbol, timeframe],
   );
+  const bars = useMemo(() => {
+    if (!replayActive || !fullBars.length) return fullBars;
+    const idx =
+      replayIndex == null
+        ? Math.max(10, Math.floor(fullBars.length * 0.5))
+        : Math.max(1, Math.min(fullBars.length, Number(replayIndex)));
+    return fullBars.slice(0, idx);
+  }, [fullBars, replayActive, replayIndex]);
   const barsRef = useRef(bars);
   barsRef.current = bars;
   barsCountRef.current = bars.length;
@@ -901,7 +1254,7 @@ export const CandleChart = memo(function CandleChart({
     [],
   );
 
-  const scrollToLatest = () => {
+  const scrollToLatest = useCallback(() => {
     const chart = chartRef.current;
     const total = barsCountRef.current;
     if (!chart || !total) return;
@@ -914,7 +1267,100 @@ export const CandleChart = memo(function CandleChart({
     } catch {
       /* chart disposed */
     }
-  };
+  }, []);
+
+  const applyRange = useCallback((rangeId) => {
+    setActiveRange(rangeId);
+    const chart = chartRef.current;
+    const total = barsCountRef.current;
+    if (!chart || !total) return;
+    try {
+      if (rangeId === "ALL" || rangeId === "1Y" || rangeId === "YTD") {
+        chart.timeScale().fitContent();
+      } else {
+        const opt = RANGE_OPTIONS.find((r) => r.id === rangeId);
+        const span = Math.min(total, opt?.bars || 75);
+        chart.timeScale().setVisibleLogicalRange({
+          from: Math.max(-2, total - span),
+          to: total + 10,
+        });
+      }
+      setIsPannedBack(false);
+    } catch {
+      /* chart disposed */
+    }
+  }, []);
+
+  // Expose imperative handle for top toolbar (snapshot, indicators toggle, range, fit)
+  useEffect(() => {
+    if (!chartApiRef) return;
+    chartApiRef.current = {
+      takeScreenshot: () => {
+        const chart = chartRef.current;
+        if (!chart || typeof chart.takeScreenshot !== "function") return null;
+        try {
+          const canvas = chart.takeScreenshot();
+          return canvas?.toDataURL?.("image/png") || null;
+        } catch {
+          return null;
+        }
+      },
+      toggleIndicators: () => setIndicatorMenuOpen((v) => !v),
+      openIndicators: () => setIndicatorMenuOpen(true),
+      closeIndicators: () => setIndicatorMenuOpen(false),
+      applyRange,
+      fitContent: () => {
+        try {
+          chartRef.current?.timeScale?.().fitContent();
+        } catch {
+          /* ignore */
+        }
+      },
+      scrollToLatest,
+    };
+  }, [chartApiRef, applyRange, scrollToLatest]);
+
+  // Live IST Clock & candle close countdown (only when supercharts or range bar is active)
+  useEffect(() => {
+    if (!supercharts && !showRangeBar) return undefined;
+    const updateClock = () => {
+      setIstClock(formatLiveIstClock());
+      const tfSec = getTfSeconds(timeframe);
+      if (tfSec > 0 && quote?.marketStatus === "LIVE") {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const rem = tfSec - (nowSec % tfSec);
+        setCountdownText(formatCountdown(rem));
+      } else {
+        setCountdownText("");
+      }
+    };
+    updateClock();
+    const id = setInterval(updateClock, 1000);
+    return () => clearInterval(id);
+  }, [supercharts, showRangeBar, timeframe, quote?.marketStatus]);
+
+  // Replay auto-step playback
+  useEffect(() => {
+    if (!replayActive) {
+      setReplayPlaying(false);
+      return undefined;
+    }
+    if (!replayPlaying || typeof onReplayIndexChange !== "function") {
+      return undefined;
+    }
+    const ms = Math.max(150, Math.round(700 / replaySpeed));
+    const id = setInterval(() => {
+      onReplayIndexChange((prev) => {
+        const cur = prev == null ? Math.max(10, Math.floor(fullBars.length * 0.5)) : prev;
+        if (cur >= fullBars.length) {
+          setReplayPlaying(false);
+          return fullBars.length;
+        }
+        return cur + 1;
+      });
+    }, ms);
+    return () => clearInterval(id);
+  }, [replayActive, replayPlaying, replaySpeed, fullBars.length, onReplayIndexChange]);
 
   // Extra pixel allowance when oscillators are open (only for fixed-height charts)
   const oscExtraH =
@@ -954,53 +1400,58 @@ export const CandleChart = memo(function CandleChart({
       width: initW,
       height: initH,
       layout: {
-        background: { type: ColorType.Solid, color: "transparent" },
-        textColor: isLight ? "#475569" : "#9aa5b4",
-        fontFamily: '"IBM Plex Mono", monospace',
-        fontSize: 11.5,
+        background: {
+          type: ColorType.Solid,
+          color: supercharts
+            ? isLight
+              ? "#FFFFFF"
+              : "#131722"
+            : "transparent",
+        },
+        textColor: isLight ? "#5D606B" : "#9AA5B4",
+        fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
+        fontSize: 11,
         attributionLogo: false,
       },
       grid: {
         vertLines: {
           color: isLight
-            ? "rgba(15, 28, 21, 0.06)"
-            : "rgba(148, 163, 184, 0.07)",
+            ? "rgba(224, 227, 235, 0.72)"
+            : "rgba(148, 163, 184, 0.08)",
+          style: supercharts ? LineStyle.Dashed : LineStyle.Solid,
         },
         horzLines: {
           color: isLight
-            ? "rgba(15, 28, 21, 0.06)"
-            : "rgba(148, 163, 184, 0.07)",
+            ? "rgba(224, 227, 235, 0.72)"
+            : "rgba(148, 163, 184, 0.08)",
+          style: supercharts ? LineStyle.Dashed : LineStyle.Solid,
         },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: isLight
-            ? "rgba(26, 122, 74, 0.55)"
-            : "rgba(41, 211, 154, 0.48)",
+          color: isLight ? "rgba(120, 123, 134, 0.65)" : "rgba(154, 165, 180, 0.55)",
           width: 1,
           style: LineStyle.Dashed,
-          labelBackgroundColor: isLight ? "#1a7a4a" : "#141922",
+          labelBackgroundColor: isLight ? "#131722" : "#2A2E39",
         },
         horzLine: {
-          color: isLight
-            ? "rgba(26, 122, 74, 0.55)"
-            : "rgba(41, 211, 154, 0.48)",
+          color: isLight ? "rgba(120, 123, 134, 0.65)" : "rgba(154, 165, 180, 0.55)",
           width: 1,
           style: LineStyle.Dashed,
-          labelBackgroundColor: isLight ? "#1a7a4a" : "#141922",
+          labelBackgroundColor: isLight ? "#131722" : "#2A2E39",
         },
       },
       rightPriceScale: {
         borderColor: isLight
-          ? "rgba(196, 209, 202, 0.85)"
-          : "rgba(43, 51, 64, 0.85)",
-        scaleMargins: { top: 0.08, bottom: 0.16 },
+          ? "rgba(224, 227, 235, 1)"
+          : "rgba(42, 46, 57, 1)",
+        scaleMargins: { top: supercharts ? 0.12 : 0.08, bottom: 0.16 },
       },
       timeScale: {
         borderColor: isLight
-          ? "rgba(196, 209, 202, 0.85)"
-          : "rgba(43, 51, 64, 0.85)",
+          ? "rgba(224, 227, 235, 1)"
+          : "rgba(42, 46, 57, 1)",
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: (time, tickMarkType) =>
@@ -1010,6 +1461,10 @@ export const CandleChart = memo(function CandleChart({
       localization: {
         timeFormatter: (time) => formatIstTime(time),
         priceFormatter: (price) => formatPrice(price, 2),
+      },
+      kineticScroll: {
+        mouse: true,
+        touch: true,
       },
       handleScroll: {
         mouseWheel: true,
@@ -1246,7 +1701,7 @@ export const CandleChart = memo(function CandleChart({
       prevCloseLineRef.current = null;
       prevCloseSeriesRef.current = null;
     };
-  }, [effectiveHeight, fillContainer, isLight, hasRsi, hasMacd, notifyRedraw]);
+  }, [effectiveHeight, fillContainer, isLight, hasRsi, hasMacd, notifyRedraw, supercharts]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1606,8 +2061,10 @@ export const CandleChart = memo(function CandleChart({
     notifyRedraw,
   ]);
 
+  // Direct O(1) incremental live quote updates (lightweight-charts batches paints internally per frame)
   useEffect(() => {
     if (
+      replayActive ||
       !symbol ||
       !bars.length ||
       renderedStateRef.current.symbol !== symbol ||
@@ -1704,10 +2161,248 @@ export const CandleChart = memo(function CandleChart({
     } catch {
       /* ignore disposed series */
     }
-  }, [symbol, timeframe, quote, bars, showVolume]);
+  }, [symbol, timeframe, quote, bars, showVolume, replayActive]);
 
   const baseLastBar = bars.length ? bars[bars.length - 1] : null;
   const baseLastEma = ema20.length ? ema20[ema20.length - 1]?.value : undefined;
+
+  if (supercharts) {
+    const surfaceCls = isLight
+      ? "bg-white border-[#E0E3EB] text-[#131722]"
+      : "bg-[#131722] border-[#2A2E39] text-[#D1D4DC]";
+    const curReplayIdx =
+      replayIndex == null
+        ? Math.max(10, Math.floor(fullBars.length * 0.5))
+        : replayIndex;
+
+    return (
+      <div
+        className={`relative select-none flex flex-col flex-1 h-full min-h-0 ${
+          isLight ? "bg-white" : "bg-[#131722]"
+        }`}
+        data-refreshing={refreshing ? "true" : undefined}
+      >
+        {/* Main Flex Row: Docked Far-Left Drawing Rail + Full-Bleed Chart Canvas */}
+        <div className="flex flex-1 min-h-0 w-full relative">
+          {showDrawingTools && <div ref={setRailHostEl} className="shrink-0 h-full" />}
+
+          <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
+            {/* Hidden-button IndicatorMenu anchored top-left/center when triggered by top toolbar */}
+            <div className="absolute right-3 top-1 z-40">
+              <IndicatorMenu
+                indicators={activeIndicators}
+                onToggle={handleToggleIndicator}
+                onReset={handleResetIndicators}
+                openCtrl={indicatorMenuOpen}
+                onOpenChange={setIndicatorMenuOpen}
+                hideButton
+              />
+            </div>
+
+            <div
+              ref={containerRef}
+              className="w-full h-full"
+              role="img"
+              aria-label="IndiFunded interactive candlestick chart"
+              data-testid="tradingview-chart"
+            />
+
+            <SuperchartsLegend
+              baseLastBar={baseLastBar}
+              baseLastEma={baseLastEma}
+              baseIndicatorReadouts={baseIndicatorReadouts}
+              indicators={activeIndicators}
+              symbol={symbol}
+              symbolName={symbolName}
+              exchangeLabel={exchangeLabel}
+              timeframe={timeframe}
+              isLive={quote?.marketStatus === "LIVE"}
+              isLight={isLight}
+              fallbackLtp={quote?.ltp || 0}
+              onQuickTrade={onQuickTrade}
+              registerHoverHandler={registerHoverHandler}
+              registerLiveHandler={registerLiveHandler}
+            />
+
+            {showDrawingTools && bars.length > 0 && (
+              <ChartDrawingLayer
+                symbol={symbol}
+                projectApiRef={projectApiRef}
+                drawingApiRef={drawingApiRef}
+                onStateChange={onDrawingStateChange}
+                compact={false}
+                isLight={isLight}
+                dockedLeft
+                railHostEl={railHostEl}
+              />
+            )}
+
+            {/* Live Candle Close Countdown Pill */}
+            {countdownText && !replayActive && (
+              <div
+                aria-label="Bar close countdown"
+                className="pointer-events-none absolute right-2 bottom-9 z-10 rounded px-1.5 py-0.5 text-[9.5px] font-mono font-semibold tabular-nums bg-[#089981]/90 text-white shadow-sm"
+              >
+                {countdownText}
+              </div>
+            )}
+
+            {/* Replay Controls Floating Bar */}
+            {replayActive && fullBars.length > 0 && (
+              <div
+                className={`absolute left-1/2 -translate-x-1/2 bottom-9 z-30 flex items-center gap-2 rounded-lg border px-3 py-1.5 shadow-lg ${surfaceCls}`}
+                role="toolbar"
+                aria-label="Bar replay controls"
+              >
+                <span className="text-[10px] font-mono font-semibold uppercase text-[#2962FF] tracking-wider">
+                  Replay
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onReplayIndexChange?.(Math.max(1, curReplayIdx - 1))
+                  }
+                  aria-label="Previous bar"
+                  className="p-1 rounded hover:bg-black/5 cursor-pointer"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReplayPlaying((v) => !v)}
+                  aria-label={replayPlaying ? "Pause replay" : "Play replay"}
+                  className="p-1.5 rounded-md bg-[#2962FF] text-white cursor-pointer hover:brightness-110"
+                >
+                  {replayPlaying ? <Pause size={13} /> : <Play size={13} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onReplayIndexChange?.(
+                      Math.min(fullBars.length, curReplayIdx + 1),
+                    )
+                  }
+                  aria-label="Next bar"
+                  className="p-1 rounded hover:bg-black/5 cursor-pointer"
+                >
+                  <ChevronRight size={14} />
+                </button>
+                <input
+                  type="range"
+                  min={1}
+                  max={fullBars.length}
+                  value={curReplayIdx}
+                  onChange={(e) =>
+                    onReplayIndexChange?.(Number(e.target.value))
+                  }
+                  aria-label="Replay bar position"
+                  className="w-24 accent-[#2962FF] cursor-pointer"
+                />
+                <span className="text-[10px] font-mono tabular-nums opacity-70">
+                  {curReplayIdx}/{fullBars.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReplaySpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))
+                  }
+                  className="px-1.5 py-0.5 rounded text-[10px] font-mono border border-current/15 cursor-pointer"
+                  title="Replay speed"
+                >
+                  {replaySpeed}x
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplayPlaying(false);
+                    onExitReplay?.();
+                  }}
+                  aria-label="Exit replay"
+                  className="p-1 rounded text-[#F23645] hover:bg-[#F23645]/10 cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            {/* Subtle IndiFunded Brand Mark */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute left-3 bottom-7 z-10 text-[10px] font-display font-semibold tracking-tight opacity-45 ${
+                isLight ? "text-[#131722]" : "text-[#D1D4DC]"
+              }`}
+            >
+              IndiFunded
+            </div>
+
+            {isPannedBack && (
+              <button
+                type="button"
+                onClick={scrollToLatest}
+                data-testid="chart-scroll-latest"
+                title="Jump back to latest live candle"
+                className="absolute right-20 bottom-9 z-20 inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-mono font-semibold bg-[#089981] text-white shadow-md hover:brightness-110 transition cursor-pointer"
+              >
+                Latest →
+              </button>
+            )}
+
+            {!bars.length && (
+              <div className="candle-skeleton absolute inset-0 z-20 flex flex-col items-center justify-center gap-2">
+                <div className="text-xs font-mono text-[var(--muted-2)]">
+                  {loading
+                    ? "Loading live NSE/BSE feed…"
+                    : "No candle bars available."}
+                </div>
+                {!loading && typeof onRetry === "function" && (
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    className="btn-ghost rounded-lg px-3 py-1 text-[11px] font-mono cursor-pointer"
+                  >
+                    Retry chart
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Range Bar + Live IST Clock */}
+        <div
+          className={`flex items-center justify-between gap-2 px-3 h-8 border-t shrink-0 text-[11px] font-mono tabular-nums ${surfaceCls}`}
+        >
+          <div className="flex items-center gap-0.5 overflow-x-auto">
+            {RANGE_OPTIONS.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => applyRange(r.id)}
+                className={`px-2 py-0.5 rounded transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                  activeRange === r.id
+                    ? isLight
+                      ? "bg-[#E0E3EB] text-[#131722] font-semibold"
+                      : "bg-[#2A2E39] text-white font-semibold"
+                    : isLight
+                      ? "text-[#5D606B] hover:bg-[#F0F3FA] hover:text-[#131722]"
+                      : "text-[#787B86] hover:bg-[#1E222D] hover:text-[#D1D4DC]"
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+          <div
+            className={`text-[11px] font-mono shrink-0 ${
+              isLight ? "text-[#5D606B]" : "text-[#787B86]"
+            }`}
+          >
+            {istClock}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1739,7 +2434,7 @@ export const CandleChart = memo(function CandleChart({
           ref={containerRef}
           className="w-full h-full"
           role="img"
-          aria-label="TradingView interactive candlestick chart"
+          aria-label="IndiFunded interactive candlestick chart"
           data-testid="tradingview-chart"
         />
 
@@ -1747,17 +2442,19 @@ export const CandleChart = memo(function CandleChart({
           <ChartDrawingLayer
             symbol={symbol}
             projectApiRef={projectApiRef}
+            drawingApiRef={drawingApiRef}
+            onStateChange={onDrawingStateChange}
             compact={compact}
             isLight={isLight}
           />
         )}
 
-        {/* Subtle TradingView TV watermark badge */}
+        {/* Subtle brand mark */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute left-2.5 bottom-7 z-10 inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[10px] font-display font-bold tracking-tight bg-[var(--bg-2)]/80 text-[var(--muted)] border border-[var(--border)]/60"
         >
-          TV
+          IF
         </div>
 
         {isPannedBack && (
@@ -1776,7 +2473,7 @@ export const CandleChart = memo(function CandleChart({
           <div className="candle-skeleton absolute inset-0 z-20 flex flex-col items-center justify-center gap-2">
             <div className="text-xs font-mono text-[var(--muted-2)]">
               {loading
-                ? "Loading TradingView NSE/BSE feed…"
+                ? "Loading live NSE/BSE feed…"
                 : "No candle bars available."}
             </div>
             {!loading && typeof onRetry === "function" && (

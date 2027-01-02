@@ -60,6 +60,12 @@ import {
   Activity,
   SlidersHorizontal,
   Zap,
+  ExternalLink,
+  RefreshCw,
+  PlugZap,
+  CheckCircle2,
+  AlertCircle,
+  Unplug,
 } from "lucide-react";
 
 const inputCls = "bg-[var(--bg-1)] border-[var(--border-hi)] mt-2";
@@ -295,7 +301,14 @@ export default function AdminSettings() {
         </div>
       </div>
 
-      <Tabs defaultValue="general">
+      <Tabs
+        defaultValue={
+          typeof window !== "undefined" &&
+          new URLSearchParams(window.location.search).get("tab") === "widgets"
+            ? "widgets"
+            : "general"
+        }
+      >
         <TabsList className="glass p-1 h-auto flex flex-wrap gap-1 rounded-2xl mb-8">
           <T v="general" icon={<User size={14} />}>
             General
@@ -552,6 +565,8 @@ export default function AdminSettings() {
               <span>3D animated background (orbs + blob + mouse glow)</span>
             </label>
           </Section>
+
+          <ZerodhaKiteConnectSection />
 
           <ChartSpeedControlSection s={s} set={set} />
 
@@ -2812,6 +2827,249 @@ function ChartSpeedControlSection({ s, set }) {
         </div>
       </div>
     </Section>
+  );
+}
+
+function ZerodhaKiteConnectSection() {
+  const [status, setStatus] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [loginUrl, setLoginUrl] = useState("");
+  const [tokenInput, setTokenInput] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return (
+      new URLSearchParams(window.location.search).get("kite_request_token") ||
+      ""
+    );
+  });
+
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get("/kite/status", {
+        params: { _t: Date.now() },
+        headers: { "Cache-Control": "no-cache" },
+      });
+      setStatus(data || null);
+      if (data?.hasApiKey) {
+        api
+          .get("/kite/login-url")
+          .then((res) => setLoginUrl(res?.data?.loginUrl || ""))
+          .catch(() => setLoginUrl(""));
+      } else {
+        setLoginUrl("");
+      }
+    } catch {
+      setStatus(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  const connectSession = async (e) => {
+    e?.preventDefault?.();
+    const cleaned = tokenInput.trim();
+    if (!cleaned) {
+      toast.error("Paste the request_token or full redirect URL from Zerodha.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { data } = await api.post("/kite/session", {
+        request_token: cleaned,
+      });
+      setStatus((prev) => ({ ...(prev || {}), ...(data?.status || {}) }));
+      setTokenInput("");
+      if (typeof window !== "undefined") {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.delete("kite_request_token");
+        nextUrl.searchParams.delete("kite_error");
+        window.history.replaceState({}, "", nextUrl.toString());
+      }
+      toast.success("Zerodha Kite Connect session activated.");
+      await refresh();
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Failed to connect Zerodha session",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disconnect = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post("/kite/logout");
+      setStatus((prev) => ({ ...(prev || {}), ...(data?.status || {}) }));
+      toast.info("Zerodha Kite session disconnected.");
+    } catch (err) {
+      toast.error(
+        formatApiError(
+          err?.response?.data?.detail,
+          err?.message || "Failed to disconnect",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const callbackUrl =
+    status?.redirectCallbackUrl ||
+    (typeof window !== "undefined"
+      ? `${window.location.origin}/api/kite/callback`
+      : "/api/kite/callback");
+
+  return (
+    <Section title="Zerodha Kite Connect (Official Market Data)">
+      <div className="flex flex-wrap items-start justify-between gap-4 p-4 rounded-xl border border-[var(--border-hi)] bg-[var(--bg-1)]/70">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[var(--accent)]">
+            <PlugZap size={13} /> Official API Connection
+          </div>
+          <p className="text-xs text-[var(--muted)] max-w-2xl">
+            Live NSE/BSE quotes, historical candles, and WebSocket ticks run
+            exclusively through your official Zerodha Kite Connect app. Add{" "}
+            <code className="text-white/90">KITE_API_KEY</code> and{" "}
+            <code className="text-white/90">KITE_API_SECRET</code> in server
+            environment secrets — they are never entered or exposed in the
+            browser.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={loading}
+          className="btn-ghost rounded-full px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 shrink-0"
+          data-testid="kite-refresh-status"
+        >
+          <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+          Refresh Status
+        </button>
+      </div>
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+        <KiteStatusTile
+          label="API Key"
+          ok={Boolean(status?.hasApiKey)}
+          value={status?.hasApiKey ? "Set in secrets" : "Missing"}
+        />
+        <KiteStatusTile
+          label="API Secret"
+          ok={Boolean(status?.hasApiSecret)}
+          value={status?.hasApiSecret ? "Set in secrets" : "Missing"}
+        />
+        <KiteStatusTile
+          label="Daily Session"
+          ok={Boolean(status?.authHealthy)}
+          value={
+            status?.authHealthy
+              ? status?.userName || "Active"
+              : "Login required"
+          }
+        />
+        <KiteStatusTile
+          label="Live Ticker WS"
+          ok={Boolean(status?.connected)}
+          value={
+            status?.connected
+              ? `Connected (${status?.subscribedCount || 0})`
+              : "Waiting"
+          }
+        />
+      </div>
+
+      <div className="mt-4 p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-1)]/40 text-xs text-[var(--muted)] space-y-1.5">
+        <div>
+          Set this <strong className="text-white/90">Redirect URL</strong> in
+          your Zerodha Kite Developer Console:
+        </div>
+        <code className="block px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-[11px] text-emerald-300 break-all select-all">
+          {callbackUrl}
+        </code>
+        {status?.lastTickAt && (
+          <div className="text-[11px] opacity-80">
+            Last tick: {new Date(status.lastTickAt).toLocaleString("en-IN")}
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={connectSession} className="mt-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {loginUrl ? (
+            <a
+              href={loginUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-amber rounded-full px-4 py-2 text-xs inline-flex items-center gap-1.5"
+              data-testid="kite-open-login"
+            >
+              <ExternalLink size={13} /> Open Zerodha Login
+            </a>
+          ) : (
+            <span className="text-xs text-amber-300">
+              Add KITE_API_KEY &amp; KITE_API_SECRET in Settings → Secrets to
+              enable login.
+            </span>
+          )}
+          {status?.authHealthy && (
+            <button
+              type="button"
+              onClick={disconnect}
+              disabled={busy}
+              className="btn-ghost rounded-full px-4 py-2 text-xs inline-flex items-center gap-1.5 text-rose-300 border-rose-500/30 hover:bg-rose-500/10"
+              data-testid="kite-disconnect"
+            >
+              <Unplug size={13} /> Disconnect Session
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2 items-center">
+          <Input
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="Paste Zerodha request_token or full redirect URL"
+            className="bg-[var(--bg-1)] border-[var(--border-hi)] flex-1 min-w-[240px]"
+            data-testid="kite-request-token-input"
+          />
+          <button
+            type="submit"
+            disabled={busy || !status?.hasApiKey || !status?.hasApiSecret}
+            className="btn-amber rounded-full px-5 py-2 text-xs font-medium disabled:opacity-50"
+            data-testid="kite-connect-session"
+          >
+            {busy ? "Connecting…" : "Connect Session"}
+          </button>
+        </div>
+      </form>
+    </Section>
+  );
+}
+
+function KiteStatusTile({ label, ok, value }) {
+  return (
+    <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-1)]/50">
+      <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--muted-2)]">
+        {label}
+      </div>
+      <div
+        className={`mt-1 inline-flex items-center gap-1.5 text-sm font-medium ${
+          ok ? "text-emerald-300" : "text-amber-300"
+        }`}
+      >
+        {ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+        <span>{value}</span>
+      </div>
+    </div>
   );
 }
 
